@@ -1,19 +1,36 @@
 name: Social post verdicts
 
-# Probe/manual for now: it answers one question before anything is scheduled --
-# can a GitHub runner open an Instagram post at all? A datacenter IP is often
-# answered with the login wall, which reads as "unknown" and leaves the
-# committed verdicts untouched (merge_verdicts keeps them).
+# Refreshes data/social_post_checks.json before the daily deploy, so the build
+# publishes only the posts a browser could open that morning.
+#
+# It runs here because GitHub's runners do reach Instagram -- proved on
+# 2026-11-28 with a manual run: the runner recorded exactly the same verdicts
+# as a local run, 6 available and 1 unavailable. If a future runner is answered
+# with the login wall every URL lands as "unknown", merge_verdicts keeps the
+# committed verdicts, the file is not rewritten and nothing is recorded.
+#
+# Two jobs on purpose: permissions cannot be narrowed per step, and a manual
+# dispatch runs the YAML of whichever branch it was started from. One job
+# holding both would hand a `contents: write` token to that branch's code.
 on:
+  schedule:
+    # 10:10 UTC = 07:10 in Mar del Plata, 50 minutes before the deploy: the
+    # check runs at most 15, so a slow one still lands before checkout.
+    - cron: "10 10 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# One at a time: a manual run and the schedule can overlap.
+concurrency:
+  group: social-verdicts
+  cancel-in-progress: false
+
 jobs:
-  verdicts:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -30,12 +47,14 @@ jobs:
           python -m playwright install --with-deps chromium
 
       # The committed snapshot carries no post links (the repo keeps data/ as
-      # the deploy left it), so the probe needs a real collect first.
+      # the deploy left it), so the check needs a real collect first. A source
+      # being down must not skip the check: the pipeline keeps the previous
+      # snapshot in that case.
       - name: Run pipeline
         run: python run_pipeline.py
         continue-on-error: true
 
-      - name: Posts in the snapshot
+      - name: Posts in this run
         run: |
           python - <<'PY'
           from pathlib import Path
@@ -49,9 +68,58 @@ jobs:
       - name: Browser check
         run: python -m verify social
 
-      - name: What the runner saw
+      - name: Verdict file after the check
+        run: cat data/social_post_checks.json
+
+      - name: Upload the verdicts
+        uses: actions/upload-artifact@v5
+        with:
+          name: social-post-checks
+          path: data/social_post_checks.json
+          if-no-files-found: error
+
+  record:
+    needs: check
+    # Only the scheduled run on main records: a manual dispatch, from any
+    # branch, stops at the read-only check above.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download the verdicts
+        uses: actions/download-artifact@v5
+        with:
+          name: social-post-checks
+          path: data
+
+      # Pushes with GITHUB_TOKEN, and such a push starts no other workflow, so
+      # this never triggers the deploy by itself: the scheduled Deploy site run
+      # picks the file up when it checks out main later.
+      - name: Record the verdicts
         run: |
-          echo "--- committed ---"
-          git show HEAD:data/social_post_checks.json || echo "(no committed file)"
-          echo "--- this run ---"
-          cat data/social_post_checks.json
+          # git diff ignores untracked files, so a first run that creates the
+          # file would look like "nothing changed" and never be recorded.
+          if [ -z "$(git status --porcelain -- data/social_post_checks.json)" ]; then
+            echo "no verdict changed; nothing to commit"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/social_post_checks.json
+          git commit -m "chore(links): refresh social post verdicts"
+          # main can move while this runs: replay on top of it and retry the
+          # push, so a single race does not throw the refreshed verdicts away.
+          for attempt in 1 2 3; do
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || exit 1
+            if git push; then
+              exit 0
+            fi
+            echo "push rejected on attempt ${attempt}; replaying on origin"
+          done
+          echo "could not push the refreshed verdicts after 3 attempts" >&2
+          exit 1
