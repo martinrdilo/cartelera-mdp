@@ -32,6 +32,7 @@
     if (view === "weekend") return row.dataset.inWeekend === "1";
     if (view === "next-weekend") return dateInWindow(row.dataset.date, windows && windows.next_weekend);
     if (view.indexOf("month:") === 0) return inMonth(row.dataset.date, view.slice(6));
+    if (view.indexOf("from:") === 0) return row.dataset.date >= view.slice(5);
     return row.dataset.date === view;
   }
 

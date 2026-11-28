@@ -510,7 +510,7 @@ class TestTicketLinkSelection:
             date_start="2026-10-17",
         )
         event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
-        html = build_site.render_featured_card(event, SNAPSHOT_TODAY, "lead")
+        html = build_site.render_featured_slide(event, SNAPSHOT_TODAY)
         assert "Venta en Articket" in html
 
     def test_row_without_price_or_link_points_to_the_source(self):
@@ -1253,13 +1253,21 @@ class TestRedesignMarkup:
     def test_day_and_month_chips_toggle_without_scrolling(self, tmp_path):
         _, _, _, app_js, _ = self.build(tmp_path)
         # Clicking the active chip clears it back to "Todo"; no auto-scroll.
-        assert "scrollIntoView" not in app_js
+        # Rail cards may scroll to their agenda row, the day tabs may not.
+        day_handler = app_js.split('button.addEventListener("click", function () {', 1)[1]
+        day_handler = day_handler.split("\n    });", 1)[0]
+        assert "scrollIntoView" not in day_handler
         assert 'state.view === view && view !== "all" ? "all" : view' in app_js
 
-    def test_featured_stays_visible_when_filters_change(self, tmp_path):
+    def test_hero_and_rails_hide_when_filters_are_active(self, tmp_path):
+        # S4/S5: the hero and the intent rails step aside so the agenda can
+        # answer a filtered query; the rails stay for a plain day-tab change.
         _, _, _, app_js, _ = self.build(tmp_path)
         assert "keepFeatured" not in app_js
-        assert "featured.hidden" not in app_js
+        assert "featuredSection.hidden = away" in app_js
+        assert "railsSection.hidden = away" in app_js
+        sections = app_js.split("function syncSections", 1)[1].split("\n  }", 1)[0]
+        assert "activeFilters()" in sections
 
     def test_day_nav_is_not_sticky(self, tmp_path):
         _, _, css, _, _ = self.build(tmp_path)
@@ -1356,14 +1364,115 @@ class TestRedesignMarkup:
         assert multi, "the snapshot should contain multi-date events"
         assert re.search(r'class="tag tag--more">\+\d+ fechas</span>', html)
 
-    def test_theme_boot_toggle_and_tokens(self, tmp_path):
+    def test_single_mar_de_noche_theme_and_tokens(self, tmp_path):
+        # S1: one dark theme. The light theme, its boot script and the
+        # header toggle are gone, so no stored preference can repaint the page.
         _, html, css, app_js, _ = self.build(tmp_path)
-        assert 'name="color-scheme" content="dark light"' in html
-        assert 'id="theme-toggle"' in html
-        assert "cartelera-theme" in html and "prefers-color-scheme" in html
-        assert '[data-theme="light"]' in css
-        assert "--bg: #080d12" in css and "--bg: #f4f1e9" in css
-        assert "theme_change" in app_js
+        assert 'name="color-scheme" content="dark"' in html
+        assert 'name="theme-color" content="#040b1c"' in html
+        assert 'id="theme-toggle"' not in html
+        assert "cartelera-theme" not in html + app_js
+        assert "prefers-color-scheme" not in html + app_js
+        assert '[data-theme' not in css
+        assert "--bg: #080d12" not in css and "--bg: #f4f1e9" not in css
+        assert "theme_change" not in app_js
+
+    def test_palette_is_the_mar_de_noche_token_set(self, tmp_path):
+        _, _, css, _, _ = self.build(tmp_path)
+        for token in (
+            "--bg: #040b1c;",
+            "--bg-2: #030816;",
+            "--surface: #091530;",
+            "--surface-2: #0e2045;",
+            "--surface-3: #132853;",
+            "--text: #eef4ff;",
+            "--muted: #a7b9d8;",
+            "--dim: #8fa3c6;",
+            "--coral: #ff7a59;",
+            "--coral-strong: #ff9678;",
+            "--coral-ink: #040b1c;",
+            "--foam: #7fe3d4;",
+            "--line: rgba(127, 227, 212, 0.14);",
+            "--line-2: rgba(238, 244, 255, 0.22);",
+        ):
+            assert token in css, token
+        # The old amber/sea palette must not survive behind the new tokens.
+        assert "#e7b27c" not in css and "#46a79b" not in css
+
+    def test_every_interface_font_size_meets_the_floor(self, tmp_path):
+        _, _, css, _, _ = self.build(tmp_path)
+        sizes = [float(value) for value in re.findall(r"font-size:\s*([\d.]+)rem", css)]
+        assert sizes
+        assert min(sizes) >= 0.68
+
+    def test_design_assets_stay_local_and_accessible(self, tmp_path):
+        _, _, css, app_js, _ = self.build(tmp_path)
+        assert "@import" not in css
+        assert "@font-face" not in css
+        assert not re.search(r"url\(\s*['\"]?https?:", css)
+        assert "fonts.googleapis" not in css
+        assert ":focus-visible" in css
+        assert "prefers-reduced-motion: reduce" in css
+        assert "scroll-behavior" in css
+
+    def test_header_brand_nav_and_search(self, tmp_path):
+        _, html, _, app_js, _ = self.build(tmp_path)
+        header = html.split("<header", 1)[1].split("</header>", 1)[0]
+        brand = header.split('class="brand"', 1)[1].split("</a>", 1)[0]
+        assert 'class="brand__mark"' in brand and "<svg" in brand and "<img" not in brand
+        assert "Cartelera" in brand and "Mar del Plata" in brand
+        nav = header.split('class="topnav"', 1)[1].split("</nav>", 1)[0]
+        assert re.findall(r'href="([^"]+)"', nav) == [
+            "#agenda",
+            "#sala-toggle",
+            "#r-gratis",
+            "#r-verano",
+        ]
+        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Salas", "Gratis", "Verano"]
+        # Agenda and Salas already resolve; Gratis/Verano wait for the rails (T4).
+        assert 'id="agenda"' in html
+        assert 'id="sala-toggle"' in html
+        assert 'id="search"' in header
+        assert 'placeholder="Banda, sala o dirección"' in header
+        assert re.search(r'<kbd[^>]*aria-hidden="true">/</kbd>', header)
+        # "Salas" opens the existing drawer instead of leaving a dead anchor.
+        assert "data-sala-link" in header
+        assert 'querySelectorAll("[data-sala-link]")' in app_js
+
+    def test_slash_focuses_the_search_box(self, tmp_path):
+        _, _, _, app_js, _ = self.build(tmp_path)
+        # The shortcut lives in the keydown handler that focuses the box and
+        # swallows the key, so typing "/" never lands in the page.
+        handler = app_js.split("searchInput.focus()", 1)[0].rsplit(
+            'document.addEventListener("keydown"', 1
+        )[1]
+        assert '"/"' in handler
+        assert "preventDefault" in handler
+        assert "isContentEditable" in handler
+
+    def test_intro_stats_are_the_real_catalog(self, tmp_path):
+        stats, html, _, _, _ = self.build(tmp_path)
+        events, registry, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
+        intro = html.split('class="intro"', 1)[1].split("</section>", 1)[0]
+        assert build_site.format_weekend_kicker(BUILD_TODAY) in intro
+        assert re.search(r"<h1[^>]*>.*<em>Mar del Plata</em>", intro, re.DOTALL)
+        rows = re.findall(r"<li><b>(\d+)</b><span>([^<]+)</span></li>", intro)
+        sellers = {event["seller"] for event in events if event.get("seller")}
+        assert rows == [
+            (str(len(events)), "shows"),
+            (str(stats["venues"]), "salas"),
+            (str(sum(1 for event in events if event["is_free"])), "gratis"),
+            (str(len(sellers)), "ticketeras"),
+        ]
+
+    def test_footer_keeps_sources_and_the_updated_stamp(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+        assert 'class="foot__mark"' in footer and "Cartelera" in footer
+        assert "Mar del Plata · Argentina" in footer
+        assert "agenda municipal" in footer and "Articket" in footer
+        last_run = json.loads((DATA_DIR / "last_run.json").read_text(encoding="utf-8"))
+        assert f"Actualizado {build_site.format_updated(last_run)}" in footer
 
     def test_shell_uses_more_of_wide_screens(self, tmp_path):
         _, _, css, _, _ = self.build(tmp_path)
@@ -1376,7 +1485,7 @@ class TestRedesignMarkup:
         assert ".filterbar" in css
         assert ".sala-drawer" in css
         assert ".sala-option" in css
-        assert ".featured__page" in css
+        assert ".featured__slides" in css
         assert ".filters-panel" not in css
         assert ".filters-overlay" not in css
 
@@ -1405,7 +1514,7 @@ class TestRedesignMarkup:
             "share_whatsapp",
             "sala-drawer",
             "sala-toggle",
-            "showFeaturedPage",
+            "showFeaturedSlide",
         ):
             assert hook in app_js
 
@@ -1438,39 +1547,37 @@ class TestRedesignMarkup:
         stats, html, _, _, _ = self.build(tmp_path)
         events, registry, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
         assert stats["venues"] == len(build_site.venue_options(events, registry))
-        assert f'<span data-label="Salas"><b>{stats["venues"]}</b></span>' in html
+        assert f'<li><b>{stats["venues"]}</b><span>salas</span></li>' in html
 
-    def test_featured_carousel_pages_eight_events(self, tmp_path):
+    def test_hero_renders_one_slide_per_featured_event(self, tmp_path):
         _, html, _, app_js, payload = self.build(tmp_path)
         venue_names = re.findall(
-            r'<article class="feature feature--(?:lead|mini)"[^>]*data-feature="1"[^>]*data-venue-name="([^"]+)"',
+            r'<article class="slide"[^>]*data-feature="1"[^>]*data-venue-name="([^"]+)"',
             html,
         )
         assert len(venue_names) == build_site.FEATURED_LIMIT == 8
         assert len(set(venue_names)) == 8
-        pages = re.findall(r'<div class="featured__page featured__grid[^"]*"[^>]*>', html)
-        assert len(pages) == 3
-        assert sum("hidden" in page for page in pages) == 2
-        # Every page carries its own lead, so the arrows rotate the main card too.
-        assert html.count('class="feature feature--lead"') == 3
+        # One slide at a time: the old three-card pages are gone.
+        assert "featured__page" not in html
         assert 'id="featured-prev"' in html and 'id="featured-next"' in html
         assert 'id="featured-page-count"' in html
-        assert "showFeaturedPage" in app_js
+        assert "showFeaturedSlide" in app_js
         assert 'id="featured-title">Destacados<' in html
-        assert html.index('class="featured__foot"') > html.index('class="featured__pages"')
+        assert html.index('class="featured__foot"') > html.index('class="featured__slides"')
         known = {event["venue_name"] for event in payload["events"]}
         assert set(venue_names) <= known
 
-    def test_featured_single_page_has_no_pager(self):
+    def test_featured_single_event_has_no_controls(self):
         event = build_site.merge_members(
             [make_member("articket", occurrences=["2026-10-18"], date_start="2026-10-18")],
             empty_index(),
             SNAPSHOT_TODAY,
         )
         html = build_site.render_featured([event], SNAPSHOT_TODAY)
-        assert "featured__grid--single" in html
+        assert 'aria-label="1 de 1"' in html
         assert "featured__foot" not in html
         assert "featured-page-count" not in html
+        assert "dots" not in html
 
     def test_featured_prefers_a_poster_ticket_and_a_bigger_show(self):
         plain = build_site.merge_members(
@@ -1568,9 +1675,10 @@ class TestRedesignMarkup:
         assert ".row[hidden]" in css
         assert ".daygroup[hidden]" in css
         assert ".featured[hidden]" in css
+        assert ".rails[hidden]" in css
+        assert ".slide[hidden]" in css
         assert ".sala-drawer[hidden]" in css
         assert ".sala-option[hidden]" in css
-        assert ".featured__page[hidden]" in css
 
     def test_inlined_payload_is_parseable(self, tmp_path):
         stats, _, _, _, payload = self.build(tmp_path)
@@ -1584,8 +1692,230 @@ class TestRedesignMarkup:
             assert field in first
 
 
-TICKET_ONLINE_LABEL = "Solo con entrada online"
+TICKET_ONLINE_LABEL = "Con entrada online"
 TICKET_STORAGE_KEY = "cartelera-ticket-only"
+
+
+class TestMarDeNocheT2:
+    """S3: segmented day control, foam/coral chips and the existing drawer."""
+
+    def build(self, tmp_path):
+        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=BUILD_TODAY)
+        html = (tmp_path / "index.html").read_text(encoding="utf-8")
+        css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
+        return stats, html, css, app_js
+
+    def test_day_nav_is_a_segmented_control(self, tmp_path):
+        _, _, css, _ = self.build(tmp_path)
+        daynav = css.split(".daynav {", 1)[1].split("}", 1)[0]
+        assert "border-radius: 999px" in daynav
+        assert "overflow-x: auto" in daynav
+        assert "position: sticky" not in daynav
+        active = re.search(r"\.day\.is-on[^{]*\{([^}]*)\}", css)
+        assert active, "the active day tab needs a rule"
+        # The segmented control fills with the light text color and dark ink.
+        assert "background: var(--text)" in active.group(1)
+        assert "var(--coral-ink)" in active.group(1)
+
+    def test_day_tabs_keep_their_counts_and_toggle_hooks(self, tmp_path):
+        _, html, _, app_js = self.build(tmp_path)
+        assert re.search(
+            r'<button type="button" class="day is-on" data-view="weekend" aria-pressed="true">'
+            r"<b>Finde</b><i>\d+</i></button>",
+            html,
+        )
+        assert re.search(r'data-view="all"[^>]*><b>Todo</b><i>\d+</i></button>', html)
+        assert re.search(r'data-view="month:\d{4}-\d{2}"[^>]*><b>[^<]+</b><i>\d+</i>', html)
+        # The tab click still toggles back to Todo through the same state.
+        assert 'state.view === view && view !== "all" ? "all" : view' in app_js
+        assert 'button.classList.toggle("is-on", state.view === view)' in app_js
+
+    def test_gratis_chip_fills_with_foam_and_online_with_coral(self, tmp_path):
+        _, _, css, _ = self.build(tmp_path)
+        free = re.search(r"\.fchip--free\.is-on[^{]*\{([^}]*)\}", css)
+        assert free
+        assert "var(--foam-soft)" in free.group(1)
+        assert "var(--foam-line)" in free.group(1)
+        assert "var(--foam)" in free.group(1)
+        ticket = re.search(r"\.fchip--ticket\.is-on[^{]*\{([^}]*)\}", css)
+        assert ticket
+        assert "var(--coral-soft)" in ticket.group(1)
+        assert "var(--coral-line)" in ticket.group(1)
+        assert "var(--coral-strong)" in ticket.group(1)
+
+    def test_online_chip_uses_the_artboard_copy(self, tmp_path):
+        _, html, _, _ = self.build(tmp_path)
+        assert TICKET_ONLINE_LABEL in html
+        assert "Solo con entrada online" not in html
+
+    def test_drawer_and_result_count_keep_their_hooks(self, tmp_path):
+        _, html, _, app_js = self.build(tmp_path)
+        assert '.sala-drawer {' in (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        assert 'class="sala-drawer" id="sala-drawer"' in html
+        assert 'id="sala-toggle"' in html and 'id="filter-count"' in html
+        assert 'countLabel.textContent = visible + (visible === 1 ? " evento" : " eventos")' in app_js
+
+
+class TestMarDeNocheT5Agenda:
+    """S6: the full agenda below the rails dressed as the rest of the page.
+
+    The rails and the hero carry the new language; the agenda used to keep the
+    old thin list. These tests fix the pieces the restyle promised: a heading
+    with the existing anchor, serif day heads that stick under the header,
+    4:5 poster thumbs, mono time badges, the coral buy CTA, an expandable
+    panel as a surface and the empty state.
+    """
+
+    def build(self, tmp_path):
+        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=BUILD_TODAY)
+        html = (tmp_path / "index.html").read_text(encoding="utf-8")
+        css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
+        return stats, html, css, app_js
+
+    def rule(self, css, selector):
+        marker = f"\n{selector} {{"
+        assert marker in css, f"missing rule for {selector}"
+        return css.split(marker, 1)[1].split("}", 1)[0]
+
+    def test_agenda_has_a_heading_that_keeps_its_anchor(self, tmp_path):
+        _, html, _, _ = self.build(tmp_path)
+        agenda = html.split('<section class="agenda"', 1)[1]
+        heading = re.search(r'<h2 class="agenda__title" id="agenda-title">(.*?)</h2>', agenda, re.DOTALL)
+        assert heading, "the agenda needs its own heading"
+        assert re.sub(r"<[^>]+>", "", heading.group(1)).strip() == "La agenda"
+        assert 'class="agenda" id="agenda" aria-labelledby="agenda-title"' in html
+        # The heading opens the section: it lands above the first day group.
+        assert html.index('id="agenda-title"') < html.index('<section class="daygroup"')
+
+    def test_month_tabs_sit_in_the_agenda_head(self, tmp_path):
+        _, html, _, _ = self.build(tmp_path)
+        head = html.split('<section class="agenda"', 1)[1].split('class="agenda__list"', 1)[0]
+        assert 'aria-label="Filtrar por mes"' in head
+        # They are still the month toggles the filter reads.
+        assert re.search(r'data-view="month:\d{4}-\d{2}"', head)
+
+    def test_day_heads_show_the_serif_number_weekday_and_count(self, tmp_path):
+        _, html, css, _ = self.build(tmp_path)
+        groups = day_groups(html)
+        heads = re.findall(
+            r'<h2 class="daygroup__title"><b class="daygroup__num">(\d{1,2})</b>'
+            r'<span class="daygroup__weekday">([^<]+)</span>'
+            r'<em class="daygroup__month">([^<]+)</em></h2>'
+            r'<span class="daygroup__count">([^<]+)</span>',
+            html,
+        )
+        assert len(heads) == len(groups)
+        iso, _, rows = groups[0]
+        parsed = date.fromisoformat(iso)
+        number, weekday, month, count = heads[0]
+        assert number == str(parsed.day)
+        assert weekday == build_site.WEEKDAY_FULL[parsed.weekday()]
+        assert month == build_site.MONTHS_ES[parsed.month - 1]
+        assert count == f"{rows} evento" + ("s" if rows != 1 else "")
+        # The day number is the big serif italic accent of the group.
+        numeral = self.rule(css, ".daygroup__num")
+        assert "font-family: var(--font-display)" in numeral
+        assert "font-style: italic" in numeral
+        assert "color: var(--foam)" in numeral
+        assert float(re.search(r"font-size: ([\d.]+)rem", numeral).group(1)) >= 1.8
+
+    def test_day_heads_stick_under_the_header(self, tmp_path):
+        _, _, css, _ = self.build(tmp_path)
+        head = self.rule(css, ".daygroup__head")
+        assert "position: sticky" in head
+        assert "top: 65px" in head
+        assert "var(--bg)" in head or "rgba(4, 11, 28" in head
+        mobile = css.split("@media (max-width: 760px)", 1)[1].split("@media", 1)[0]
+        assert ".daygroup__head { top: 59px; }" in mobile
+
+    def test_day_count_is_updated_through_the_new_class(self, tmp_path):
+        _, html, _, app_js = self.build(tmp_path)
+        assert 'class="daygroup__count"' in html
+        assert 'group.querySelector(".daygroup__count")' in app_js
+
+    def test_rows_are_surfaces_with_a_4x5_thumb_and_a_mono_time_badge(self, tmp_path):
+        stats, html, css, _ = self.build(tmp_path)
+        assert html.count('<div class="row__time">') == stats["upcoming"]
+        assert re.search(r'<div class="row__time"><b>\d{2}:\d{2}</b><small>hs</small></div>', html)
+        thumb = self.rule(css, ".row__thumb")
+        assert "width: 64px" in thumb
+        assert "height: 80px" in thumb
+        assert "aspect-ratio: 4 / 5" in thumb
+        assert "border-radius: 10px" in thumb
+        # Each row is its own rounded surface, not a hairline list item.
+        row = self.rule(css, ".row")
+        assert "border-radius: 14px" in row
+        assert "border-bottom" not in row
+        assert "background:" in row
+
+    def test_row_meta_names_the_venue_and_the_seller(self, tmp_path):
+        _, html, _, _ = self.build(tmp_path)
+        meta = re.search(r'<p class="row__meta">(.*?)</p>', html, re.DOTALL).group(1)
+        assert 'class="row__venue"' in meta
+        assert re.search(r'class="row__sale">Venta en [^<]+</span>', html)
+
+    def test_buy_cta_is_coral_soft_until_the_hover(self, tmp_path):
+        _, html, css, _ = self.build(tmp_path)
+        assert re.search(
+            r'<a class="row__cta row__cta--buy" href="[^"]+" target="_blank" rel="noopener" '
+            r'data-outbound="ticket" data-event-id="[^"]+">Entradas</a>',
+            html,
+        )
+        cta = self.rule(css, ".row__cta--buy")
+        assert "background: var(--coral-soft)" in cta
+        assert "border-color: var(--coral-line)" in cta
+        hover = self.rule(css, ".row__cta--buy:hover")
+        assert "background: var(--coral)" in hover
+        assert "color: var(--coral-ink)" in hover
+
+    def test_free_price_is_foam_and_the_alias_is_gone(self, tmp_path):
+        _, html, css, _ = self.build(tmp_path)
+        assert '<span class="row__price row__price--free">Gratis<small>sin entrada</small></span>' in html
+        assert "color: var(--foam)" in self.rule(css, ".row__price--free")
+        assert "--sea-text" not in css
+
+    def test_rows_lift_on_hover_but_not_with_reduced_motion(self, tmp_path):
+        _, _, css, _ = self.build(tmp_path)
+        row = self.rule(css, ".row")
+        assert "transition:" in row and "transform" in row
+        assert "translateY(-2px)" in self.rule(css, ".row:hover")
+        reduced = css.split("@media (prefers-reduced-motion: reduce)", 1)[1]
+        assert ".row:hover { transform: none; }" in reduced
+
+    def test_details_panel_and_empty_state_are_rounded_surfaces(self, tmp_path):
+        _, html, css, _ = self.build(tmp_path)
+        details = self.rule(css, ".row__details")
+        assert "border-radius: 14px" in details
+        assert "var(--surface-2)" in details
+        assert 'class="empty-state" id="empty-state" hidden' in html
+        empty = self.rule(css, ".empty-state")
+        assert "border-radius: 14px" in empty
+        assert "var(--surface)" in empty
+        assert "color: var(--foam)" in self.rule(css, ".empty-state button")
+
+    def test_rows_keep_their_filter_and_disclosure_contract(self, tmp_path):
+        # PRESERVE: the restyle changes the skin, not the hooks app.js and
+        # filter.js read.
+        stats, html, _, _ = self.build(tmp_path)
+        rows = re.findall(r'<article class="row" ([^>]*)>', html)
+        assert len(rows) == stats["upcoming"]
+        for attribute in ("data-row", "data-id=", "data-date=", "data-free=",
+                          "data-venue=", "data-ticket=", "data-search="):
+            assert all(attribute in attrs for attrs in rows), attribute
+        assert html.count('class="row__more js-disclose" aria-expanded="false"') == stats["upcoming"]
+        controls = re.findall(r'aria-controls="(detail-[^"]+)"', html)
+        details = re.findall(r'class="row__details" id="(detail-[^"]+)" hidden', html)
+        assert sorted(controls) == sorted(details)
+
+    def test_legacy_theme_leftovers_are_gone(self, tmp_path):
+        _, _, css, _ = self.build(tmp_path)
+        for legacy in (".feature ", ".feature__body", ".featured__grid", ".featured__page",
+                       "--sea-text", "--radius-lg", "[data-theme"):
+            assert legacy not in css, legacy
+        # The tokens that only had their own definition left are gone too.
+        assert "--radius-lg:" not in css
 
 
 class TestTicketOnlyFilter:
@@ -1701,6 +2031,348 @@ class TestTicketOnlyFilter:
         )
         assert len(re.findall(r'class="fchip" data-venue=', bar)) == 6
         assert 'id="sala-toggle"' in bar
+
+
+RAIL_TODAY = date(2026, 11, 28)  # A Saturday: the weekend window is 28-29.
+
+
+def rail_event(day, index=1, today=RAIL_TODAY, **overrides):
+    """One merged event for the intent-rail selection tests."""
+    fields = dict(
+        source_event_id=f"articket-{day}-{index}",
+        title=f"Show {day} {index}",
+        occurrences=[day],
+        date_start=day,
+    )
+    fields.update(overrides)
+    return build_site.merge_members([make_member("articket", **fields)], empty_index(), today)
+
+
+class TestMarDeNocheT3:
+    """S4: one featured event at a time, with a flyer and a blurred backdrop."""
+
+    TODAY = date(2026, 11, 28)
+
+    def build(self, tmp_path):
+        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=self.TODAY)
+        html = (tmp_path / "index.html").read_text(encoding="utf-8")
+        css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
+        payload = json.loads(DATA_RE.search(html).group(1))
+        return stats, html, css, app_js, payload
+
+    def hero(self, html):
+        return html.split('class="featured"', 1)[1].split("</section>", 1)[0]
+
+    def test_hero_is_one_slide_per_featured_event(self, tmp_path):
+        _, html, _, app_js, payload = self.build(tmp_path)
+        hero = self.hero(html)
+        slides = re.findall(r'<article class="slide" data-slide data-feature="1"', hero)
+        assert len(slides) == build_site.FEATURED_LIMIT == 8
+        # Same selection rule and data as before: every featured slug is a real event.
+        ids = re.findall(r'data-slide data-feature="1"[^>]*data-event-id="([^"]+)"', hero)
+        known = {event["id"] for event in payload["events"]}
+        assert len(ids) == 8 and set(ids) <= known
+        assert "featured__page" not in hero
+        assert 'id="featured-title">Destacados<' in hero
+
+    def test_hero_kicker_counts_the_slides(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        hero = self.hero(html)
+        for position in range(1, 9):
+            assert f"Destacado · {position} de 8" in hero
+
+    def test_hero_has_dots_arrows_and_a_live_position(self, tmp_path):
+        _, html, _, app_js, _ = self.build(tmp_path)
+        hero = self.hero(html)
+        assert hero.count('class="dots__dot"') == 8
+        assert 'aria-current="true"' in hero
+        assert 'aria-label="Destacado 1:' in hero
+        assert 'id="featured-prev"' in hero and 'id="featured-next"' in hero
+        assert 'id="featured-page-count" aria-live="polite"' in hero
+        assert 'id="featured-status" aria-live="polite"' in hero
+        assert 'aria-roledescription="diapositiva"' in hero
+        assert 'role="group"' in hero
+        assert "showFeaturedSlide" in app_js
+        assert "ArrowRight" in app_js and "ArrowLeft" in app_js
+
+    def test_hero_has_no_autoplay(self, tmp_path):
+        _, html, _, app_js, _ = self.build(tmp_path)
+        assert "autoplay" not in html.lower()
+        assert "setInterval" not in app_js
+        assert "setTimeout" not in app_js
+
+    def test_only_the_first_slide_starts_visible(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        hero = self.hero(html)
+        assert len(re.findall(r'<article class="slide"[^>]* hidden>', hero)) == 7
+
+    def test_hero_poster_is_a_4_by_5_flyer_with_a_blurred_backdrop(self, tmp_path):
+        _, html, css, _, _ = self.build(tmp_path)
+        hero = self.hero(html)
+        poster = css.split(".slide .feature__poster {", 1)[1].split("}", 1)[0]
+        assert "aspect-ratio: 4 / 5" in poster
+        assert "transform: rotate(-1.2deg)" in poster
+        backs = re.findall(r'<div class="slide__back slide__back--t\d" aria-hidden="true">', hero)
+        assert len(backs) == 8
+        image = re.search(r'<img class="slide__bg" src="([^"]+)"', hero)
+        assert image, "the blurred backdrop is derived from the poster"
+        assert f'<img src="{image.group(1)}" alt="" loading="lazy"' in hero
+
+    def test_hero_falls_back_to_a_typographic_poster_and_gradient(self):
+        event = build_site.merge_members(
+            [make_member("articket", occurrences=["2026-11-28"], date_start="2026-11-28")],
+            empty_index(),
+            self.TODAY,
+        )
+        html = build_site.render_featured([event], self.TODAY)
+        assert "feature__fallback" in html
+        assert 'class="slide__bg"' not in html
+        assert re.search(r'class="slide__back slide__back--t\d"', html)
+
+    def test_hero_cta_keeps_the_outbound_and_share_hooks(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        hero = self.hero(html)
+        cta = re.findall(
+            r'<a class="btn btn--primary" href="[^"]+" target="_blank" rel="noopener" '
+            r'data-outbound="ticket" data-event-id="[^"]+">Sacar entrada</a>',
+            hero,
+        )
+        assert cta, "the coral CTA is the existing outbound ticket link"
+        assert hero.count("js-share") == 8
+        assert "Compartir" in hero
+
+    def test_hero_meta_lists_the_date_time_venue_and_seller(self):
+        member = make_member(
+            "articket",
+            ticket_url="https://articket.com.ar/AN-ESPIL/",
+            seller="Articket",
+            occurrences=["2026-11-28"],
+            date_start="2026-11-28",
+        )
+        event = build_site.merge_members([member], empty_index(), self.TODAY)
+        html = build_site.render_featured_slide(event, self.TODAY)
+        assert 'class="slide__meta"' in html
+        assert "Sábado 28 de noviembre" in html
+        assert "21:00" in html
+        assert "Club TRI" in html
+        assert "Venta en Articket" in html
+        assert "Sábado 28 de noviembre" in build_site.render_featured([event], self.TODAY)
+
+    def test_single_featured_event_has_no_controls(self):
+        event = build_site.merge_members(
+            [make_member("articket", occurrences=["2026-11-28"], date_start="2026-11-28")],
+            empty_index(),
+            self.TODAY,
+        )
+        html = build_site.render_featured([event], self.TODAY)
+        assert 'aria-label="1 de 1"' in html
+        assert "featured__foot" not in html
+        assert "featured-page-count" not in html
+
+
+class TestMarDeNocheT4:
+    """S5: intent rails built from the same upcoming events."""
+
+    TODAY = RAIL_TODAY
+
+    def build(self, tmp_path):
+        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=self.TODAY)
+        html = (tmp_path / "index.html").read_text(encoding="utf-8")
+        css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
+        payload = json.loads(DATA_RE.search(html).group(1))
+        return stats, html, css, app_js, payload
+
+    def rail(self, rails, rail_id):
+        return next((rail for rail in rails if rail["id"] == rail_id), None)
+
+    def rail_html(self, html, rail_id):
+        return html.split(f'id="{rail_id}"', 1)[1].split("</section>", 1)[0]
+
+    def test_noche_lists_todays_events(self):
+        events = [rail_event("2026-11-28", index) for index in range(1, 4)]
+        events.append(rail_event("2026-11-29", 9))
+        noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
+        assert noche["title"] == "Esta noche"
+        assert len(noche["events"]) == 3
+        assert {event["dates"][0] for event in noche["events"]} == {"2026-11-28"}
+        assert noche["filter"] == {"view": "2026-11-28"}
+
+    def test_noche_falls_back_to_the_next_day_with_events(self):
+        events = [rail_event("2026-11-30", index) for index in range(1, 4)]
+        noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
+        assert noche["title"] == "Lunes 30"
+        assert {event["dates"][0] for event in noche["events"]} == {"2026-11-30"}
+        assert noche["filter"] == {"view": "2026-11-30"}
+
+    def test_noche_calls_tomorrow_manana(self):
+        events = [rail_event("2026-11-29", index) for index in range(1, 4)]
+        noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
+        assert noche["title"] == "Mañana"
+
+    def test_rails_key_each_event_by_its_agenda_row_date(self):
+        # Its row sits under Tuesday 1, so a Saturday 5 rail must not show it:
+        # "Ver todos" on that day would hide it.
+        later_session = rail_event(
+            "2026-12-01", 9, occurrences=["2026-12-01", "2026-12-05"]
+        )
+        saturday = rail_event("2026-12-05", 1)
+        picked = build_site.rail_sessions(
+            [later_session, saturday], date(2026, 12, 4), date(2026, 12, 6)
+        )
+        assert picked == [saturday]
+        assert build_site.rail_sessions(
+            [later_session], date(2026, 12, 1), date(2026, 12, 1)
+        ) == [later_session]
+
+    def test_finde_keeps_the_thursday_to_sunday_window(self):
+        inside = [rail_event("2026-11-28", index) for index in range(1, 4)]
+        outside = [rail_event("2026-12-01", index) for index in range(4, 7)]
+        finde = self.rail(build_site.select_rails(inside + outside, self.TODAY), "r-finde")
+        assert len(finde["events"]) == 3
+        assert finde["filter"] == {"view": "weekend"}
+
+    def test_gratis_keeps_only_free_events(self):
+        free = [rail_event("2026-12-02", index, is_free=True) for index in range(1, 4)]
+        paid = [rail_event("2026-12-02", index) for index in range(4, 6)]
+        gratis = self.rail(build_site.select_rails(free + paid, self.TODAY), "r-gratis")
+        assert len(gratis["events"]) == 3
+        assert all(event["is_free"] for event in gratis["events"])
+        assert gratis["filter"] == {"free": True}
+
+    def test_sala_rail_is_the_busiest_venue(self):
+        tri = [rail_event("2026-12-02", index, venue_name="Club TRI") for index in range(1, 4)]
+        colon = [rail_event("2026-12-02", index, venue_name="Teatro Colón") for index in range(4, 6)]
+        sala = self.rail(build_site.select_rails(tri + colon, self.TODAY), "r-sala")
+        assert sala["title"] == "En Club TRI"
+        assert sala["filter"] == {"venue": "club-tri"}
+        assert {event["venue_id"] for event in sala["events"]} == {"club-tri"}
+
+    def test_verano_needs_a_flyer_and_a_ticket_after_the_window(self):
+        flyer = "https://x/p.jpg"
+        ticket = "https://x/t"
+        events = [
+            rail_event("2026-12-05", 1, image_url=flyer, ticket_url=ticket),
+            rail_event("2026-12-05", 2, image_url=flyer, ticket_url=ticket),
+            rail_event("2026-12-05", 3, image_url=flyer, ticket_url=ticket),
+            rail_event("2026-12-20", 4, image_url=flyer, ticket_url=ticket),
+            rail_event("2026-12-05", 5),  # no flyer, no ticket
+            rail_event("2026-12-05", 6, image_url=flyer),  # flyer, no ticket
+            rail_event("2026-11-29", 7, image_url=flyer, ticket_url=ticket),  # inside the window
+        ]
+        verano = self.rail(build_site.select_rails(events, self.TODAY), "r-verano")
+        assert [event["dates"][0] for event in verano["events"]] == [
+            "2026-12-05",
+            "2026-12-05",
+            "2026-12-05",
+            "2026-12-20",
+        ]
+        assert verano["filter"] == {"view": "from:2026-12-05", "ticket": True}
+        assert verano["title"] == "Grandes shows de verano"
+        html = build_site.render_rail(verano, self.TODAY)
+        assert 'data-rail-view="from:2026-12-05"' in html
+        assert 'data-rail-ticket="1"' in html
+
+    def test_a_rail_with_fewer_than_three_events_is_hidden(self):
+        events = [rail_event("2026-12-20", index, is_free=True) for index in range(1, 3)]
+        assert build_site.select_rails(events, self.TODAY) == []
+        assert build_site.render_rails([], self.TODAY) == ""
+
+    def test_a_rail_is_capped_at_twelve_cards(self):
+        events = [rail_event("2026-12-20", index, is_free=True) for index in range(1, 16)]
+        gratis = self.rail(build_site.select_rails(events, self.TODAY), "r-gratis")
+        assert len(gratis["events"]) == build_site.RAIL_LIMIT == 12
+        html = build_site.render_rail(gratis, self.TODAY)
+        assert html.count('class="rail-card"') == 12
+
+    def test_rails_use_the_header_anchor_ids(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        for rail_id in ("r-noche", "r-finde", "r-gratis", "r-sala", "r-verano"):
+            assert f'id="{rail_id}"' in html
+        assert 'href="#r-gratis"' in html and 'href="#r-verano"' in html
+
+    def test_rail_header_has_title_subtitle_ver_todos_and_arrows(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        rail = self.rail_html(html, "r-gratis")
+        assert '<h2 id="r-gratis-h">Gratis</h2>' in rail
+        assert 'class="rail__sub"' in rail
+        assert 'class="rail__all" href="#agenda"' in rail
+        assert 'data-dir="prev"' in rail and 'data-dir="next"' in rail
+        assert 'class="rail__list" role="group"' in rail
+        assert 'tabindex="0"' in rail
+        assert "raíl desplazable" in rail
+
+    def test_rail_cards_show_a_poster_and_the_meta(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        rail = self.rail_html(html, "r-gratis")
+        cards = rail.split('<article class="rail-card"')[1:]
+        assert 3 <= len(cards) <= build_site.RAIL_LIMIT
+        for card in cards:
+            assert 'class="rail-card__poster' in card
+            assert 'class="rail-card__title"' in card
+            assert 'class="rail-card__when"' in card
+            assert 'class="rail-card__venue"' in card
+            assert 'class="rail-card__price' in card
+            assert "loading=\"lazy\"" in card or "rail-card__poster--type" in card
+        assert 'class="rail-card__price rail-card__price--free">Gratis<' in rail
+
+    def test_verano_cards_come_by_date_with_flyer_and_ticket(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        rail = self.rail_html(html, "r-verano")
+        cards = rail.split('<article class="rail-card"')[1:]
+        assert cards
+        dates = re.findall(r'data-date="(\d{4}-\d{2}-\d{2})"', rail)
+        assert dates == sorted(dates)
+        for card in cards:
+            assert 'data-outbound="ticket"' in card
+            assert 'class="slide__bg"' not in card
+            assert 'class="rail-card__poster' in card
+            assert "data-thumb" in card
+
+    def test_ver_todos_maps_to_the_agenda_filter(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        assert 'data-rail-free="1"' in html
+        assert 'data-rail-view="weekend"' in html
+        assert re.search(r'data-rail-view="\d{4}-\d{2}-\d{2}"', html)
+        events, registry, _ = build_site.collect_site_events(DATA_DIR, self.TODAY)
+        venue_id = build_site.top_venues(events, 1, registry)[0][1]
+        assert f'data-rail-venue="{venue_id}"' in html
+
+    def test_rails_hide_when_a_filter_or_search_is_active(self, tmp_path):
+        _, html, css, app_js, _ = self.build(tmp_path)
+        assert 'id="rails"' in html
+        assert "railsSection.hidden" in app_js
+        assert "featuredSection.hidden" in app_js
+        assert ".rails[hidden]" in css
+
+    def test_rail_track_scrolls_instead_of_the_page(self, tmp_path):
+        _, _, css, app_js, _ = self.build(tmp_path)
+        track = css.split(".rail__list {", 1)[1].split("}", 1)[0]
+        assert "overflow-x: auto" in track
+        assert "scroll-snap-type: x mandatory" in track
+        assert "scroll-behavior: smooth" in track
+        card = css.split(".rail-card {", 1)[1].split("}", 1)[0]
+        assert "scroll-snap-align: start" in card
+        assert "flex: 0 0" in card
+        assert "prefers-reduced-motion" in css
+        assert "scroll-behavior: auto" in css
+        assert "matchMedia" in app_js
+        assert "prefers-reduced-motion: reduce" in app_js
+        assert 'rail.querySelector(".rail__list")' in app_js
+        assert "clientWidth" in app_js and "scrollBy" in app_js
+
+    def test_rail_card_title_clamps_to_two_lines(self, tmp_path):
+        _, _, css, _, _ = self.build(tmp_path)
+        title = css.split(".rail-card__title {", 1)[1].split("}", 1)[0]
+        assert "-webkit-line-clamp: 2" in title
+        assert "overflow: hidden" in title
+
+    def test_ver_todos_is_an_anchor_without_javascript(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        for rail_id in ("r-noche", "r-finde", "r-gratis", "r-sala"):
+            rail = self.rail_html(html, rail_id)
+            assert '<a class="rail__all" href="#agenda"' in rail
 
 
 class TestWave2Sources:
