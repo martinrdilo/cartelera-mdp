@@ -8,8 +8,10 @@
 
   /* -------------------------------------------------------- ticket filter */
 
-  /* Remembered like the selected day: a visitor who only cares about events
-     they can buy for should not re-enable the toggle on every visit. */
+  /* The ticket-only choice lives in localStorage under this key and survives
+     reloads, so a visitor who only cares about events they can buy for does
+     not re-enable the toggle on every visit. The day view is not persisted and
+     the other filters start fresh on every load. */
   var TICKET_KEY = "cartelera-ticket-only";
 
   function storedTicketOnly() {
@@ -65,7 +67,14 @@
     if (button.classList.contains("is-on")) defaultView = button.dataset.view;
   });
 
-  var state = { view: defaultView, free: false, ticket: storedTicketOnly(), venue: null, query: "" };
+  var state = {
+    view: defaultView,
+    free: false,
+    ticket: storedTicketOnly(),
+    venue: null,
+    query: "",
+    flyer: false,
+  };
   var autoSwitched = false;
   var showAllVenues = false;
 
@@ -95,8 +104,25 @@
   }
 
   function activeFilters() {
-    return state.free || state.ticket || Boolean(state.venue) || Boolean(state.query);
+    return (
+      state.free ||
+      state.ticket ||
+      Boolean(state.venue) ||
+      Boolean(state.query) ||
+      state.flyer
+    );
   }
+
+  /* The flyer condition only ever comes from the Verano rail, whose cards all
+     carry a poster. Any direct control drops it, so a stale flyer filter can
+     never keep an event hidden without a visible chip to turn it off. */
+  function clearFlyer() {
+    state.flyer = false;
+  }
+
+  /* Every rail's arrow sync, replayed once the rails come back from
+     display:none: their widths were unmeasurable while hidden. */
+  var railResyncs = [];
 
   /* S4/S5: the hero and the intent rails step aside so the agenda can answer
      a filtered query. A plain day-tab change is still the agenda's own view. */
@@ -104,6 +130,10 @@
     var away = activeFilters();
     if (featuredSection) featuredSection.hidden = away;
     if (railsSection) railsSection.hidden = away;
+    if (away) return;
+    railResyncs.forEach(function (resync) {
+      resync();
+    });
   }
 
   function updateTabCounts() {
@@ -263,6 +293,7 @@
     state.venue = null;
     state.query = "";
     state.view = "all";
+    clearFlyer();
     if (searchInput) searchInput.value = "";
     if (venueSearch) venueSearch.value = "";
     showAllVenues = false;
@@ -274,6 +305,7 @@
     button.addEventListener("click", function () {
       var view = button.dataset.view;
       state.view = state.view === view && view !== "all" ? "all" : view;
+      clearFlyer();
       render("view");
     });
   });
@@ -281,6 +313,7 @@
   if (freeButton) {
     freeButton.addEventListener("click", function () {
       state.free = !state.free;
+      clearFlyer();
       render("free");
     });
   }
@@ -289,6 +322,7 @@
     ticketButton.addEventListener("click", function () {
       state.ticket = !state.ticket;
       persistTicketOnly(state.ticket);
+      clearFlyer();
       render("ticket");
     });
   }
@@ -296,6 +330,7 @@
   venueChips.forEach(function (chip) {
     chip.addEventListener("click", function () {
       state.venue = state.venue === chip.dataset.venue ? null : chip.dataset.venue;
+      clearFlyer();
       render("venue");
     });
   });
@@ -304,6 +339,7 @@
     option.addEventListener("click", function () {
       var venue = option.dataset.venue || null;
       state.venue = state.venue === venue ? null : venue;
+      clearFlyer();
       render("venue");
       setDrawer(false);
       focusToggle();
@@ -321,6 +357,22 @@
     link.addEventListener("click", function () {
       setDrawer(true);
       focusToggle();
+    });
+  });
+  /* The header's Gratis and Verano anchors point at a rail that a filter or a
+     search hides. Clear exactly the state that hides the rails, keep the day
+     view, re-render and let the default anchor jump land on a rail that is
+     visible again. Without this script the plain anchor still jumps. */
+  slice(document.querySelectorAll("[data-rail-link]")).forEach(function (link) {
+    link.addEventListener("click", function () {
+      state.free = false;
+      state.ticket = false;
+      persistTicketOnly(false);
+      state.venue = null;
+      state.query = "";
+      state.flyer = false;
+      if (searchInput) searchInput.value = "";
+      render("rail-link");
     });
   });
   if (salaClose) {
@@ -346,6 +398,7 @@
   if (activeVenuePill) {
     activeVenuePill.addEventListener("click", function () {
       state.venue = null;
+      clearFlyer();
       render("clear-venue");
     });
   }
@@ -379,12 +432,14 @@
   if (searchInput) {
     searchInput.addEventListener("input", function () {
       state.query = normalize(searchInput.value);
+      clearFlyer();
       render("search");
     });
     searchInput.addEventListener("keydown", function (event) {
       if (event.key === "Escape") {
         searchInput.value = "";
         state.query = "";
+        clearFlyer();
         render("search");
       }
     });
@@ -421,26 +476,34 @@
     if (featuredPageCount) {
       featuredPageCount.textContent = featuredIndex + 1 + " / " + total;
     }
-    if (featuredStatus) {
-      var name = featuredSlides[featuredIndex].dataset.title || "";
-      featuredStatus.textContent =
-        "Destacado " + (featuredIndex + 1) + " de " + total + (name ? ": " + name : "");
-    }
+  }
+
+  /* The hidden status is the carousel's only live region: the visible counter
+     stays silent and nothing is announced on the initial render. */
+  function announceFeaturedSlide() {
+    if (!featuredStatus || !featuredSlides.length) return;
+    var total = featuredSlides.length;
+    var name = featuredSlides[featuredIndex].dataset.title || "";
+    featuredStatus.textContent =
+      "Destacado " + (featuredIndex + 1) + " de " + total + (name ? ": " + name : "");
   }
 
   if (featuredPrev) {
     featuredPrev.addEventListener("click", function () {
       showFeaturedSlide(featuredIndex - 1);
+      announceFeaturedSlide();
     });
   }
   if (featuredNext) {
     featuredNext.addEventListener("click", function () {
       showFeaturedSlide(featuredIndex + 1);
+      announceFeaturedSlide();
     });
   }
   featuredDots.forEach(function (dot) {
     dot.addEventListener("click", function () {
       showFeaturedSlide(parseInt(dot.dataset.slideTo, 10) || 0);
+      announceFeaturedSlide();
     });
   });
   /* No autoplay: the dots double as a keyboard group with arrow keys. */
@@ -449,6 +512,7 @@
       if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
       event.preventDefault();
       showFeaturedSlide(featuredIndex + (event.key === "ArrowRight" ? 1 : -1));
+      announceFeaturedSlide();
       if (featuredDots[featuredIndex]) featuredDots[featuredIndex].focus();
     });
   }
@@ -472,6 +536,9 @@
       return Math.round(track.clientWidth);
     }
     function syncArrows() {
+      /* A hidden rail measures 0px wide: keep the last real state instead of
+         disabling both arrows until the next sync. */
+      if (!track.clientWidth) return;
       var max = track.scrollWidth - track.clientWidth - 2;
       prev.disabled = track.scrollLeft <= 2;
       next.disabled = track.scrollLeft >= max;
@@ -485,6 +552,7 @@
     track.addEventListener("scroll", syncArrows, { passive: true });
     window.addEventListener("resize", syncArrows);
     syncArrows();
+    railResyncs.push(syncArrows);
   });
 
   /* "Ver todos": replace the agenda state with exactly the one the rail
@@ -497,6 +565,7 @@
       state.view = link.dataset.railView || "all";
       state.free = link.dataset.railFree === "1";
       state.ticket = link.dataset.railTicket === "1";
+      state.flyer = link.dataset.railFlyer === "1";
       state.venue = link.dataset.railVenue || "";
       state.query = "";
       if (searchInput) searchInput.value = "";
@@ -518,6 +587,7 @@
       persistTicketOnly(false);
       state.venue = null;
       state.query = "";
+      state.flyer = false;
       state.view = "all";
       if (searchInput) searchInput.value = "";
       render("rail-event");

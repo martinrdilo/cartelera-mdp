@@ -4,6 +4,7 @@ The integration test builds from the committed data/ snapshot (pipeline run
 2026-10-13) with --today 2026-10-14, so the expected counts are fixed.
 """
 
+import inspect
 import json
 import re
 import subprocess
@@ -510,7 +511,7 @@ class TestTicketLinkSelection:
             date_start="2026-10-17",
         )
         event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
-        html = build_site.render_featured_slide(event, SNAPSHOT_TODAY)
+        html = build_site.render_featured_slide(event)
         assert "Venta en Articket" in html
 
     def test_row_without_price_or_link_points_to_the_source(self):
@@ -1573,7 +1574,7 @@ class TestRedesignMarkup:
             empty_index(),
             SNAPSHOT_TODAY,
         )
-        html = build_site.render_featured([event], SNAPSHOT_TODAY)
+        html = build_site.render_featured([event])
         assert 'aria-label="1 de 1"' in html
         assert "featured__foot" not in html
         assert "featured-page-count" not in html
@@ -1629,7 +1630,7 @@ class TestRedesignMarkup:
             SNAPSHOT_TODAY,
         )
         assert build_site.pick_featured([event], SNAPSHOT_TODAY) == []
-        assert build_site.render_featured([], SNAPSHOT_TODAY) == ""
+        assert build_site.render_featured([]) == ""
 
     def test_featured_ignores_events_outside_the_horizon(self):
         near = build_site.merge_members(
@@ -2089,7 +2090,7 @@ class TestMarDeNocheT3:
         assert 'aria-current="true"' in hero
         assert 'aria-label="Destacado 1:' in hero
         assert 'id="featured-prev"' in hero and 'id="featured-next"' in hero
-        assert 'id="featured-page-count" aria-live="polite"' in hero
+        assert 'id="featured-page-count"' in hero
         assert 'id="featured-status" aria-live="polite"' in hero
         assert 'aria-roledescription="diapositiva"' in hero
         assert 'role="group"' in hero
@@ -2125,7 +2126,7 @@ class TestMarDeNocheT3:
             empty_index(),
             self.TODAY,
         )
-        html = build_site.render_featured([event], self.TODAY)
+        html = build_site.render_featured([event])
         assert "feature__fallback" in html
         assert 'class="slide__bg"' not in html
         assert re.search(r'class="slide__back slide__back--t\d"', html)
@@ -2151,13 +2152,13 @@ class TestMarDeNocheT3:
             date_start="2026-11-28",
         )
         event = build_site.merge_members([member], empty_index(), self.TODAY)
-        html = build_site.render_featured_slide(event, self.TODAY)
+        html = build_site.render_featured_slide(event)
         assert 'class="slide__meta"' in html
         assert "Sábado 28 de noviembre" in html
         assert "21:00" in html
         assert "Club TRI" in html
         assert "Venta en Articket" in html
-        assert "Sábado 28 de noviembre" in build_site.render_featured([event], self.TODAY)
+        assert "Sábado 28 de noviembre" in build_site.render_featured([event])
 
     def test_single_featured_event_has_no_controls(self):
         event = build_site.merge_members(
@@ -2165,7 +2166,7 @@ class TestMarDeNocheT3:
             empty_index(),
             self.TODAY,
         )
-        html = build_site.render_featured([event], self.TODAY)
+        html = build_site.render_featured([event])
         assert 'aria-label="1 de 1"' in html
         assert "featured__foot" not in html
         assert "featured-page-count" not in html
@@ -2268,22 +2269,27 @@ class TestMarDeNocheT4:
             "2026-12-05",
             "2026-12-20",
         ]
-        assert verano["filter"] == {"view": "from:2026-12-05", "ticket": True}
+        assert verano["filter"] == {
+            "view": "from:2026-12-05",
+            "ticket": True,
+            "flyer": True,
+        }
         assert verano["title"] == "Grandes shows de verano"
-        html = build_site.render_rail(verano, self.TODAY)
+        html = build_site.render_rail(verano)
         assert 'data-rail-view="from:2026-12-05"' in html
         assert 'data-rail-ticket="1"' in html
+        assert 'data-rail-flyer="1"' in html
 
     def test_a_rail_with_fewer_than_three_events_is_hidden(self):
         events = [rail_event("2026-12-20", index, is_free=True) for index in range(1, 3)]
         assert build_site.select_rails(events, self.TODAY) == []
-        assert build_site.render_rails([], self.TODAY) == ""
+        assert build_site.render_rails([]) == ""
 
     def test_a_rail_is_capped_at_twelve_cards(self):
         events = [rail_event("2026-12-20", index, is_free=True) for index in range(1, 16)]
         gratis = self.rail(build_site.select_rails(events, self.TODAY), "r-gratis")
         assert len(gratis["events"]) == build_site.RAIL_LIMIT == 12
-        html = build_site.render_rail(gratis, self.TODAY)
+        html = build_site.render_rail(gratis)
         assert html.count('class="rail-card"') == 12
 
     def test_rails_use_the_header_anchor_ids(self, tmp_path):
@@ -2387,3 +2393,138 @@ class TestWave2Sources:
         assert order.index("auditorium") < order.index("punto")
         assert order.index("colon") < order.index("punto")
         assert order.index("punto") < order.index("municipal")
+
+
+class TestMarDeNocheT7:
+    """S1-S7: the non-blocking findings native review left on the redesign.
+
+    F1 header anchors follow the rails that render and clear the filters that
+    hide them; F2 one live region, silent on load; F3 a truthful persistence
+    comment; F4 no unused `today` in the hero/rail renderers; F5 the Verano
+    "Ver todos" asks for a flyer like the rail; F6 the rail arrows recover
+    after a resize while the rails were hidden.
+    """
+
+    TODAY = date(2026, 11, 28)
+
+    def build(self, tmp_path):
+        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=self.TODAY)
+        html = (tmp_path / "index.html").read_text(encoding="utf-8")
+        css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
+        payload = json.loads(DATA_RE.search(html).group(1))
+        return stats, html, css, app_js, payload
+
+    def header(self, html):
+        return html.split("<header", 1)[1].split("</header>", 1)[0]
+
+    def nav(self, html):
+        return self.header(html).split('class="topnav"', 1)[1].split("</nav>", 1)[0]
+
+    # F1 -------------------------------------------------------------------
+
+    def test_header_offers_only_the_rails_that_render(self):
+        both = self.nav(build_site.render_header([{"id": "r-gratis"}, {"id": "r-verano"}]))
+        assert 'href="#r-gratis"' in both and 'href="#r-verano"' in both
+        # An absent rail leaves no anchor behind.
+        without_gratis = self.nav(build_site.render_header([{"id": "r-verano"}]))
+        assert 'href="#r-gratis"' not in without_gratis
+        assert 'href="#r-verano"' in without_gratis
+        without_verano = self.nav(build_site.render_header([{"id": "r-gratis"}]))
+        assert 'href="#r-verano"' not in without_verano
+        assert 'href="#r-gratis"' in without_verano
+        bare = self.nav(build_site.render_header([]))
+        assert re.findall(r'href="([^"]+)"', bare) == ["#agenda", "#sala-toggle"]
+
+    def test_the_header_comment_no_longer_promises_the_rails(self):
+        source = (REPO_ROOT / "build_site.py").read_text(encoding="utf-8")
+        assert "The intention rails anchor these two sections." not in source
+
+    def test_rail_anchors_keep_their_ids_and_clear_the_hidden_filters(self, tmp_path):
+        _, html, _, app_js, _ = self.build(tmp_path)
+        nav = self.nav(html)
+        assert re.findall(r'<a href="#r-(gratis|verano)"[^>]*>', nav) == ["gratis", "verano"]
+        for anchor in re.findall(r'<a href="#r-(?:gratis|verano)"[^>]*>', nav):
+            assert "data-rail-link" in anchor
+        # The rail sections keep the ids the header points at.
+        assert 'id="r-gratis"' in html and 'id="r-verano"' in html
+        handler = app_js.split('querySelectorAll("[data-rail-link]")', 1)[1].split("\n  });", 1)[0]
+        for cleared in (
+            "state.free = false",
+            "state.ticket = false",
+            "state.venue = null",
+            'state.query = ""',
+            "state.flyer = false",
+        ):
+            assert cleared in handler, cleared
+        # The day view survives and the plain anchor still jumps.
+        assert "state.view" not in handler
+        assert "preventDefault" not in handler
+
+    # F2 -------------------------------------------------------------------
+
+    def test_the_hero_keeps_one_live_region_on_the_hidden_status(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        hero = html.split('class="featured"', 1)[1].split("</section>", 1)[0]
+        assert hero.count("aria-live=") == 1
+        assert 'id="featured-status" aria-live="polite"' in hero
+        counter = re.search(r'<p class="featured__count"[^>]*>', hero).group(0)
+        assert "aria-live" not in counter
+        assert 'id="featured-page-count"' in counter
+
+    # F3 -------------------------------------------------------------------
+
+    def test_the_ticket_comment_claims_only_the_storage_that_exists(self, tmp_path):
+        _, _, _, app_js, _ = self.build(tmp_path)
+        assert "Remembered like the selected day" not in app_js
+        comment = app_js.split("/* The ticket-only choice", 1)[1].split("*/", 1)[0]
+        assert "localStorage" in comment and "reloads" in comment
+        assert "day view" in comment and "not persisted" in comment
+
+    # F4 -------------------------------------------------------------------
+
+    def test_the_hero_and_rail_renderers_do_not_take_an_unused_today(self):
+        for name in (
+            "render_featured_slide",
+            "render_featured",
+            "render_rail_card",
+            "render_rail",
+            "render_rails",
+        ):
+            parameters = inspect.signature(getattr(build_site, name)).parameters
+            assert "today" not in parameters, name
+        # The agenda still needs the date: it marks the weekend rows.
+        assert "today" in inspect.signature(build_site.render_row).parameters
+        assert "today" in inspect.signature(build_site.render_agenda).parameters
+
+    # F5 -------------------------------------------------------------------
+
+    def test_every_agenda_row_publishes_its_flyer_state(self, tmp_path):
+        _, html, _, _, payload = self.build(tmp_path)
+        has_flyer = {event["id"]: bool(event["image_url"]) for event in payload["events"]}
+        rows = re.findall(r'<article class="row" data-row data-id="([^"]+)"([^>]*)>', html)
+        assert rows
+        for event_id, attrs in rows:
+            flag = re.search(r'data-flyer="([01])"', attrs)
+            assert flag, f"row {event_id} has no flyer flag"
+            assert flag.group(1) == ("1" if has_flyer[event_id] else "0")
+        assert any(has_flyer.values()) and not all(has_flyer.values())
+
+    def test_verano_ver_todos_asks_for_flyer_ticket_and_first_date(self):
+        flyer, ticket = "https://x/p.jpg", "https://x/t"
+        events = [
+            rail_event("2026-12-05", index, image_url=flyer, ticket_url=ticket)
+            for index in range(1, 4)
+        ]
+        verano = next(
+            rail for rail in build_site.select_rails(events, self.TODAY) if rail["id"] == "r-verano"
+        )
+        assert verano["filter"] == {
+            "view": "from:2026-12-05",
+            "ticket": True,
+            "flyer": True,
+        }
+        html = build_site.render_rail(verano)
+        assert 'data-rail-view="from:2026-12-05"' in html
+        assert 'data-rail-ticket="1"' in html
+        assert 'data-rail-flyer="1"' in html
