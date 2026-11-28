@@ -1034,8 +1034,12 @@ SEARCH_ICON = (
 )
 
 
-def render_header() -> str:
-    """Sticky header: wave brand, section anchors and the search box."""
+def render_header(rails: list[dict]) -> str:
+    """Sticky header: wave brand, section anchors and the search box.
+
+    Gratis and Verano only appear when their rail rendered: an anchor to a
+    section that is not on the page is a dead link.
+    """
     wave = (
         '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
         '<path d="M2 15c3-4 5 4 8 0s5 4 8 0" fill="none" stroke="currentColor" '
@@ -1044,6 +1048,18 @@ def render_header() -> str:
         'stroke-width="1.4" stroke-linecap="round" opacity=".6"/>'
         "</svg>"
     )
+    rail_ids = {rail["id"] for rail in rails}
+    nav_links = [
+        '<a href="#agenda">Agenda</a>',
+        # "Salas" opens the existing drawer instead of leaving a dead anchor.
+        '<a href="#sala-toggle" data-sala-link>Salas</a>',
+    ]
+    if "r-gratis" in rail_ids:
+        # The rail anchors also clear the filters that hide the rails, so the
+        # jump lands on a visible section; without JS they stay plain anchors.
+        nav_links.append('<a href="#r-gratis" data-rail-link>Gratis</a>')
+    if "r-verano" in rail_ids:
+        nav_links.append('<a href="#r-verano" data-rail-link>Verano</a>')
     return (
         '<header class="topbar">'
         '<div class="topbar__in">'
@@ -1053,12 +1069,7 @@ def render_header() -> str:
         '<span class="brand__city">Mar del Plata</span>'
         "</a>"
         '<nav class="topnav" aria-label="Secciones">'
-        '<a href="#agenda">Agenda</a>'
-        # "Salas" opens the existing drawer instead of leaving a dead anchor.
-        '<a href="#sala-toggle" data-sala-link>Salas</a>'
-        # The intention rails anchor these two sections.
-        '<a href="#r-gratis">Gratis</a>'
-        '<a href="#r-verano">Verano</a>'
+        f'{"".join(nav_links)}'
         "</nav>"
         '<label class="search">'
         f"{SEARCH_ICON}"
@@ -1381,7 +1392,7 @@ def pick_featured(events: list[dict], today: date, limit: int = FEATURED_LIMIT) 
     return chosen
 
 
-def render_featured_slide(event: dict, today: date, position: int = 1, total: int = 1) -> str:
+def render_featured_slide(event: dict, position: int = 1, total: int = 1) -> str:
     """One hero slide: 4:5 flyer, blurred backdrop, meta, coral CTA and price."""
     price = price_parts(event)
     price_html = ""
@@ -1440,13 +1451,13 @@ def render_featured_slide(event: dict, today: date, position: int = 1, total: in
     )
 
 
-def render_featured(events: list[dict] | None, today: date) -> str:
+def render_featured(events: list[dict] | None) -> str:
     """One-at-a-time hero carousel over the featured selection, no autoplay."""
     if not events:
         return ""
     total = len(events)
     slides = "".join(
-        render_featured_slide(event, today, position, total)
+        render_featured_slide(event, position, total)
         for position, event in enumerate(events, start=1)
     )
     controls = ""
@@ -1460,7 +1471,7 @@ def render_featured(events: list[dict] | None, today: date) -> str:
         controls = (
             '<div class="featured__foot">'
             f'<div class="dots" role="group" aria-label="Elegir evento destacado">{dots}</div>'
-            f'<p class="featured__count" id="featured-page-count" aria-live="polite">1 / {total}</p>'
+            f'<p class="featured__count" id="featured-page-count">1 / {total}</p>'
             '<div class="arrows">'
             '<button type="button" class="featured__arrow" id="featured-prev" '
             'aria-label="Destacado anterior">'
@@ -1653,9 +1664,10 @@ def _verano_rail(events: list[dict], today: date) -> dict | None:
             "entradas a la venta"
         ),
         "events": candidates[:RAIL_LIMIT],
-        # The agenda cannot ask for "has a flyer", so "Ver todos" shows every
-        # show with online tickets from the rail's first date on.
-        "filter": {"view": f"from:{first.isoformat()}", "ticket": True},
+        # "Ver todos" must show exactly what the rail shows: ticketed shows
+        # with a flyer from the rail's first date on. The agenda row publishes
+        # its flyer state so the client can ask for it.
+        "filter": {"view": f"from:{first.isoformat()}", "ticket": True, "flyer": True},
     }
 
 
@@ -1671,7 +1683,7 @@ def select_rails(events: list[dict], today: date, registry: list[dict] | None = 
     return [rail for rail in rails if rail and len(rail["events"]) >= RAIL_MIN_EVENTS]
 
 
-def render_rail_card(event: dict, today: date) -> str:
+def render_rail_card(event: dict) -> str:
     """One rail card: 4:5 poster or typographic tile, meta, price and action."""
     primary = primary_date(event)
     parsed = date.fromisoformat(primary)
@@ -1725,9 +1737,9 @@ def render_rail_card(event: dict, today: date) -> str:
     )
 
 
-def render_rail(rail: dict, today: date) -> str:
+def render_rail(rail: dict) -> str:
     rail_id = rail["id"]
-    cards = "".join(render_rail_card(event, today) for event in rail["events"])
+    cards = "".join(render_rail_card(event) for event in rail["events"])
     filter_state = rail.get("filter") or {}
     more = f'<a class="rail__all" href="#agenda">Ver todos {RAIL_ARROW_NEXT}</a>'
     if filter_state:
@@ -1738,6 +1750,8 @@ def render_rail(rail: dict, today: date) -> str:
             attrs += ' data-rail-free="1"'
         if filter_state.get("ticket"):
             attrs += ' data-rail-ticket="1"'
+        if filter_state.get("flyer"):
+            attrs += ' data-rail-flyer="1"'
         if filter_state.get("venue"):
             attrs += f' data-rail-venue="{esc(filter_state["venue"])}"'
         more = f'<a class="rail__all" href="#agenda"{attrs}>Ver todos {RAIL_ARROW_NEXT}</a>'
@@ -1766,10 +1780,10 @@ def render_rail(rail: dict, today: date) -> str:
     )
 
 
-def render_rails(rails: list[dict], today: date) -> str:
+def render_rails(rails: list[dict]) -> str:
     if not rails:
         return ""
-    body = "".join(render_rail(rail, today) for rail in rails)
+    body = "".join(render_rail(rail) for rail in rails)
     return f'<div class="rails" id="rails">{body}</div>'
 
 
@@ -1906,6 +1920,7 @@ def render_row(event: dict, today: date) -> str:
         f'data-in-weekend="{1 if in_weekend(primary, today) else 0}" '
         f'data-free="{1 if event["is_free"] else 0}" data-venue="{esc(event["venue_id"])}" '
         f'data-ticket="{1 if event.get("ticket_url") else 0}" '
+        f'data-flyer="{1 if event.get("image_url") else 0}" '
         f'data-search="{esc(search_blob(event))}" data-initials="{esc(initials(event["display_title"]))}" '
         f'data-title="{esc(event["display_title"])}" data-venue-name="{esc(event["venue_name"])}" '
         f'data-when="{esc(format_when(event["dates"], event["time"]))}" '
@@ -2070,8 +2085,9 @@ def render_index(
     weekend = [event for event in events if matches_window(event["dates"], "weekend", today)]
     has_weekend = bool(weekend)
     default_view = "weekend" if has_weekend else "all"
-    featured = render_featured(pick_featured(events, today), today)
-    rails = render_rails(select_rails(events, today, registry), today)
+    rails_list = select_rails(events, today, registry)
+    featured = render_featured(pick_featured(events, today))
+    rails = render_rails(rails_list)
     month_nav = render_month_nav(events, today)
     venue_options_html = venue_options(events, registry)
     venue_count = len(venue_options_html) if registry is not None else None
@@ -2112,7 +2128,7 @@ def render_index(
 </head>
 <body>
 <a class="skip-link" href="#agenda">Saltar a la agenda</a>
-{render_header()}
+{render_header(rails_list)}
 <main class="shell">
 {render_intro(events, today, venue_count)}
 {render_day_nav(groups, today)}
