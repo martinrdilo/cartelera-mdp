@@ -1,4 +1,4 @@
-/* Cartelera MDP — temas, agenda por día, filtros, búsqueda y detalle.
+/* Cartelera MDP — agenda por día, filtros, búsqueda y detalle.
    Sin dependencias: lee el DOM generado y el payload inline (#events-data). */
 (function () {
   "use strict";
@@ -6,64 +6,10 @@
   var payloadElement = document.getElementById("events-data");
   var data = payloadElement ? JSON.parse(payloadElement.textContent) : { site: { name: "Cartelera MDP" } };
 
-  /* ---------------------------------------------------------------- theme */
-
-  var root = document.documentElement;
-  var THEME_KEY = "cartelera-theme";
-  var themeButton = document.getElementById("theme-toggle");
-  var systemLight = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
-
-  function storedTheme() {
-    try {
-      var value = localStorage.getItem(THEME_KEY);
-      return value === "light" || value === "dark" ? value : null;
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function applyTheme(theme, remember) {
-    root.setAttribute("data-theme", theme);
-    if (remember) {
-      try {
-        localStorage.setItem(THEME_KEY, theme);
-      } catch (error) {
-        /* private mode: the choice lasts for this visit only */
-      }
-    }
-    if (themeButton) {
-      themeButton.setAttribute("aria-label", theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro");
-      themeButton.setAttribute("title", theme === "dark" ? "Modo claro" : "Modo oscuro");
-    }
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (!meta) {
-      meta = document.createElement("meta");
-      meta.setAttribute("name", "theme-color");
-      document.head.appendChild(meta);
-    }
-    meta.setAttribute("content", theme === "dark" ? "#080d12" : "#f4f1e9");
-  }
-
-  applyTheme(root.getAttribute("data-theme") === "light" ? "light" : "dark", false);
-
-  if (themeButton) {
-    themeButton.addEventListener("click", function () {
-      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
-      applyTheme(next, true);
-      track("theme_change", { theme: next });
-    });
-  }
-
-  if (systemLight && systemLight.addEventListener) {
-    systemLight.addEventListener("change", function (event) {
-      if (!storedTheme()) applyTheme(event.matches ? "light" : "dark", false);
-    });
-  }
-
   /* -------------------------------------------------------- ticket filter */
 
-  /* Remembered like the theme: a visitor who only cares about events they
-     can buy for should not re-enable the toggle on every visit. */
+  /* Remembered like the selected day: a visitor who only cares about events
+     they can buy for should not re-enable the toggle on every visit. */
   var TICKET_KEY = "cartelera-ticket-only";
 
   function storedTicketOnly() {
@@ -110,6 +56,8 @@
   var activeVenuePill = document.getElementById("active-venue-filter");
   var activeVenueLabel = document.getElementById("active-venue-label");
   var filterbar = document.querySelector(".filterbar");
+  var featuredSection = document.querySelector("[data-featured]");
+  var railsSection = document.getElementById("rails");
   var previewLimit = salaDrawer ? parseInt(salaDrawer.dataset.preview, 10) || 12 : 12;
 
   var defaultView = "all";
@@ -148,6 +96,14 @@
 
   function activeFilters() {
     return state.free || state.ticket || Boolean(state.venue) || Boolean(state.query);
+  }
+
+  /* S4/S5: the hero and the intent rails step aside so the agenda can answer
+     a filtered query. A plain day-tab change is still the agenda's own view. */
+  function syncSections() {
+    var away = activeFilters();
+    if (featuredSection) featuredSection.hidden = away;
+    if (railsSection) railsSection.hidden = away;
   }
 
   function updateTabCounts() {
@@ -222,7 +178,7 @@
       });
       var groupInView = inView(group, state.view);
       group.hidden = !groupInView || shown === 0;
-      var label = group.querySelector(".daygroup__head span");
+      var label = group.querySelector(".daygroup__count");
       if (label) label.textContent = shown + (shown === 1 ? " evento" : " eventos");
       if (groupInView) visible += shown;
     });
@@ -245,6 +201,7 @@
 
     if (emptyState) emptyState.hidden = visible !== 0;
     syncControls();
+    syncSections();
 
     track("filter_change", {
       reason: reason,
@@ -358,6 +315,14 @@
       setDrawer(Boolean(salaDrawer && salaDrawer.hidden));
     });
   }
+  /* The header's "Salas" anchor opens the same drawer; the default anchor
+     navigation still jumps to the toggle for keyboard and screen readers. */
+  slice(document.querySelectorAll("[data-sala-link]")).forEach(function (link) {
+    link.addEventListener("click", function () {
+      setDrawer(true);
+      focusToggle();
+    });
+  });
   if (salaClose) {
     salaClose.addEventListener("click", function () {
       setDrawer(false);
@@ -396,7 +361,19 @@
     if (!salaDrawer || salaDrawer.hidden) return;
     if (salaDrawer.contains(event.target)) return;
     if (salaToggle && salaToggle.contains(event.target)) return;
+    if (event.target.closest("[data-sala-link]")) return;
     setDrawer(false);
+  });
+
+  /* "/" focuses the search box, like the hint in the header promises. */
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+    var target = event.target || {};
+    var tag = (target.tagName || "").toLowerCase();
+    if (tag === "input" || tag === "textarea" || tag === "select" || target.isContentEditable) return;
+    if (!searchInput) return;
+    event.preventDefault();
+    searchInput.focus();
   });
 
   if (searchInput) {
@@ -422,36 +399,134 @@
 
   /* ------------------------------------------------------------- carousel */
 
-  var featuredPages = slice(document.querySelectorAll(".featured__page"));
+  var featuredSlides = slice(document.querySelectorAll("[data-slide]"));
+  var featuredDots = slice(document.querySelectorAll("[data-slide-to]"));
+  var featuredDotsGroup = document.querySelector(".featured .dots");
   var featuredPrev = document.getElementById("featured-prev");
   var featuredNext = document.getElementById("featured-next");
   var featuredPageCount = document.getElementById("featured-page-count");
+  var featuredStatus = document.getElementById("featured-status");
   var featuredIndex = 0;
 
-  function showFeaturedPage(index) {
-    if (!featuredPages.length) return;
-    featuredIndex = Math.max(0, Math.min(index, featuredPages.length - 1));
-    featuredPages.forEach(function (page, position) {
-      page.hidden = position !== featuredIndex;
+  function showFeaturedSlide(index) {
+    if (!featuredSlides.length) return;
+    var total = featuredSlides.length;
+    featuredIndex = (index + total) % total;
+    featuredSlides.forEach(function (slide, position) {
+      slide.hidden = position !== featuredIndex;
+    });
+    featuredDots.forEach(function (dot, position) {
+      dot.setAttribute("aria-current", String(position === featuredIndex));
     });
     if (featuredPageCount) {
-      featuredPageCount.textContent = featuredIndex + 1 + " / " + featuredPages.length;
+      featuredPageCount.textContent = featuredIndex + 1 + " / " + total;
     }
-    if (featuredPrev) featuredPrev.disabled = featuredIndex === 0;
-    if (featuredNext) featuredNext.disabled = featuredIndex === featuredPages.length - 1;
+    if (featuredStatus) {
+      var name = featuredSlides[featuredIndex].dataset.title || "";
+      featuredStatus.textContent =
+        "Destacado " + (featuredIndex + 1) + " de " + total + (name ? ": " + name : "");
+    }
   }
 
   if (featuredPrev) {
     featuredPrev.addEventListener("click", function () {
-      showFeaturedPage(featuredIndex - 1);
+      showFeaturedSlide(featuredIndex - 1);
     });
   }
   if (featuredNext) {
     featuredNext.addEventListener("click", function () {
-      showFeaturedPage(featuredIndex + 1);
+      showFeaturedSlide(featuredIndex + 1);
     });
   }
-  showFeaturedPage(0);
+  featuredDots.forEach(function (dot) {
+    dot.addEventListener("click", function () {
+      showFeaturedSlide(parseInt(dot.dataset.slideTo, 10) || 0);
+    });
+  });
+  /* No autoplay: the dots double as a keyboard group with arrow keys. */
+  if (featuredDotsGroup) {
+    featuredDotsGroup.addEventListener("keydown", function (event) {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      event.preventDefault();
+      showFeaturedSlide(featuredIndex + (event.key === "ArrowRight" ? 1 : -1));
+      if (featuredDots[featuredIndex]) featuredDots[featuredIndex].focus();
+    });
+  }
+  showFeaturedSlide(0);
+
+  /* ---------------------------------------------------------------- rails */
+
+  var reduceMotion =
+    window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+
+  function motionBehavior() {
+    return reduceMotion && reduceMotion.matches ? "auto" : "smooth";
+  }
+
+  slice(document.querySelectorAll("[data-rail]")).forEach(function (rail) {
+    var track = rail.querySelector(".rail__list");
+    var prev = rail.querySelector('[data-dir="prev"]');
+    var next = rail.querySelector('[data-dir="next"]');
+    if (!track || !prev || !next) return;
+    function step() {
+      return Math.round(track.clientWidth);
+    }
+    function syncArrows() {
+      var max = track.scrollWidth - track.clientWidth - 2;
+      prev.disabled = track.scrollLeft <= 2;
+      next.disabled = track.scrollLeft >= max;
+    }
+    prev.addEventListener("click", function () {
+      track.scrollBy({ left: -step(), behavior: motionBehavior() });
+    });
+    next.addEventListener("click", function () {
+      track.scrollBy({ left: step(), behavior: motionBehavior() });
+    });
+    track.addEventListener("scroll", syncArrows, { passive: true });
+    window.addEventListener("resize", syncArrows);
+    syncArrows();
+  });
+
+  /* "Ver todos": replace the agenda state with exactly the one the rail
+     stands for, so an earlier day tab, chip or search cannot narrow it. A day
+     without its own tab is still a valid view (filter.js matches the date).
+     The link is a plain anchor to #agenda, so without this script it still
+     lands there. */
+  slice(document.querySelectorAll("[data-rail-all]")).forEach(function (link) {
+    link.addEventListener("click", function () {
+      state.view = link.dataset.railView || "all";
+      state.free = link.dataset.railFree === "1";
+      state.ticket = link.dataset.railTicket === "1";
+      state.venue = link.dataset.railVenue || "";
+      state.query = "";
+      if (searchInput) searchInput.value = "";
+      render("rail");
+    });
+  });
+
+  /* A rail card without a ticket link opens its row in the agenda. */
+  slice(document.querySelectorAll("[data-rail-event]")).forEach(function (link) {
+    link.addEventListener("click", function (event) {
+      var row = null;
+      rows.forEach(function (candidate) {
+        if (!row && candidate.dataset.id === link.dataset.railEvent) row = candidate;
+      });
+      if (!row) return;
+      event.preventDefault();
+      state.free = false;
+      state.ticket = false;
+      persistTicketOnly(false);
+      state.venue = null;
+      state.query = "";
+      state.view = "all";
+      if (searchInput) searchInput.value = "";
+      render("rail-event");
+      setRowOpen(row, true);
+      if (row.scrollIntoView) {
+        row.scrollIntoView({ behavior: motionBehavior(), block: "center" });
+      }
+    });
+  });
 
   /* -------------------------------------------------------------- details */
 
@@ -515,10 +590,15 @@
   /* Fallbacks: a poster that fails to load becomes a typographic tile. */
   Array.prototype.forEach.call(document.querySelectorAll("[data-thumb]"), function (image) {
     function fallback() {
-      var row = image.closest("[data-row]");
       var holder = image.parentElement;
       if (!holder) return;
-      var initials = (row && row.dataset.initials) || "?";
+      /* The hero backdrop is decorative: dropping it leaves the gradient. */
+      if (image.classList.contains("slide__bg")) {
+        image.remove();
+        return;
+      }
+      var card = image.closest("[data-row], [data-feature], [data-rail-card]");
+      var initials = (card && card.dataset.initials) || "?";
       if (holder.classList.contains("feature__poster")) {
         if (holder.querySelector(".feature__fallback")) return;
         var block = document.createElement("div");
@@ -527,6 +607,9 @@
         label.textContent = initials;
         block.appendChild(label);
         holder.insertBefore(block, holder.firstChild);
+      } else if (holder.classList.contains("rail-card__poster")) {
+        holder.classList.add("rail-card__poster--type");
+        holder.textContent = initials;
       } else {
         holder.classList.add("row__thumb--type");
         holder.textContent = initials;

@@ -49,15 +49,16 @@ El sitio estático (Fase 2) se genera desde los datos del pipeline, sin red y so
 python -m http.server -d site                       # http://localhost:8000
 ```
 
-La página es una agenda agrupada por fecha, no una grilla de tarjetas:
+La página es una sola vista «Mar de noche»: rieles de intención arriba y la agenda completa por día debajo.
 
-- **Temas claro y oscuro.** El botón del encabezado alterna el tema y recuerda la elección en `localStorage`; sin elección previa se respeta la preferencia del sistema. Los tokens de ambos temas viven en `site_assets/style.css`.
-- **Navegación por día.** Las pestañas muestran "Finde" (jueves–domingo), cada día del finde con eventos y "Todo". Día, finde y mes son toggles: al volver a tocar la pestaña activa se vuelve a "Todo". Cada pestaña trae su cantidad y los contadores se recalculan al filtrar.
-- **Filtros y búsqueda.** Barra inline con gratis y seis salas representativas; "Más salas" despliega un buscador con todas las salas del registro, sin modal. Búsqueda por banda, sala o dirección, todo en el navegador y sin recargar.
-- **Detalle en la fila.** Cada evento expande sus fechas completas, la dirección con link a mapas, el origen de los datos y las acciones de compra y de compartir.
-- **Destacados.** Ocho eventos elegidos por afiche, venta, precio y cercanía al finde, paginados de a tres: cada página tiene su destacado principal y dos miniaturas, con las flechas al pie. Los flyers usan 4:5 y las miniaturas son cuadradas; si falta el flyer o falla la carga, se muestra una miniatura tipográfica con las iniciales.
+- **Un solo tema, «Mar de noche».** Azul noche de fondo, superficies navy, coral para las acciones y espuma para gratis, foco y acentos. No hay conmutador claro/oscuro ni script de tema: el tema es el único y los tokens viven en `site_assets/style.css`. Sin fuentes ni recursos externos, con `prefers-reduced-motion` respetado.
+- **Encabezado e intro.** Barra fija translúcida con la marca (ola, «Cartelera.» y «Mar del Plata»), anclas a Agenda, Salas, Gratis y Verano, y buscador por banda, sala o dirección con el atajo `/`. Debajo, la intro trae la fecha del finde, el título con el acento en serif itálica y las estadísticas reales: shows, salas, gratis y ticketeras.
+- **Selector de día segmentado.** «Finde» (jueves–domingo), cada día del finde con eventos, «Próx. finde» y «Todo». Día, finde y mes son toggles: al volver a tocar la pestaña activa se vuelve a «Todo». Cada pestaña trae su cantidad y los contadores se recalculan al filtrar; los meses viven en el encabezado de la agenda.
+- **Filtros y búsqueda.** Chips inline para gratis, «Con entrada online» y seis salas representativas; «Más salas» despliega un cajón con buscador y todas las salas del registro, sin modal. Todo se resuelve en el navegador y sin recargar; los filtros activos quedan como fichas removibles junto al contador de resultados.
+- **Hero de destacados.** Los ocho eventos elegidos por afiche, venta, precio y cercanía al finde se muestran de a uno: afiche 4:5 inclinado, fondo desenfocado del mismo afiche, kicker «Destacado · n de N», fecha, hora, sala, ticketera, «Sacar entrada», Compartir y precio. Puntos y flechas accesibles por teclado, sin autoplay; si falta el flyer o falla la carga, se muestra una pieza tipográfica.
+- **Rieles por intención.** Debajo del hero, rieles horizontales con scroll-snap y flechas: «Esta noche» (o el próximo día con eventos), «Este finde», «Gratis», «En <sala con más eventos próximos>» y «Grandes shows de verano» (eventos posteriores a la ventana con flyer y venta). Cada tarjeta trae afiche 4:5 o miniatura tipográfica, título, día y hora, sala y precio («Gratis» en espuma); cada riel ofrece «Ver todos», que aplica el filtro equivalente y baja a la agenda. Un riel con menos de tres eventos no se muestra.
+- **La agenda completa.** Debajo de los rieles: encabezado «La agenda» con las pestañas de mes, encabezados de día con el número en serif itálica (pegados bajo el encabezado al scrollear) y filas como superficies: miniatura 4:5 o iniciales, hora en mono, título, sala y ticketera, precio, «Entradas» y el chevron del detalle expansible (fechas, dirección con link a mapas, origen y acciones de compra y compartir). Con filtros o búsqueda activos el hero y los rieles se ocultan y la agenda responde sola; el estado vacío permite limpiar los filtros.
 - **Títulos legibles.** La ticketera suele mandar títulos en mayúsculas con la fecha pegada ("SANTO PECADO EN ABBEY ROAD 16-10"); el sitio muestra una versión legible y conserva el título crudo en los datos.
-
 
 ## Verificación de datos
 
@@ -128,7 +129,7 @@ Límites conocidas:
 | `scripts/daily.sh` | Corrida diaria con log; insumo para cron/systemd. |
 | `build_site.py` | Genera el sitio estático en `site/`: merge de clusters, agenda por día, destacado, títulos legibles, SEO y assets. |
 | `verify/` | Verificador de solo lectura: invariantes del snapshot, re-derivación desde `data/raw/`, duplicados no detectados y chequeos de red opt-in. |
-| `site_assets/` | Fuente del CSS (temas claro/oscuro), el JS (pestañas de día, filtros, búsqueda, detalle, compartir) y el favicon; `build_site.py` los copia a `site/`. |
+| `site_assets/` | Fuente del CSS (tema único «Mar de noche»), el JS (pestañas de día y mes, filtros, búsqueda, hero, rieles, detalle, compartir) y el favicon; `build_site.py` los copia a `site/`. |
 | `.github/workflows/deploy.yml` | Deploy diario del sitio a GitHub Pages (pipeline best-effort + build + Pages). |
 | `tests/` | Pytest: venues, fechas, ocurrencias, municipal, dedupe, runner y sitio. |
 

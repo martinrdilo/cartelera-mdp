@@ -259,7 +259,7 @@ const FIXTURE_ROWS = [
 ];
 
 const documentStub = makeElement("#document");
-documentStub.documentElement = makeElement("html", {}, { "data-theme": "dark", lang: "es" });
+documentStub.documentElement = makeElement("html", {}, { lang: "es" });
 documentStub.head = makeElement("head");
 documentStub.body = makeElement("body");
 const nodes = {};
@@ -280,6 +280,20 @@ const ticketButton = makeElement("button", {}, { id: "filter-ticket" });
 nodes["filter-ticket"] = ticketButton;
 const freeButton = makeElement("button", {}, { id: "filter-free" });
 nodes["filter-free"] = freeButton;
+
+/* S4/S5: the sections that step aside while a filter or a search is active. */
+const featuredSection = makeElement("section", {}, { "data-featured": "1" });
+const railsSection = makeElement("div", {}, { id: "rails" });
+nodes["rails"] = railsSection;
+documentStub.queries["[data-featured]"] = [featuredSection];
+
+/* "Ver todos" links: each carries the agenda state it stands for. */
+const railFreeLink = makeElement("a", { railAll: "", railFree: "1" }, { href: "#agenda" });
+const railVenueLink = makeElement("a", { railAll: "", railVenue: "club-tri" }, { href: "#agenda" });
+const railDayLink = makeElement("a", { railAll: "", railView: "2026-11-22" }, { href: "#agenda" });
+const railMissingLink = makeElement("a", { railAll: "", railView: "2026-11-25" }, { href: "#agenda" });
+const railFromLink = makeElement("a", { railAll: "", railView: "from:2026-11-21", railTicket: "1" }, { href: "#agenda" });
+documentStub.queries["[data-rail-all]"] = [railFreeLink, railVenueLink, railDayLink, railMissingLink, railFromLink];
 
 /* Day nav: the page marks the weekend tab active when the snapshot has a weekend. */
 const badges = {};
@@ -303,7 +317,7 @@ const groups = FIXTURE_ROWS.map(function (entry) {
   const label = makeElement("span");
   labels[entry.dataset.date] = label;
   group.appendChild(label);
-  group.queries[".daygroup__head span"] = [label];
+  group.queries[".daygroup__count"] = [label];
   group.appendChild(row);
   group.queries["[data-row]"] = [row];
   groupByDate[entry.dataset.date] = group;
@@ -347,6 +361,11 @@ try {
 function clickTarget(name) {
   if (name === "ticket") return ticketButton;
   if (name === "free") return freeButton;
+  if (name === "rail-free") return railFreeLink;
+  if (name === "rail-venue") return railVenueLink;
+  if (name === "rail-day") return railDayLink;
+  if (name === "rail-missing") return railMissingLink;
+  if (name === "rail-from") return railFromLink;
   return dayButtons.filter(function (button) { return button.dataset.view === name; })[0] || null;
 }
 
@@ -354,7 +373,9 @@ const clickResults = clicks.map(function (name) {
   const element = clickTarget(name);
   let error = null;
   try {
-    (element.listeners.click || []).forEach(function (handler) { handler({ target: element }); });
+    (element.listeners.click || []).forEach(function (handler) {
+      handler({ target: element, preventDefault: function () {} });
+    });
   } catch (caught) {
     error = String(caught && caught.message ? caught.message : caught);
   }
@@ -380,6 +401,7 @@ process.stdout.write(JSON.stringify({
   labels: textMap(labels),
   rows_hidden: hiddenMap(rowByKey),
   groups_hidden: hiddenMap(groupByDate),
+  sections_hidden: { featured: featuredSection.hidden, rails: railsSection.hidden },
   empty_hidden: emptyState.hidden,
   clicks: clickResults,
 }));
@@ -422,6 +444,84 @@ class TestPageWithTheFilterModule:
         page = run_app(with_filter=True, clicks=["ticket"])
         assert page["init_error"] is None
         assert [click["error"] for click in page["clicks"]] == [None]
+        assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
+        assert page["count"] == "1 evento"
+
+    def test_the_hero_and_the_rails_hide_while_a_filter_is_active(self):
+        page = run_app(with_filter=True)
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
+        filtered = run_app(with_filter=True, clicks=["free"])
+        assert filtered["init_error"] is None
+        assert filtered["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
+        assert filtered["sections_hidden"] == {"featured": True, "rails": True}
+
+    def test_turning_the_filter_off_brings_the_hero_and_rails_back(self):
+        page = run_app(with_filter=True, clicks=["free", "free"])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
+        assert page["count"] == "2 eventos"
+
+    def test_a_day_tab_alone_keeps_the_hero_and_rails(self):
+        page = run_app(with_filter=True, clicks=["2026-11-21"])
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
+        assert page["count"] == "1 evento"
+
+    def test_ver_todos_gratis_applies_the_free_filter(self):
+        page = run_app(with_filter=True, clicks=["rail-free"])
+        assert [click["error"] for click in page["clicks"]] == [None]
+        assert page["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
+        assert page["count"] == "1 evento"
+        # The chip agrees with the rail and the sections make room for results.
+        assert page["badges"]["all"] == "1"
+        assert page["sections_hidden"] == {"featured": True, "rails": True}
+
+    def test_ver_todos_por_sala_selects_that_venue(self):
+        page = run_app(with_filter=True, clicks=["rail-venue"])
+        assert [click["error"] for click in page["clicks"]] == [None]
+        assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
+        assert page["sections_hidden"] == {"featured": True, "rails": True}
+
+    def test_ver_todos_a_day_scrolls_into_an_existing_day_tab(self):
+        page = run_app(with_filter=True, clicks=["rail-day"])
+        assert [click["error"] for click in page["clicks"]] == [None]
+        assert page["groups_hidden"] == {
+            "2026-11-21": True,
+            "2026-11-22": False,
+            "2026-11-25": True,
+        }
+        assert page["count"] == "1 evento"
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
+
+    def test_ver_todos_a_day_without_a_tab_shows_only_that_day(self):
+        page = run_app(with_filter=True, clicks=["rail-missing"])
+        assert [click["error"] for click in page["clicks"]] == [None]
+        assert page["groups_hidden"] == {
+            "2026-11-21": True,
+            "2026-11-22": True,
+            "2026-11-25": False,
+        }
+
+    @pytest.mark.parametrize("day", ["2026-11-21", "2026-11-22", "2026-11-25"])
+    def test_ver_todos_gratis_ignores_an_earlier_day_tab(self, day):
+        alone = run_app(with_filter=True, clicks=["rail-free"])
+        after_tab = run_app(with_filter=True, clicks=[day, "rail-free"])
+        assert after_tab["rows_hidden"] == alone["rows_hidden"]
+        assert after_tab["count"] == alone["count"]
+
+    @pytest.mark.parametrize("day", ["2026-11-21", "2026-11-22", "2026-11-25"])
+    def test_ver_todos_por_sala_ignores_an_earlier_day_tab(self, day):
+        alone = run_app(with_filter=True, clicks=["rail-venue"])
+        after_tab = run_app(with_filter=True, clicks=[day, "rail-venue"])
+        assert after_tab["rows_hidden"] == alone["rows_hidden"]
+
+    def test_ver_todos_gratis_replaces_an_earlier_venue(self):
+        page = run_app(with_filter=True, clicks=["rail-venue", "rail-free"])
+        assert page["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
+
+    def test_ver_todos_verano_shows_ticketed_shows_from_its_first_date(self):
+        page = run_app(with_filter=True, clicks=["2026-11-22", "rail-from"])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        # The earlier day tab no longer narrows it, and only ticketed rows stay.
         assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
         assert page["count"] == "1 evento"
 
