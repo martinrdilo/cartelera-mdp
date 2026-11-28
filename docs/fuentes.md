@@ -138,3 +138,7 @@ Un bug real que salió de la primera corrida y quedó pineado en `tests/test_soc
 
 **Lo que sigue sin resolverse.** Un post que muera después de la última corrida queda publicado hasta la próxima verificación: los veredictos son una foto, no un reloj. `checked_at` en el archivo dice de cuándo es la foto, y sólo avanza cuando cambia un veredicto: una corrida que no pudo decidir no reescribe el archivo ni afirma un chequeo que no pasó.
 
+
+**Automatización.** El 2026-11-28 se midió que un runner de GitHub **sí** llega a Instagram: una corrida manual anotó exactamente los mismos siete veredictos que una corrida local (6 `available`, `Dfpe3r7ghri` `unavailable`). Por eso el workflow `Social post verdicts` corre el verificador todos los días a las 10:10 UTC —50 minutos antes del deploy— y commitea `data/social_post_checks.json` si cambió algún veredicto. Si el runner queda bloqueado, todos salen `unknown`, `merge_verdicts` conserva los anteriores y el archivo no se reescribe, así que no hay nada que commitear.
+
+Son dos jobs por seguridad: los permisos no se pueden achicar por paso, y un `workflow_dispatch` ejecuta el YAML de la rama desde la que se lo lanza. El chequeo —que necesita navegador y colectores— corre con `contents: read`; el job que puede escribir en `main` corre sólo un script propio, nunca código de una rama, y únicamente en la corrida programada.
