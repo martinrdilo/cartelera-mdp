@@ -38,29 +38,43 @@
 
   var rows = slice(document.querySelectorAll("[data-row]"));
   var groups = slice(document.querySelectorAll(".daygroup"));
-  var dayButtons = slice(document.querySelectorAll(".day"));
+  var dayButtons = slice(document.querySelectorAll("[data-view]"));
   var searchInput = document.getElementById("search");
+  var agendaSearch = document.getElementById("agenda-search");
   var countLabel = document.getElementById("filter-count");
+  var summaryLabel = document.getElementById("filter-summary");
   var emptyState = document.getElementById("empty-state");
-  var clearButton = document.getElementById("clear-filters");
+  var clearButtons = slice(document.querySelectorAll("[data-clear-filters]"));
   var freeButton = document.getElementById("filter-free");
   var ticketButton = document.getElementById("filter-ticket");
-  var venueChips = slice(document.querySelectorAll(".fchip[data-venue]"));
-  var salaToggle = document.getElementById("sala-toggle");
-  var salaDrawer = document.getElementById("sala-drawer");
-  var salaClose = document.getElementById("sala-close");
+  var monthTrigger = document.getElementById("month-trigger");
+  var monthLabel = document.getElementById("month-label");
+  var monthPop = document.getElementById("month-pop");
+  var monthOptions = slice(document.querySelectorAll("[data-month]"));
+  var salaTrigger = document.getElementById("sala-trigger");
+  var salaLabel = document.getElementById("sala-label");
+  var salaPop = document.getElementById("sala-pop");
+  var salaSearch = document.getElementById("sala-search");
   var salaOptions = slice(document.querySelectorAll(".sala-option"));
-  var salaShowAll = document.getElementById("sala-show-all");
-  var salaClear = document.getElementById("sala-clear");
-  var venueSearch = document.getElementById("venue-search");
   var venueEmpty = document.getElementById("venue-empty");
-  var activePills = document.getElementById("active-filters");
-  var activeVenuePill = document.getElementById("active-venue-filter");
-  var activeVenueLabel = document.getElementById("active-venue-label");
-  var filterbar = document.querySelector(".filterbar");
-  var featuredSection = document.querySelector("[data-featured]");
-  var railsSection = document.getElementById("rails");
-  var previewLimit = salaDrawer ? parseInt(salaDrawer.dataset.preview, 10) || 12 : 12;
+  var shortcuts = slice(document.querySelectorAll("[data-shortcut]"));
+  var mobileFilters = document.getElementById("mobile-filters");
+  var mobileBadge = document.getElementById("mobile-filter-count");
+  var searchToggle = document.getElementById("agenda-search-toggle");
+  var sheet = document.getElementById("filter-sheet");
+  var sheetScrim = document.getElementById("filter-sheet-scrim");
+  var sheetFree = document.getElementById("sheet-free");
+  var sheetTicket = document.getElementById("sheet-ticket");
+  var sheetSala = document.getElementById("sheet-sala");
+  var sheetApply = document.getElementById("sheet-apply");
+  var sheetClear = document.getElementById("sheet-clear");
+  var agendaSection = document.getElementById("agenda");
+  var agendaBar = document.getElementById("agenda-bar");
+  var searchInputs = [searchInput, agendaSearch].filter(Boolean);
+  var pops = [monthPop, salaPop].filter(Boolean);
+  var popPairs = [];
+  var reduceMotion =
+    window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 
   var defaultView = "all";
   dayButtons.forEach(function (button) {
@@ -76,7 +90,6 @@
     flyer: false,
   };
   var autoSwitched = false;
-  var showAllVenues = false;
 
   function normalize(value) {
     return (value || "")
@@ -103,6 +116,8 @@
     return filterReady ? Filter.inView(row, view, data.windows) : true;
   }
 
+  /* What narrows the agenda: the chips, the sala and the query. The day or
+     month view is a position in the agenda, not a filter. */
   function activeFilters() {
     return (
       state.free ||
@@ -113,6 +128,21 @@
     );
   }
 
+  /* S2: a control only changes the agenda. Nothing on the page hides the
+     featured hero or the intent rails any more, so "Limpiar filtros" covers
+     a filter or a period away from the page's default view. */
+  function anyFilter() {
+    return activeFilters() || state.view !== defaultView;
+  }
+
+  function activeFilterCount() {
+    return (
+      (state.free ? 1 : 0) +
+      (state.ticket ? 1 : 0) +
+      (state.venue ? 1 : 0)
+    );
+  }
+
   /* The flyer condition only ever comes from the Verano rail, whose cards all
      carry a poster. Any direct control drops it, so a stale flyer filter can
      never keep an event hidden without a visible chip to turn it off. */
@@ -120,21 +150,115 @@
     state.flyer = false;
   }
 
-  /* Every rail's arrow sync, replayed once the rails come back from
-     display:none: their widths were unmeasurable while hidden. */
-  var railResyncs = [];
+  function motionBehavior() {
+    return reduceMotion && reduceMotion.matches ? "auto" : "smooth";
+  }
 
-  /* S4/S5: the hero and the intent rails step aside so the agenda can answer
-     a filtered query. A plain day-tab change is still the agenda's own view. */
-  function syncSections() {
-    var away = activeFilters();
-    if (featuredSection) featuredSection.hidden = away;
-    if (railsSection) railsSection.hidden = away;
-    if (away) return;
-    railResyncs.forEach(function (resync) {
-      resync();
+  /* S2: any control applied in the agenda brings the visitor to the agenda
+     start, reduced-motion included. */
+  function scrollToAgenda() {
+    if (!agendaSection || !agendaSection.scrollIntoView) return;
+    agendaSection.scrollIntoView({ behavior: motionBehavior(), block: "start" });
+  }
+
+  /* The sticky bar measures itself so the sticky day heads can park right
+     below it, whatever the bar wraps to at the current width. */
+  function syncBarHeight() {
+    var root = document.documentElement;
+    if (!agendaBar || !root || !root.style || !root.style.setProperty) return;
+    root.style.setProperty("--agenda-bar-h", agendaBar.offsetHeight + "px");
+  }
+
+  /* ------------------------------------------------------------ popovers */
+
+  function triggerFor(pop) {
+    var found = null;
+    popPairs.forEach(function (pair) {
+      if (pair.pop === pop) found = pair.trigger;
+    });
+    return found;
+  }
+
+  function closePop(pop) {
+    if (!pop || pop.hidden) return;
+    pop.hidden = true;
+    var trigger = triggerFor(pop);
+    if (trigger) trigger.setAttribute("aria-expanded", "false");
+  }
+
+  function closePops(except) {
+    pops.forEach(function (pop) {
+      if (pop !== except) closePop(pop);
     });
   }
+
+  function openPop(pop, trigger) {
+    if (!pop) return;
+    closePops(pop);
+    pop.hidden = false;
+    if (trigger) trigger.setAttribute("aria-expanded", "true");
+    /* The sala picker opens with the cursor in its search box; the month
+       menu lands on its first option so Tab never wanders out of the popup. */
+    if (pop === salaPop) {
+      if (salaSearch && salaSearch.focus) salaSearch.focus();
+      return;
+    }
+    var first = pop.querySelector ? pop.querySelector("button") : null;
+    if (first && first.focus) first.focus();
+  }
+
+  function bindPop(trigger, pop) {
+    if (!trigger || !pop) return;
+    popPairs.push({ trigger: trigger, pop: pop });
+    trigger.addEventListener("click", function (event) {
+      if (event && event.stopPropagation) event.stopPropagation();
+      if (pop.hidden) openPop(pop, trigger);
+      else closePop(pop);
+    });
+  }
+
+  bindPop(monthTrigger, monthPop);
+  if (salaTrigger && salaPop) {
+    popPairs.push({ trigger: salaTrigger, pop: salaPop });
+    salaTrigger.addEventListener("click", function (event) {
+      if (event && event.stopPropagation) event.stopPropagation();
+      if (salaPop.hidden) {
+        if (salaSearch) salaSearch.value = "";
+        applySalaVisibility();
+        openPop(salaPop, salaTrigger);
+      } else {
+        closePop(salaPop);
+      }
+    });
+  }
+
+  document.addEventListener("click", function (event) {
+    var target = event.target;
+    if (!target) return;
+    var inside = pops.some(function (pop) {
+      return pop.contains(target);
+    });
+    var onTrigger = popPairs.some(function (pair) {
+      return pair.trigger.contains(target);
+    });
+    if (!inside && !onTrigger) closePops();
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    var open = pops.filter(function (pop) {
+      return !pop.hidden;
+    })[0];
+    if (open) {
+      var trigger = triggerFor(open);
+      closePop(open);
+      if (trigger && trigger.focus) trigger.focus();
+      return;
+    }
+    if (sheet && !sheet.hidden) closeSheet();
+  });
+
+  /* ------------------------------------------------------------- results */
 
   function updateTabCounts() {
     dayButtons.forEach(function (button) {
@@ -150,6 +274,91 @@
     });
   }
 
+  function optionLabel(option) {
+    return option.dataset.label || option.textContent || "";
+  }
+
+  function monthLabelFor(view) {
+    var key = view.slice("month:".length);
+    var label = key;
+    monthOptions.forEach(function (option) {
+      if (option.dataset.month === key) label = optionLabel(option);
+    });
+    return label;
+  }
+
+  function dayLabelFor(view) {
+    var label = "";
+    dayButtons.forEach(function (button) {
+      if (button.dataset.view === view) label = button.dataset.label || "";
+    });
+    return label;
+  }
+
+  function venueLabel() {
+    var label = "";
+    salaOptions.forEach(function (option) {
+      if (option.dataset.venue === state.venue) label = optionLabel(option);
+    });
+    return label || state.venue || "";
+  }
+
+  function shortDate(iso) {
+    return parseInt(iso.slice(8, 10), 10) + "/" + parseInt(iso.slice(5, 7), 10);
+  }
+
+  function viewSummary() {
+    if (state.view === "all") return "Toda la agenda";
+    if (state.view === "weekend") return "Este finde";
+    if (state.view === "next-weekend") return "Próximo finde";
+    if (state.view.indexOf("month:") === 0) return monthLabelFor(state.view);
+    if (state.view.indexOf("from:") === 0) return "Desde el " + shortDate(state.view.slice("from:".length));
+    return dayLabelFor(state.view) || "La agenda";
+  }
+
+  function summaryText() {
+    var parts = [viewSummary()];
+    if (state.free) parts.push("Gratis");
+    if (state.ticket) parts.push("Con entrada online");
+    if (state.venue) parts.push(venueLabel());
+    return parts.join(" · ");
+  }
+
+  function updateSummary() {
+    if (summaryLabel) summaryLabel.textContent = summaryText();
+  }
+
+  function updateResultCount(visible) {
+    if (countLabel) {
+      countLabel.textContent = visible + (visible === 1 ? " evento" : " eventos");
+    }
+  }
+
+  function sheetMatches() {
+    return rows.filter(matches).length;
+  }
+
+  function updateSheet() {
+    if (sheetFree) {
+      sheetFree.setAttribute("aria-pressed", String(state.free));
+      sheetFree.classList.toggle("is-on", state.free);
+    }
+    if (sheetTicket) {
+      sheetTicket.setAttribute("aria-pressed", String(state.ticket));
+      sheetTicket.classList.toggle("is-on", state.ticket);
+    }
+    if (sheetSala) sheetSala.value = state.venue || "";
+    if (sheetApply) {
+      var total = sheetMatches();
+      sheetApply.textContent = "Ver " + total + (total === 1 ? " evento" : " eventos");
+    }
+    if (mobileBadge) {
+      var count = activeFilterCount();
+      mobileBadge.hidden = count === 0;
+      mobileBadge.textContent = String(count);
+    }
+  }
+
   function syncControls() {
     if (freeButton) {
       freeButton.classList.toggle("is-on", state.free);
@@ -159,40 +368,30 @@
       ticketButton.classList.toggle("is-on", state.ticket);
       ticketButton.setAttribute("aria-pressed", String(state.ticket));
     }
-    var chipHasVenue = false;
-    venueChips.forEach(function (chip) {
-      var on = chip.dataset.venue === state.venue;
-      chip.classList.toggle("is-on", on);
-      chip.setAttribute("aria-pressed", String(on));
-      if (on) chipHasVenue = true;
+    var isMonth = state.view.indexOf("month:") === 0;
+    if (monthTrigger) {
+      monthTrigger.classList.toggle("is-on", isMonth);
+      monthTrigger.setAttribute("aria-pressed", String(isMonth));
+    }
+    if (monthLabel) monthLabel.textContent = isMonth ? monthLabelFor(state.view) : "Mes";
+    monthOptions.forEach(function (option) {
+      var on = state.view === "month:" + option.dataset.month;
+      option.classList.toggle("is-on", on);
+      option.setAttribute("aria-pressed", String(on));
     });
+    if (salaTrigger) {
+      salaTrigger.classList.toggle("is-on", Boolean(state.venue));
+      salaTrigger.setAttribute("aria-pressed", String(Boolean(state.venue)));
+    }
+    if (salaLabel) {
+      salaLabel.textContent = state.venue ? "Sala: " + venueLabel() : "Sala: todas";
+    }
     salaOptions.forEach(function (option) {
       var on = option.dataset.venue === state.venue;
       option.classList.toggle("is-on", on);
       option.setAttribute("aria-pressed", String(on));
     });
-
-    var selected = null;
-    if (state.venue) {
-      selected = salaOptions.filter(function (option) {
-        return option.dataset.venue === state.venue;
-      })[0] || null;
-    }
-    var showPill = Boolean(selected) && !chipHasVenue;
-    if (activeVenuePill) {
-      activeVenuePill.hidden = !showPill;
-      if (showPill && activeVenueLabel) {
-        activeVenueLabel.textContent =
-          selected.dataset.label || selected.querySelector(".sala-option__name").textContent;
-      }
-    }
-    if (activePills) activePills.hidden = !showPill;
-  }
-
-  function updateResultCount(visible) {
-    if (countLabel) {
-      countLabel.textContent = visible + (visible === 1 ? " evento" : " eventos");
-    }
+    updateSheet();
   }
 
   function render(reason) {
@@ -215,6 +414,7 @@
 
     updateTabCounts();
     updateResultCount(visible);
+    updateSummary();
 
     /* Filters can empty the current day while matches exist elsewhere: land on
        "Todo" instead of a dead end. Runs once per user action. */
@@ -230,8 +430,11 @@
     }
 
     if (emptyState) emptyState.hidden = visible !== 0;
+    clearButtons.forEach(function (button) {
+      button.hidden = !anyFilter();
+    });
     syncControls();
-    syncSections();
+    syncBarHeight();
 
     track("filter_change", {
       reason: reason,
@@ -244,45 +447,39 @@
     });
   }
 
-  function setDrawer(open) {
-    if (!salaDrawer || !salaToggle) return;
-    salaDrawer.hidden = !open;
-    salaToggle.setAttribute("aria-expanded", String(open));
-    salaToggle.classList.toggle("is-open", open);
-    if (filterbar) filterbar.classList.toggle("filterbar--open", open);
-    if (open) {
-      if (venueSearch) venueSearch.value = "";
-      showAllVenues = false;
-      applyVenueVisibility();
-    }
-  }
-
-  function applyVenueVisibility() {
-    var query = normalize(venueSearch ? venueSearch.value : "");
+  function applySalaVisibility() {
+    var query = normalize(salaSearch ? salaSearch.value : "");
     var shown = 0;
-    salaOptions.forEach(function (option, index) {
+    salaOptions.forEach(function (option) {
       var match = !query || normalize(option.dataset.search || "").indexOf(query) !== -1;
-      var inPreview = Boolean(query) || showAllVenues || index < previewLimit;
-      var visible = match && inPreview;
-      option.hidden = !visible;
-      if (visible) shown += 1;
+      option.hidden = !match;
+      if (match) shown += 1;
     });
     if (venueEmpty) venueEmpty.hidden = !(query && shown === 0);
-    if (salaShowAll) {
-      salaShowAll.hidden = Boolean(query) || salaOptions.length <= previewLimit;
-      salaShowAll.setAttribute("aria-expanded", String(showAllVenues));
-      salaShowAll.textContent = showAllVenues
-        ? "Ver solo las más activas"
-        : "Ver todas las salas (" + salaOptions.length + ")";
-    }
   }
 
-  function focusToggle() {
-    if (!salaToggle) return;
-    try {
-      salaToggle.focus({ preventScroll: true });
-    } catch (error) {
-      salaToggle.focus();
+  function isMobileViewport() {
+    return (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(max-width: 760px)").matches
+    );
+  }
+
+  function openSheet() {
+    if (!sheet) return;
+    sheet.hidden = false;
+    if (sheetScrim) sheetScrim.hidden = false;
+    if (mobileFilters) mobileFilters.setAttribute("aria-expanded", "true");
+    if (sheetFree && sheetFree.focus) sheetFree.focus();
+  }
+
+  function closeSheet() {
+    if (!sheet || sheet.hidden) return;
+    sheet.hidden = true;
+    if (sheetScrim) sheetScrim.hidden = true;
+    if (mobileFilters) {
+      mobileFilters.setAttribute("aria-expanded", "false");
+      if (mobileFilters.focus) mobileFilters.focus();
     }
   }
 
@@ -292,12 +489,15 @@
     persistTicketOnly(false);
     state.venue = null;
     state.query = "";
-    state.view = "all";
+    state.view = defaultView;
     clearFlyer();
-    if (searchInput) searchInput.value = "";
-    if (venueSearch) venueSearch.value = "";
-    showAllVenues = false;
-    applyVenueVisibility();
+    searchInputs.forEach(function (input) {
+      input.value = "";
+    });
+    if (salaSearch) {
+      salaSearch.value = "";
+      applySalaVisibility();
+    }
     render("clear");
   }
 
@@ -307,6 +507,18 @@
       state.view = state.view === view && view !== "all" ? "all" : view;
       clearFlyer();
       render("view");
+      scrollToAgenda();
+    });
+  });
+
+  monthOptions.forEach(function (option) {
+    option.addEventListener("click", function () {
+      var view = "month:" + option.dataset.month;
+      state.view = state.view === view ? "all" : view;
+      clearFlyer();
+      closePop(monthPop);
+      render("month");
+      scrollToAgenda();
     });
   });
 
@@ -315,6 +527,7 @@
       state.free = !state.free;
       clearFlyer();
       render("free");
+      scrollToAgenda();
     });
   }
 
@@ -324,101 +537,147 @@
       persistTicketOnly(state.ticket);
       clearFlyer();
       render("ticket");
+      scrollToAgenda();
     });
   }
-
-  venueChips.forEach(function (chip) {
-    chip.addEventListener("click", function () {
-      state.venue = state.venue === chip.dataset.venue ? null : chip.dataset.venue;
-      clearFlyer();
-      render("venue");
-    });
-  });
 
   salaOptions.forEach(function (option) {
     option.addEventListener("click", function () {
       var venue = option.dataset.venue || null;
       state.venue = state.venue === venue ? null : venue;
       clearFlyer();
+      closePop(salaPop);
       render("venue");
-      setDrawer(false);
-      focusToggle();
+      scrollToAgenda();
     });
   });
 
-  if (salaToggle) {
-    salaToggle.addEventListener("click", function () {
-      setDrawer(Boolean(salaDrawer && salaDrawer.hidden));
-    });
-  }
-  /* The header's "Salas" anchor opens the same drawer; the default anchor
-     navigation still jumps to the toggle for keyboard and screen readers. */
+  if (salaSearch) salaSearch.addEventListener("input", applySalaVisibility);
+
+  /* The header's "Salas" anchor opens the same picker: the dropdown on a
+     desktop, the bottom sheet where the filter row is collapsed. */
   slice(document.querySelectorAll("[data-sala-link]")).forEach(function (link) {
     link.addEventListener("click", function () {
-      setDrawer(true);
-      focusToggle();
+      if (isMobileViewport()) {
+        openSheet();
+        return;
+      }
+      if (!salaPop) return;
+      if (salaSearch) salaSearch.value = "";
+      applySalaVisibility();
+      openPop(salaPop, salaTrigger);
     });
   });
-  /* The header's Gratis and Verano anchors point at a rail that a filter or a
-     search hides. Clear exactly the state that hides the rails, keep the day
-     view, re-render and let the default anchor jump land on a rail that is
-     visible again. Without this script the plain anchor still jumps. */
-  slice(document.querySelectorAll("[data-rail-link]")).forEach(function (link) {
-    link.addEventListener("click", function () {
-      state.free = false;
+
+  shortcuts.forEach(function (link) {
+    link.addEventListener("click", function (event) {
+      if (event && event.preventDefault) event.preventDefault();
+      var kind = link.dataset.shortcut;
+      state.free = kind === "free";
       state.ticket = false;
       persistTicketOnly(false);
       state.venue = null;
-      state.query = "";
       state.flyer = false;
-      if (searchInput) searchInput.value = "";
-      render("rail-link");
+      state.query = "";
+      state.view = kind === "weekend" ? "weekend" : kind === "next-weekend" ? "next-weekend" : "all";
+      searchInputs.forEach(function (input) {
+        input.value = "";
+      });
+      if (salaSearch) {
+        salaSearch.value = "";
+        applySalaVisibility();
+      }
+      render("shortcut");
+      scrollToAgenda();
+      track("shortcut", { shortcut: kind });
     });
   });
-  if (salaClose) {
-    salaClose.addEventListener("click", function () {
-      setDrawer(false);
-      focusToggle();
+
+  if (mobileFilters) {
+    mobileFilters.addEventListener("click", function () {
+      if (sheet && sheet.hidden) openSheet();
+      else closeSheet();
     });
   }
-  if (salaShowAll) {
-    salaShowAll.addEventListener("click", function () {
-      showAllVenues = !showAllVenues;
-      applyVenueVisibility();
+  /* On a phone the agenda search collapses to an icon next to "Filtros";
+     it focuses the header box, which is always on screen. */
+  if (searchToggle) {
+    searchToggle.addEventListener("click", function () {
+      var target = searchInput || agendaSearch;
+      if (target && target.focus) target.focus();
     });
   }
-  if (venueSearch) venueSearch.addEventListener("input", applyVenueVisibility);
-  if (salaClear) {
-    salaClear.addEventListener("click", function () {
-      resetFilters();
-      setDrawer(false);
-      focusToggle();
-    });
-  }
-  if (activeVenuePill) {
-    activeVenuePill.addEventListener("click", function () {
-      state.venue = null;
+  if (sheetScrim) sheetScrim.addEventListener("click", closeSheet);
+  if (sheetFree) {
+    sheetFree.addEventListener("click", function () {
+      state.free = !state.free;
       clearFlyer();
-      render("clear-venue");
+      render("sheet-free");
+    });
+  }
+  if (sheetTicket) {
+    sheetTicket.addEventListener("click", function () {
+      state.ticket = !state.ticket;
+      persistTicketOnly(state.ticket);
+      clearFlyer();
+      render("sheet-ticket");
+    });
+  }
+  if (sheetSala) {
+    sheetSala.addEventListener("change", function () {
+      state.venue = sheetSala.value || null;
+      clearFlyer();
+      render("sheet-venue");
+    });
+  }
+  if (sheetApply) {
+    sheetApply.addEventListener("click", function () {
+      closeSheet();
+      scrollToAgenda();
+      track("filter_apply", { visible: sheetMatches() });
+    });
+  }
+  if (sheetClear) {
+    sheetClear.addEventListener("click", function () {
+      resetFilters();
     });
   }
 
-  document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && salaDrawer && !salaDrawer.hidden) {
-      setDrawer(false);
-      focusToggle();
-    }
+  /* Both search boxes run the same query: the header one and the agenda's. */
+  function setQuery(raw) {
+    var hadQuery = Boolean(state.query);
+    state.query = normalize(raw);
+    searchInputs.forEach(function (input) {
+      if (input.value !== raw) input.value = raw;
+    });
+    clearFlyer();
+    render("search");
+    /* The first character of a search is an applied control, so it lands on
+       the agenda; the rest of the word only narrows it in place. */
+    if (!hadQuery && state.query) scrollToAgenda();
+  }
+
+  searchInputs.forEach(function (input) {
+    input.addEventListener("input", function () {
+      setQuery(input.value);
+    });
+    /* Typing narrows the agenda where it stands; confirming the search (Enter
+       or blur) is the moment that lands on the agenda start. */
+    input.addEventListener("change", function () {
+      if (normalize(input.value)) scrollToAgenda();
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") setQuery("");
+    });
   });
 
-  document.addEventListener("click", function (event) {
-    if (!salaDrawer || salaDrawer.hidden) return;
-    if (salaDrawer.contains(event.target)) return;
-    if (salaToggle && salaToggle.contains(event.target)) return;
-    if (event.target.closest("[data-sala-link]")) return;
-    setDrawer(false);
+  clearButtons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      resetFilters();
+    });
   });
 
-  /* "/" focuses the search box, like the hint in the header promises. */
+  /* "/" focuses the header search box, like the hint promises. */
   document.addEventListener("keydown", function (event) {
     if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
     var target = event.target || {};
@@ -428,29 +687,6 @@
     event.preventDefault();
     searchInput.focus();
   });
-
-  if (searchInput) {
-    searchInput.addEventListener("input", function () {
-      state.query = normalize(searchInput.value);
-      clearFlyer();
-      render("search");
-    });
-    searchInput.addEventListener("keydown", function (event) {
-      if (event.key === "Escape") {
-        searchInput.value = "";
-        state.query = "";
-        clearFlyer();
-        render("search");
-      }
-    });
-  }
-
-  if (clearButton) {
-    clearButton.addEventListener("click", function () {
-      resetFilters();
-      setDrawer(false);
-    });
-  }
 
   /* ------------------------------------------------------------- carousel */
 
@@ -520,13 +756,6 @@
 
   /* ---------------------------------------------------------------- rails */
 
-  var reduceMotion =
-    window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-
-  function motionBehavior() {
-    return reduceMotion && reduceMotion.matches ? "auto" : "smooth";
-  }
-
   slice(document.querySelectorAll("[data-rail]")).forEach(function (rail) {
     var track = rail.querySelector(".rail__list");
     var prev = rail.querySelector('[data-dir="prev"]');
@@ -552,24 +781,27 @@
     track.addEventListener("scroll", syncArrows, { passive: true });
     window.addEventListener("resize", syncArrows);
     syncArrows();
-    railResyncs.push(syncArrows);
   });
 
   /* "Ver todos": replace the agenda state with exactly the one the rail
      stands for, so an earlier day tab, chip or search cannot narrow it. A day
      without its own tab is still a valid view (filter.js matches the date).
-     The link is a plain anchor to #agenda, so without this script it still
-     lands there. */
+     The link is a plain anchor to #agenda; this handler only adds the
+     reduced-motion-aware jump and leaves everything else visible. */
   slice(document.querySelectorAll("[data-rail-all]")).forEach(function (link) {
-    link.addEventListener("click", function () {
+    link.addEventListener("click", function (event) {
+      if (event && event.preventDefault) event.preventDefault();
       state.view = link.dataset.railView || "all";
       state.free = link.dataset.railFree === "1";
       state.ticket = link.dataset.railTicket === "1";
       state.flyer = link.dataset.railFlyer === "1";
-      state.venue = link.dataset.railVenue || "";
+      state.venue = link.dataset.railVenue || null;
       state.query = "";
-      if (searchInput) searchInput.value = "";
+      searchInputs.forEach(function (input) {
+        input.value = "";
+      });
       render("rail");
+      scrollToAgenda();
     });
   });
 
@@ -589,7 +821,9 @@
       state.query = "";
       state.flyer = false;
       state.view = "all";
-      if (searchInput) searchInput.value = "";
+      searchInputs.forEach(function (input) {
+        input.value = "";
+      });
       render("rail-event");
       setRowOpen(row, true);
       if (row.scrollIntoView) {

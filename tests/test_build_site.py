@@ -1251,44 +1251,54 @@ class TestRedesignMarkup:
         assert stats["weekend"] > 0
         assert re.search(r'class="day is-on" data-view="weekend"', html)
 
-    def test_day_and_month_chips_toggle_without_scrolling(self, tmp_path):
+    def test_day_and_month_controls_jump_back_to_the_agenda(self, tmp_path):
+        # S2: a day, month or filter change lands on the agenda start instead
+        # of leaving the visitor half-way down a filtered list.
         _, _, _, app_js, _ = self.build(tmp_path)
-        # Clicking the active chip clears it back to "Todo"; no auto-scroll.
-        # Rail cards may scroll to their agenda row, the day tabs may not.
+        assert "function scrollToAgenda" in app_js
+        assert "scrollIntoView" in app_js.split("function scrollToAgenda", 1)[1].split("\n  }", 1)[0]
+        assert 'state.view === view && view !== "all" ? "all" : view' in app_js
         day_handler = app_js.split('button.addEventListener("click", function () {', 1)[1]
         day_handler = day_handler.split("\n    });", 1)[0]
-        assert "scrollIntoView" not in day_handler
-        assert 'state.view === view && view !== "all" ? "all" : view' in app_js
+        assert "scrollToAgenda()" in day_handler
 
-    def test_hero_and_rails_hide_when_filters_are_active(self, tmp_path):
-        # S4/S5: the hero and the intent rails step aside so the agenda can
-        # answer a filtered query; the rails stay for a plain day-tab change.
+    def test_hero_and_rails_are_never_hidden(self, tmp_path):
+        # S2: filters only narrow the agenda. Nothing in the page steps the
+        # hero or the intent rails aside any more.
         _, _, _, app_js, _ = self.build(tmp_path)
-        assert "keepFeatured" not in app_js
-        assert "featuredSection.hidden = away" in app_js
-        assert "railsSection.hidden = away" in app_js
-        sections = app_js.split("function syncSections", 1)[1].split("\n  }", 1)[0]
-        assert "activeFilters()" in sections
+        assert "featuredSection" not in app_js
+        assert "railsSection" not in app_js
+        assert "featuredSection.hidden" not in app_js
+        assert "railsSection.hidden" not in app_js
+        assert "function syncSections" not in app_js
 
-    def test_day_nav_is_not_sticky(self, tmp_path):
+    def test_the_sticky_bar_replaces_the_unsticky_day_nav(self, tmp_path):
         _, _, css, _, _ = self.build(tmp_path)
         daynav = css.split(".daynav {", 1)[1].split("}", 1)[0]
         assert "position: sticky" not in daynav
+        bar = css.split(".agenda-bar {", 1)[1].split("}", 1)[0]
+        assert "position: sticky" in bar
+        assert "top: var(--topbar-h)" in bar
         assert ".featured__foot" in css
 
-    def test_month_navigation_markup(self, tmp_path):
+    def test_month_navigation_is_a_dropdown_in_the_when_control(self, tmp_path):
         _, html, _, _, payload = self.build(tmp_path)
-        month_nav = html.split('aria-label="Filtrar por mes">', 1)[1].split("</nav>", 1)[0]
-        keys = re.findall(r'data-view="month:(\d{4}-\d{2})"', month_nav)
+        assert 'aria-label="Filtrar por mes"' not in html
+        months = html.split('id="month-pop"', 1)[1].split("</div>", 1)[0]
+        keys = re.findall(r'data-month="(\d{4}-\d{2})"', months)
         expected = sorted({event["dates"][0][:7] for event in payload["events"]})[: build_site.MONTH_NAV_LIMIT]
         assert keys == expected
         # The labels are the formatter's, not a month name that only exists
         # while the committed corpus is fresh: "Noviembre" went red the moment
         # the calendar passed the snapshot, because the build anchors on the
         # next Thursday with events.
-        labels = re.findall(r"<b>([^<]+)</b>", month_nav)
+        labels = re.findall(r'data-label="([^"]+)" aria-pressed="false"><span>[^<]+</span>', months)
         assert labels == [build_site.format_month_tab(key, BUILD_TODAY) for key in keys]
-
+        # The trigger that opens the menu lives in the segmented control.
+        when = html.split('aria-label="Filtrar por día">', 1)[1].split("</nav>", 1)[0]
+        assert 'id="month-trigger"' in when
+        assert 'aria-controls="month-pop"' in when
+        assert 'aria-expanded="false"' in when
     def test_month_tab_label_carries_the_year_only_outside_the_current_one(self):
         today = date(2026, 11, 28)
         assert build_site.format_month_tab("2026-11", today) == "Noviembre"
@@ -1315,9 +1325,12 @@ class TestRedesignMarkup:
         else:
             assert "next-weekend" not in tabs
 
-        for key in re.findall(r'data-view="month:(\d{4}-\d{2})"', html):
+        for key in re.findall(r'data-month="(\d{4}-\d{2})"', html):
             expected_month = sum(1 for event in payload["events"] if event["dates"][0].startswith(key))
-            assert int(tabs[f"month:{key}"]) == expected_month
+            option = re.search(
+                rf'data-month="{re.escape(key)}"[^>]*><span>[^<]+</span><em>(\d+)</em>', html
+            )
+            assert int(option.group(1)) == expected_month
 
     def test_rows_carry_filter_attributes(self, tmp_path):
         stats, html, _, _, _ = self.build(tmp_path)
@@ -1425,18 +1438,18 @@ class TestRedesignMarkup:
         nav = header.split('class="topnav"', 1)[1].split("</nav>", 1)[0]
         assert re.findall(r'href="([^"]+)"', nav) == [
             "#agenda",
-            "#sala-toggle",
+            "#sala-trigger",
             "#r-gratis",
             "#r-verano",
         ]
         assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Salas", "Gratis", "Verano"]
         # Agenda and Salas already resolve; Gratis/Verano wait for the rails (T4).
         assert 'id="agenda"' in html
-        assert 'id="sala-toggle"' in html
+        assert 'id="sala-trigger"' in html
         assert 'id="search"' in header
         assert 'placeholder="Banda, sala o dirección"' in header
         assert re.search(r'<kbd[^>]*aria-hidden="true">/</kbd>', header)
-        # "Salas" opens the existing drawer instead of leaving a dead anchor.
+        # "Salas" opens the agenda's sala picker, the only one left.
         assert "data-sala-link" in header
         assert 'querySelectorAll("[data-sala-link]")' in app_js
 
@@ -1483,66 +1496,58 @@ class TestRedesignMarkup:
 
     def test_filter_and_carousel_css_replaces_the_modal(self, tmp_path):
         _, _, css, _, _ = self.build(tmp_path)
-        assert ".filterbar" in css
-        assert ".sala-drawer" in css
+        assert ".agenda-bar" in css
+        assert ".agenda-bar__pop" in css
         assert ".sala-option" in css
         assert ".featured__slides" in css
         assert ".filters-panel" not in css
         assert ".filters-overlay" not in css
 
-    def test_filter_bar_is_inline_and_collapsible(self, tmp_path):
+    def test_agenda_bar_keeps_every_filter_hook(self, tmp_path):
         _, html, _, app_js, _ = self.build(tmp_path)
-        assert 'class="filterbar"' in html
+        assert 'class="agenda-bar"' in html
         assert 'id="filter-free"' in html
-        assert 'id="sala-toggle"' in html
-        assert 'aria-controls="sala-drawer"' in html
-        assert 'id="sala-drawer"' in html
-        assert re.search(r'id="sala-drawer"[^>]*hidden', html)
-        assert 'role="dialog"' not in html
+        assert 'id="sala-trigger"' in html
+        assert 'aria-controls="sala-pop"' in html
+        assert re.search(r'id="sala-pop"[^>]*hidden', html)
         assert 'id="filters-panel"' not in html
         assert 'filters-overlay' not in html
         assert 'id="filters-days"' not in html
-        assert 'id="venue-search"' in html
-        assert 'id="sala-grid"' in html
+        assert 'id="sala-search"' in html
+        assert 'id="month-pop"' in html
+        assert 'id="agenda-search"' in html
         assert 'id="filter-count"' in html
-        assert 'id="empty-state"' in html
+        assert 'id="filter-summary"' in html
         assert 'id="clear-filters"' in html
+        assert 'id="empty-state"' in html
         assert "No hay eventos con esos filtros" in html
         for hook in (
             "filter_change",
             "auto-todo",
             "outbound_ticket",
             "share_whatsapp",
-            "sala-drawer",
-            "sala-toggle",
             "showFeaturedSlide",
+            "scrollToAgenda",
+            "bindPop",
         ):
             assert hook in app_js
 
-    def test_venue_chips_are_the_six_busiest_registered_venues(self, tmp_path):
-        _, html, _, _, _ = self.build(tmp_path)
-        events, registry, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
-        expected = build_site.top_venues(events, 6, registry)
-        chips = re.findall(r'class="fchip" data-venue="([^"]+)"', html)
-        assert chips == [venue_id for _, venue_id, _ in expected]
-        assert len(chips) == 6
-
-    def test_sala_drawer_lists_every_registered_venue(self, tmp_path):
+    def test_sala_dropdown_lists_every_registered_venue_by_count(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
         events, registry, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
         expected = build_site.venue_options(events, registry)
-        drawer = html.split('id="sala-drawer"', 1)[1].split("</section>", 1)[0]
-        assert f'data-preview="{build_site.SALA_PREVIEW_LIMIT}"' in drawer
+        assert 'id="sala-drawer"' not in html
+        assert 'id="sala-toggle"' not in html
+        picker = html.split('id="sala-pop"', 1)[1].split("</div>", 1)[0]
         tags = re.findall(
             r'<button type="button" class="sala-option[^"]*" data-venue="[^"]*"[^>]*>',
-            drawer,
+            picker,
         )
         assert len(tags) == len(expected)
-        assert sum(" hidden" not in tag for tag in tags) == build_site.SALA_PREVIEW_LIMIT
-        venue_ids = re.findall(r'data-venue="([^"]+)"', drawer)
+        venue_ids = re.findall(r'data-venue="([^"]+)"', picker)
         assert venue_ids == [venue_id for _, venue_id, _ in expected]
-        assert f"Ver todas las salas ({len(expected)})" in drawer
-        assert 'role="dialog"' not in drawer
+        assert f'data-search="' in picker
+        assert 'id="sala-search"' in picker
 
     def test_intro_venue_stat_uses_the_registered_catalog(self, tmp_path):
         stats, html, _, _, _ = self.build(tmp_path)
@@ -1675,11 +1680,10 @@ class TestRedesignMarkup:
         _, _, css, _, _ = self.build(tmp_path)
         assert ".row[hidden]" in css
         assert ".daygroup[hidden]" in css
-        assert ".featured[hidden]" in css
-        assert ".rails[hidden]" in css
         assert ".slide[hidden]" in css
-        assert ".sala-drawer[hidden]" in css
+        assert ".agenda-bar__pop[hidden]" in css
         assert ".sala-option[hidden]" in css
+        assert ".sheet[hidden]" in css
 
     def test_inlined_payload_is_parseable(self, tmp_path):
         stats, _, _, _, payload = self.build(tmp_path)
@@ -1698,7 +1702,7 @@ TICKET_STORAGE_KEY = "cartelera-ticket-only"
 
 
 class TestMarDeNocheT2:
-    """S3: segmented day control, foam/coral chips and the existing drawer."""
+    """S3: segmented day control, foam/coral chips and the sala picker."""
 
     def build(self, tmp_path):
         stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=BUILD_TODAY)
@@ -1711,8 +1715,11 @@ class TestMarDeNocheT2:
         _, _, css, _ = self.build(tmp_path)
         daynav = css.split(".daynav {", 1)[1].split("}", 1)[0]
         assert "border-radius: 999px" in daynav
-        assert "overflow-x: auto" in daynav
         assert "position: sticky" not in daynav
+        # The horizontal scroll lives on the inner list so the month popup is
+        # not clipped by the control's overflow.
+        scroller = css.split(".daynav__scroll {", 1)[1].split("}", 1)[0]
+        assert "overflow-x: auto" in scroller
         active = re.search(r"\.day\.is-on[^{]*\{([^}]*)\}", css)
         assert active, "the active day tab needs a rule"
         # The segmented control fills with the light text color and dark ink.
@@ -1722,12 +1729,12 @@ class TestMarDeNocheT2:
     def test_day_tabs_keep_their_counts_and_toggle_hooks(self, tmp_path):
         _, html, _, app_js = self.build(tmp_path)
         assert re.search(
-            r'<button type="button" class="day is-on" data-view="weekend" aria-pressed="true">'
-            r"<b>Finde</b><i>\d+</i></button>",
+            r'<button type="button" class="day is-on" data-view="weekend" data-label="Este finde" '
+            r'aria-pressed="true"><b>Finde</b><i>\d+</i></button>',
             html,
         )
         assert re.search(r'data-view="all"[^>]*><b>Todo</b><i>\d+</i></button>', html)
-        assert re.search(r'data-view="month:\d{4}-\d{2}"[^>]*><b>[^<]+</b><i>\d+</i>', html)
+        assert re.search(r'data-month="\d{4}-\d{2}"[^>]*><span>[^<]+</span><em>\d+</em>', html)
         # The tab click still toggles back to Todo through the same state.
         assert 'state.view === view && view !== "all" ? "all" : view' in app_js
         assert 'button.classList.toggle("is-on", state.view === view)' in app_js
@@ -1750,12 +1757,179 @@ class TestMarDeNocheT2:
         assert TICKET_ONLINE_LABEL in html
         assert "Solo con entrada online" not in html
 
-    def test_drawer_and_result_count_keep_their_hooks(self, tmp_path):
+    def test_dropdown_and_result_count_keep_their_hooks(self, tmp_path):
         _, html, _, app_js = self.build(tmp_path)
-        assert '.sala-drawer {' in (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
-        assert 'class="sala-drawer" id="sala-drawer"' in html
-        assert 'id="sala-toggle"' in html and 'id="filter-count"' in html
+        assert '.agenda-bar__pop {' in (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        assert 'class="agenda-bar__pop agenda-bar__pop--sala" id="sala-pop"' in html
+        assert 'id="sala-trigger"' in html and 'id="filter-count"' in html
         assert 'countLabel.textContent = visible + (visible === 1 ? " evento" : " eventos")' in app_js
+
+
+class TestAgendaFilterBarT2:
+    """T2 (S2-S6): the filters live in a sticky bar under "La agenda".
+
+    The intro keeps only shortcuts that lead to the agenda already filtered;
+    months and salas become dropdowns inside the bar; nothing on the page
+    hides the hero or the intent rails any more.
+    """
+
+    def build(self, tmp_path):
+        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=BUILD_TODAY)
+        html = (tmp_path / "index.html").read_text(encoding="utf-8")
+        css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
+        payload = json.loads(DATA_RE.search(html).group(1))
+        return stats, html, css, app_js, payload
+
+    def bar(self, html):
+        return html.split('class="agenda-bar"', 1)[1].split('class="agenda__list"', 1)[0]
+
+    def test_the_intro_replaces_the_bar_with_ir_directo_shortcuts(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        intro = html.split('class="intro"', 1)[1].split("</section>", 1)[0]
+        assert "Ir directo" in intro
+        shortcuts = re.findall(
+            r'<a [^>]*href="#agenda"[^>]*data-shortcut="([^"]+)"[^>]*>([^<]+) <em>(\d+)</em></a>',
+            intro,
+        )
+        assert [name for name, _, _ in shortcuts] == ["weekend", "next-weekend", "free"]
+        assert [label for _, label, _ in shortcuts] == ["Este finde", "Próximo finde", "Gratis"]
+        # The filters themselves no longer sit in the intro.
+        assert 'id="filter-free"' not in intro
+        assert 'class="daynav"' not in intro
+
+    def test_shortcuts_carry_the_real_counts(self, tmp_path):
+        _, html, _, _, payload = self.build(tmp_path)
+        intro = html.split('class="intro"', 1)[1].split("</section>", 1)[0]
+        pairs = re.findall(r'data-shortcut="([^"]+)"[^>]*>[^<]+ <em>(\d+)</em>', intro)
+        weekend = payload["windows"]["weekend"]
+        following = payload["windows"]["next_weekend"]
+        first_date = {event["id"]: event["dates"][0] for event in payload["events"]}
+        expected = {
+            "weekend": sum(1 for day in first_date.values() if weekend["start"] <= day <= weekend["end"]),
+            "next-weekend": sum(
+                1 for day in first_date.values() if following["start"] <= day <= following["end"]
+            ),
+            "free": sum(1 for event in payload["events"] if event["is_free"]),
+        }
+        assert dict(pairs) == {name: str(count) for name, count in expected.items()}
+
+    def test_the_bar_sits_between_the_agenda_title_and_the_first_day(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        agenda = html.split('<section class="agenda"', 1)[1]
+        title = agenda.index('id="agenda-title"')
+        bar = agenda.index('class="agenda-bar"')
+        first_day = agenda.index('<section class="daygroup"')
+        assert title < bar < first_day
+        assert 'role="group" aria-label="Filtros de la agenda"' in agenda
+
+    def test_the_when_row_carries_the_day_tabs_months_and_the_agenda_search(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        bar = self.bar(html)
+        row = bar.split("agenda-bar__row--when", 1)[1].split("agenda-bar__row--filters", 1)[0]
+        assert "Cuándo" in row
+        assert 'class="daynav"' in row
+        assert 'data-view="weekend"' in row
+        assert 'data-view="all"' in row
+        assert 'id="month-trigger"' in row
+        assert 'aria-controls="month-pop"' in row
+        assert 'id="agenda-search"' in row
+        assert 'placeholder="Buscar artista, show o sala"' in row
+        # A search input inside the bar: both boxes share the same query.
+        assert 'data-agenda-search' in row
+
+    def test_the_filter_row_carries_the_chips_the_sala_picker_and_the_count(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        bar = self.bar(html)
+        row = bar.split("agenda-bar__row--filters", 1)[1].split("agenda-bar__row--mobile", 1)[0]
+        assert "Filtrar" in row
+        assert 'id="filter-free"' in row
+        assert 'id="filter-ticket"' in row
+        assert 'id="sala-trigger"' in row
+        assert 'Sala: todas' in row
+        assert 'id="sala-pop"' in row
+        assert 'id="filter-count"' in row
+        assert 'id="filter-summary"' in row
+        assert re.search(r'id="clear-filters"[^>]*hidden', row)
+
+    def test_the_month_menu_lists_every_month_with_its_count(self, tmp_path):
+        _, html, _, _, payload = self.build(tmp_path)
+        menu = html.split('id="month-pop"', 1)[1].split("</div>", 1)[0]
+        counts = dict(
+            (key, int(count))
+            for key, count in re.findall(r'data-month="(\d{4}-\d{2})"[^>]*><span>[^<]+</span><em>(\d+)</em>', menu)
+        )
+        expected = {}
+        for event in payload["events"]:
+            key = event["dates"][0][:7]
+            expected[key] = expected.get(key, 0) + 1
+        assert counts == dict(sorted(expected.items())[: build_site.MONTH_NAV_LIMIT])
+
+    def test_the_sala_picker_searches_the_whole_registry(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        picker = html.split('id="sala-pop"', 1)[1].split("</div>", 1)[0]
+        assert 'placeholder="Buscar sala' in picker
+        assert picker.count('class="sala-option"') >= 1
+        assert 'ordenadas por cantidad' in picker.lower()
+        assert 'id="venue-empty"' in picker
+        assert 'role="dialog"' not in picker
+
+    def test_the_phone_gets_a_filters_button_and_a_bottom_sheet(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        bar = self.bar(html)
+        assert 'id="mobile-filters"' in bar
+        assert 'aria-controls="filter-sheet"' in bar
+        assert 'aria-expanded="false"' in bar
+        assert re.search(r'id="mobile-filter-count"[^>]*hidden', bar)
+        # The phone's search collapses to an icon next to Filtros: it focuses
+        # the always-visible header box.
+        assert 'id="agenda-search-toggle"' in bar
+        assert 'aria-controls="search"' in bar
+        sheet = html.split('id="filter-sheet"', 1)[1]
+        assert 'role="dialog"' in sheet.split(">", 1)[0]
+        assert 'aria-modal="true"' in sheet.split(">", 1)[0]
+        assert re.search(r'id="filter-sheet"[^>]*hidden', html)
+        for control in ('id="sheet-free"', 'id="sheet-ticket"', 'id="sheet-sala"', 'id="sheet-apply"'):
+            assert control in sheet
+        assert "Con entrada online" in sheet
+        assert re.search(r'id="sheet-apply"[^>]*>Ver \d+ eventos<', sheet)
+
+    def test_filters_scroll_to_the_agenda_start_with_motion_respect(self, tmp_path):
+        _, _, _, app_js, _ = self.build(tmp_path)
+        scroll = app_js.split("function scrollToAgenda", 1)[1].split("\n  }", 1)[0]
+        assert "motionBehavior()" in scroll
+        assert '"start"' in scroll.replace("'", '"')
+        assert "prefers-reduced-motion: reduce" in app_js
+        # Keyboard reachability of the dropdowns.
+        assert "Escape" in app_js
+        assert "focus()" in app_js
+
+    def test_the_bar_is_sticky_and_the_day_heads_wait_below_it(self, tmp_path):
+        _, _, css, _, _ = self.build(tmp_path)
+        bar = css.split(".agenda-bar {", 1)[1].split("}", 1)[0]
+        assert "position: sticky" in bar
+        assert "top: var(--topbar-h)" in bar
+        assert "backdrop-filter" in bar
+        assert "border-block" in bar
+        assert "--agenda-bar-h" in css
+        head = css.split(".daygroup__head {", 1)[1].split("}", 1)[0]
+        assert "top: calc(var(--topbar-h) + var(--agenda-bar-h))" in head
+
+    def test_the_phone_layout_never_scrolls_sideways_and_keeps_44px_targets(self, tmp_path):
+        _, _, css, _, _ = self.build(tmp_path)
+        mobile = css.split("@media (max-width: 760px)", 1)[1]
+        assert ".agenda-bar__row--filters { display: none; }" in mobile
+        assert ".agenda-bar__row--mobile { display: flex; }" in mobile
+        assert "overflow-x: auto" in mobile
+        assert "min-height: 44px" in mobile
+        assert ".sheet {" in css
+        assert "left: 0" in css.split(".sheet {", 1)[1].split("}", 1)[0]
+        assert "position: fixed" in css.split(".sheet {", 1)[1].split("}", 1)[0]
+
+    def test_no_component_hides_the_hero_or_the_rails(self, tmp_path):
+        _, _, css, _, _ = self.build(tmp_path)
+        assert ".featured[hidden]" not in css
+        assert ".rails[hidden]" not in css
 
 
 class TestMarDeNocheT5Agenda:
@@ -1790,12 +1964,13 @@ class TestMarDeNocheT5Agenda:
         # The heading opens the section: it lands above the first day group.
         assert html.index('id="agenda-title"') < html.index('<section class="daygroup"')
 
-    def test_month_tabs_sit_in_the_agenda_head(self, tmp_path):
+    def test_the_month_dropdown_sits_in_the_agenda_bar(self, tmp_path):
         _, html, _, _ = self.build(tmp_path)
         head = html.split('<section class="agenda"', 1)[1].split('class="agenda__list"', 1)[0]
-        assert 'aria-label="Filtrar por mes"' in head
+        assert 'aria-label="Filtrar por mes"' not in head
+        assert 'id="month-pop"' in head
         # They are still the month toggles the filter reads.
-        assert re.search(r'data-view="month:\d{4}-\d{2}"', head)
+        assert re.search(r'data-month="\d{4}-\d{2}"', head)
 
     def test_day_heads_show_the_serif_number_weekday_and_count(self, tmp_path):
         _, html, css, _ = self.build(tmp_path)
@@ -1822,14 +1997,16 @@ class TestMarDeNocheT5Agenda:
         assert "color: var(--foam)" in numeral
         assert float(re.search(r"font-size: ([\d.]+)rem", numeral).group(1)) >= 1.8
 
-    def test_day_heads_stick_under_the_header(self, tmp_path):
+    def test_day_heads_stick_under_the_header_and_the_bar(self, tmp_path):
         _, _, css, _ = self.build(tmp_path)
         head = self.rule(css, ".daygroup__head")
         assert "position: sticky" in head
-        assert "top: 65px" in head
+        # The sticky agenda bar picks its own height at runtime, so the day
+        # heads park below both the header and that measured bar.
+        assert "top: calc(var(--topbar-h) + var(--agenda-bar-h))" in head
         assert "var(--bg)" in head or "rgba(4, 11, 28" in head
         mobile = css.split("@media (max-width: 760px)", 1)[1].split("@media", 1)[0]
-        assert ".daygroup__head { top: 59px; }" in mobile
+        assert "--topbar-h: 59px" in mobile
 
     def test_day_count_is_updated_through_the_new_class(self, tmp_path):
         _, html, _, app_js = self.build(tmp_path)
@@ -1934,12 +2111,12 @@ class TestTicketOnlyFilter:
         payload = json.loads(DATA_RE.search(html).group(1))
         return stats, html, css, app_js, payload
 
-    def filterbar(self, html):
-        return html.split('class="filterbar"', 1)[1].split('id="filter-count"', 1)[0]
+    def agenda_bar(self, html):
+        return html.split('class="agenda-bar"', 1)[1].split('id="filter-count"', 1)[0]
 
-    def test_ticket_chip_is_a_chip_in_the_existing_filter_bar(self, tmp_path):
+    def test_ticket_chip_is_a_chip_in_the_agenda_bar(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        bar = self.filterbar(html)
+        bar = self.agenda_bar(html)
         chip = re.search(
             r'<button type="button" class="fchip fchip--ticket" id="filter-ticket" '
             r'data-filter="ticket" aria-pressed="false">(.*?)</button>',
@@ -1947,16 +2124,16 @@ class TestTicketOnlyFilter:
         )
         assert chip, "the ticket toggle must reuse the fchip button pattern"
         assert TICKET_ONLINE_LABEL in chip.group(1)
-        # Sits with gratis and the venues, not in a separate panel.
+        # Sits with gratis and the sala picker, not in a separate panel.
         assert bar.index('id="filter-free"') < bar.index('id="filter-ticket"')
-        assert bar.index('id="filter-ticket"') < bar.index('class="filterbar__venues"')
+        assert bar.index('id="filter-ticket"') < bar.index('id="sala-trigger"')
 
     def test_ticket_chip_counts_the_events_with_a_purchase_link(self, tmp_path):
         _, html, _, _, payload = self.build(tmp_path)
         with_ticket = [event for event in payload["events"] if event["ticket_url"]]
         assert with_ticket
         assert len(with_ticket) < len(payload["events"])
-        chip = self.filterbar(html).split('id="filter-ticket"', 1)[1]
+        chip = self.agenda_bar(html).split('id="filter-ticket"', 1)[1]
         assert re.search(r"<em>(\d+)</em>", chip).group(1) == str(len(with_ticket))
 
     def test_payload_carries_no_unused_ticket_flag(self, tmp_path):
@@ -2022,16 +2199,16 @@ class TestTicketOnlyFilter:
         assert "emptyState.hidden = visible !== 0" in app_js
 
     def test_existing_chips_still_share_the_bar_with_the_new_toggle(self, tmp_path):
-        # PRESERVE: gratis and the venue chips keep their markup and counts.
+        # PRESERVE: gratis and the sala picker keep their place in the bar.
         _, html, _, _, _ = self.build(tmp_path)
-        bar = self.filterbar(html)
+        bar = self.agenda_bar(html)
         assert re.search(
             r'class="fchip fchip--free" id="filter-free" data-filter="free" '
             r'aria-pressed="false">Gratis <em>\d+</em>',
             bar,
         )
-        assert len(re.findall(r'class="fchip" data-venue=', bar)) == 6
-        assert 'id="sala-toggle"' in bar
+        assert 'id="sala-trigger"' in bar
+        assert 'Sala: todas' in bar
 
 
 RAIL_TODAY = date(2026, 11, 28)  # A Saturday: the weekend window is 28-29.
@@ -2342,15 +2519,17 @@ class TestMarDeNocheT4:
         assert 'data-rail-view="weekend"' in html
         assert re.search(r'data-rail-view="\d{4}-\d{2}-\d{2}"', html)
         events, registry, _ = build_site.collect_site_events(DATA_DIR, self.TODAY)
-        venue_id = build_site.top_venues(events, 1, registry)[0][1]
+        venue_id = build_site.venue_options(events, registry)[0][1]
         assert f'data-rail-venue="{venue_id}"' in html
 
-    def test_rails_hide_when_a_filter_or_search_is_active(self, tmp_path):
+    def test_rails_stay_visible_when_a_filter_or_search_is_active(self, tmp_path):
+        # S2: the rails and the hero never hide; the agenda is the only thing
+        # a filter narrows.
         _, html, css, app_js, _ = self.build(tmp_path)
         assert 'id="rails"' in html
-        assert "railsSection.hidden" in app_js
-        assert "featuredSection.hidden" in app_js
-        assert ".rails[hidden]" in css
+        assert "railsSection.hidden" not in app_js
+        assert "featuredSection.hidden" not in app_js
+        assert ".rails[hidden]" not in css
 
     def test_rail_track_scrolls_instead_of_the_page(self, tmp_path):
         _, _, css, app_js, _ = self.build(tmp_path)
@@ -2398,11 +2577,11 @@ class TestWave2Sources:
 class TestMarDeNocheT7:
     """S1-S7: the non-blocking findings native review left on the redesign.
 
-    F1 header anchors follow the rails that render and clear the filters that
-    hide them; F2 one live region, silent on load; F3 a truthful persistence
-    comment; F4 no unused `today` in the hero/rail renderers; F5 the Verano
-    "Ver todos" asks for a flyer like the rail; F6 the rail arrows recover
-    after a resize while the rails were hidden.
+    F1 header anchors follow the rails that render (and now stay plain links,
+    because nothing hides a rail); F2 one live region, silent on load; F3 a
+    truthful persistence comment; F4 no unused `today` in the hero/rail
+    renderers; F5 the Verano "Ver todos" asks for a flyer like the rail; F6
+    the rail arrows recover after a resize (the rails never leave the flow).
     """
 
     TODAY = date(2026, 11, 28)
@@ -2434,32 +2613,22 @@ class TestMarDeNocheT7:
         assert 'href="#r-verano"' not in without_verano
         assert 'href="#r-gratis"' in without_verano
         bare = self.nav(build_site.render_header([]))
-        assert re.findall(r'href="([^"]+)"', bare) == ["#agenda", "#sala-toggle"]
+        assert re.findall(r'href="([^"]+)"', bare) == ["#agenda", "#sala-trigger"]
 
     def test_the_header_comment_no_longer_promises_the_rails(self):
         source = (REPO_ROOT / "build_site.py").read_text(encoding="utf-8")
         assert "The intention rails anchor these two sections." not in source
 
-    def test_rail_anchors_keep_their_ids_and_clear_the_hidden_filters(self, tmp_path):
+    def test_rail_anchors_are_plain_links_now_that_the_rails_never_hide(self, tmp_path):
         _, html, _, app_js, _ = self.build(tmp_path)
         nav = self.nav(html)
         assert re.findall(r'<a href="#r-(gratis|verano)"[^>]*>', nav) == ["gratis", "verano"]
-        for anchor in re.findall(r'<a href="#r-(?:gratis|verano)"[^>]*>', nav):
-            assert "data-rail-link" in anchor
-        # The rail sections keep the ids the header points at.
+        # Nothing hides the rail, so the anchor has nothing to clear first.
+        assert "data-rail-link" not in html
+        assert 'querySelectorAll("[data-rail-link]")' not in app_js
+        # The rail sections keep the ids the header points at, and the plain
+        # anchors still jump without JavaScript.
         assert 'id="r-gratis"' in html and 'id="r-verano"' in html
-        handler = app_js.split('querySelectorAll("[data-rail-link]")', 1)[1].split("\n  });", 1)[0]
-        for cleared in (
-            "state.free = false",
-            "state.ticket = false",
-            "state.venue = null",
-            'state.query = ""',
-            "state.flyer = false",
-        ):
-            assert cleared in handler, cleared
-        # The day view survives and the plain anchor still jumps.
-        assert "state.view" not in handler
-        assert "preventDefault" not in handler
 
     # F2 -------------------------------------------------------------------
 

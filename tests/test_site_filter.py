@@ -265,7 +265,7 @@ function makeElement(tag, dataset, attributes) {
     if (at !== -1) element.parentElement.children.splice(at, 1);
     element.parentElement = null;
   };
-  element.focus = function () {};
+  element.focus = function () { focused.push(element.key || element.attributes.id || element.tagName || ""); };
   element.contains = function () { return false; };
   element.closest = function () { return null; };
   element.querySelector = function (selector) {
@@ -275,6 +275,9 @@ function makeElement(tag, dataset, attributes) {
   element.querySelectorAll = function (selector) { return (element.queries[selector] || []).slice(); };
   return element;
 }
+
+const focused = [];
+const scrolls = [];
 
 /* The inline #events-data payload, cut down to the windows the tabs read. */
 const PAYLOAD = {
@@ -301,6 +304,8 @@ if (flags.indexOf("flyer") !== -1) FIXTURE_ROWS.push(BARE_ROW);
 
 const documentStub = makeElement("#document");
 documentStub.documentElement = makeElement("html", {}, { lang: "es" });
+/* app.js publishes the measured sticky-bar height as a CSS variable. */
+documentStub.documentElement.style = { setProperty: function () {}, removeProperty: function () {} };
 documentStub.head = makeElement("head");
 documentStub.body = makeElement("body");
 const nodes = {};
@@ -313,24 +318,123 @@ const payloadScript = makeElement("script", {}, { id: "events-data", type: "appl
 payloadScript.textContent = JSON.stringify(PAYLOAD);
 nodes["events-data"] = payloadScript;
 
-const countLabel = makeElement("p", {}, { id: "filter-count" });
+/* The agenda section every filter control scrolls back to. */
+const agendaSection = makeElement("section", {}, { id: "agenda" });
+agendaSection.scrollIntoView = function (options) { scrolls.push(options || {}); };
+nodes["agenda"] = agendaSection;
+const agendaBar = makeElement("div", {}, { id: "agenda-bar" });
+agendaBar.offsetHeight = 108;
+nodes["agenda-bar"] = agendaBar;
+
+const countLabel = makeElement("b", {}, { id: "filter-count" });
 nodes["filter-count"] = countLabel;
+const summaryLabel = makeElement("span", {}, { id: "filter-summary" });
+summaryLabel.textContent = "Este finde";
+nodes["filter-summary"] = summaryLabel;
+const clearButton = makeElement("button", {}, { id: "clear-filters" });
+clearButton.hidden = true;
+nodes["clear-filters"] = clearButton;
 const emptyState = makeElement("p", {}, { id: "empty-state" });
 nodes["empty-state"] = emptyState;
+const emptyClear = makeElement("button", {}, {});
 const ticketButton = makeElement("button", {}, { id: "filter-ticket" });
 nodes["filter-ticket"] = ticketButton;
 const freeButton = makeElement("button", {}, { id: "filter-free" });
 nodes["filter-free"] = freeButton;
-const clearButton = makeElement("button", {}, { id: "clear-filters" });
-nodes["clear-filters"] = clearButton;
 const searchInput = makeElement("input", {}, { id: "search" });
 nodes["search"] = searchInput;
+const agendaSearch = makeElement("input", { agendaSearch: "" }, { id: "agenda-search" });
+nodes["agenda-search"] = agendaSearch;
 
-/* S4/S5: the sections that step aside while a filter or a search is active. */
+/* Popovers: the month menu and the sala picker replace the old inline tabs
+   and drawer. Both start closed and expose aria-expanded on their trigger. */
+const monthLabel = makeElement("b");
+monthLabel.textContent = "Mes";
+const monthTrigger = makeElement("button", {}, {
+  id: "month-trigger",
+  "aria-controls": "month-pop",
+  "aria-expanded": "false",
+  "aria-pressed": "false",
+});
+monthTrigger.key = "month-trigger";
+monthTrigger.appendChild(monthLabel);
+nodes["month-trigger"] = monthTrigger;
+nodes["month-label"] = monthLabel;
+const monthPop = makeElement("div", {}, { id: "month-pop" });
+monthPop.hidden = true;
+nodes["month-pop"] = monthPop;
+const monthOptions = [
+  makeElement("button", { month: "2026-11", label: "Noviembre" }),
+  makeElement("button", { month: "2026-12", label: "Diciembre" }),
+];
+documentStub.queries["[data-month]"] = monthOptions;
+
+const salaLabel = makeElement("span");
+salaLabel.textContent = "Sala: todas";
+const salaTrigger = makeElement("button", {}, {
+  id: "sala-trigger",
+  "aria-controls": "sala-pop",
+  "aria-expanded": "false",
+  "aria-pressed": "false",
+});
+salaTrigger.key = "sala-trigger";
+salaTrigger.appendChild(salaLabel);
+nodes["sala-trigger"] = salaTrigger;
+nodes["sala-label"] = salaLabel;
+const salaPop = makeElement("div", {}, { id: "sala-pop" });
+salaPop.hidden = true;
+nodes["sala-pop"] = salaPop;
+const salaSearch = makeElement("input", { salaSearch: "" }, { id: "sala-search" });
+nodes["sala-search"] = salaSearch;
+const venueEmpty = makeElement("p", {}, { id: "venue-empty" });
+venueEmpty.hidden = true;
+nodes["venue-empty"] = venueEmpty;
+const salaOptions = [
+  makeElement("button", { venue: "club-tri", search: "club tri", label: "Club TRI" }),
+  makeElement("button", { venue: "bendu", search: "bendu", label: "Bendu" }),
+];
+documentStub.queries[".sala-option"] = salaOptions;
+
+/* S4: the intro shortcuts land on the agenda already filtered. */
+const shortcutWeekend = makeElement("a", { shortcut: "weekend" }, { href: "#agenda" });
+const shortcutNext = makeElement("a", { shortcut: "next-weekend" }, { href: "#agenda" });
+const shortcutFree = makeElement("a", { shortcut: "free" }, { href: "#agenda" });
+documentStub.queries["[data-shortcut]"] = [shortcutWeekend, shortcutNext, shortcutFree];
+
+/* S5: the phone's Filtros button and the bottom sheet behind it. */
+const mobileFilters = makeElement("button", {}, {
+  id: "mobile-filters",
+  "aria-controls": "filter-sheet",
+  "aria-expanded": "false",
+});
+mobileFilters.key = "mobile-filters";
+nodes["mobile-filters"] = mobileFilters;
+const mobileBadge = makeElement("span");
+mobileBadge.hidden = true;
+nodes["mobile-filter-count"] = mobileBadge;
+const sheet = makeElement("div", {}, { id: "filter-sheet", role: "dialog" });
+sheet.hidden = true;
+nodes["filter-sheet"] = sheet;
+const sheetScrim = makeElement("div", {}, { id: "filter-sheet-scrim" });
+sheetScrim.hidden = true;
+nodes["filter-sheet-scrim"] = sheetScrim;
+const sheetFree = makeElement("button", {}, { id: "sheet-free" });
+nodes["sheet-free"] = sheetFree;
+const sheetTicket = makeElement("button", {}, { id: "sheet-ticket" });
+nodes["sheet-ticket"] = sheetTicket;
+const sheetSala = makeElement("select", {}, { id: "sheet-sala" });
+nodes["sheet-sala"] = sheetSala;
+const sheetApply = makeElement("button", {}, { id: "sheet-apply" });
+sheetApply.textContent = "Ver 3 eventos";
+nodes["sheet-apply"] = sheetApply;
+const sheetClear = makeElement("button", { clearFilters: "" }, { id: "sheet-clear" });
+nodes["sheet-clear"] = sheetClear;
+documentStub.queries["[data-clear-filters]"] = [clearButton, emptyClear, sheetClear];
+
+/* The sections that used to step aside: they must stay in the flow. */
 const featuredSection = makeElement("section", {}, { "data-featured": "1" });
 const railsSection = makeElement("div", {}, { id: "rails" });
 nodes["rails"] = railsSection;
-documentStub.queries["[data-featured]"] = [featuredSection];
 
 /* One rail with its track and arrows. Hidden sections measure 0px wide, so
    the steps below can emulate a resize while the rails are display:none. */
@@ -381,15 +485,20 @@ const railFromLink = makeElement("a", { railAll: "", railView: "from:2026-11-21"
 const railFlyerLink = makeElement("a", { railAll: "", railView: "from:2026-11-21", railTicket: "1", railFlyer: "1" }, { href: "#agenda" });
 documentStub.queries["[data-rail-all]"] = [railFreeLink, railVenueLink, railDayLink, railMissingLink, railFromLink, railFlyerLink];
 
-/* The header's Gratis/Verano anchor: a plain anchor that also clears the
-   filters hiding the rails, so the jump lands on a visible section. */
-const railAnchorLink = makeElement("a", { railLink: "" }, { href: "#r-gratis" });
-documentStub.queries["[data-rail-link]"] = [railAnchorLink];
+/* The header's Gratis/Verano anchors are plain links: nothing hides a rail. */
 
 /* Day nav: the page marks the weekend tab active when the snapshot has a weekend. */
 const badges = {};
+const DAY_LABELS = {
+  weekend: "Este finde",
+  "2026-11-21": "Sábado 21",
+  "2026-11-22": "Domingo 22",
+  "next-weekend": "Próximo finde",
+  all: "Toda la agenda",
+};
 const dayButtons = ["weekend", "2026-11-21", "2026-11-22", "next-weekend", "all"].map(function (view) {
   const button = makeElement("button", { view: view }, { "data-view": view });
+  button.dataset.label = DAY_LABELS[view];
   if (view === "weekend") button.classList.add("is-on");
   const badge = makeElement("i");
   button.appendChild(badge);
@@ -417,7 +526,7 @@ const groups = FIXTURE_ROWS.map(function (entry) {
 
 documentStub.queries["[data-row]"] = FIXTURE_ROWS.map(function (entry) { return rowByKey[entry.key]; });
 documentStub.queries[".daygroup"] = groups;
-documentStub.queries[".day"] = dayButtons;
+documentStub.queries["[data-view]"] = dayButtons;
 
 const store = {};
 const localStorageStub = {
@@ -429,6 +538,14 @@ windowStub.listeners = {};
 windowStub.addEventListener = function (type, handler) {
   (windowStub.listeners[type] = windowStub.listeners[type] || []).push(handler);
 };
+
+/* The reduced-motion flag drives the scroll behavior the page asks for; the
+   width query stays false so the desktop controls are the ones under test. */
+if (flags.indexOf("reduce") !== -1) {
+  windowStub.matchMedia = function (query) {
+    return { matches: query.indexOf("max-width") === -1, addEventListener: function () {} };
+  };
+}
 
 if (flags.indexOf("with-filter") !== -1) {
   const context = { console: console };
@@ -462,11 +579,30 @@ function clickTarget(name) {
   if (name === "rail-missing") return railMissingLink;
   if (name === "rail-from") return railFromLink;
   if (name === "rail-flyer") return railFlyerLink;
-  if (name === "rail-link") return railAnchorLink;
   if (name === "clear") return clearButton;
+  if (name === "month-trigger") return monthTrigger;
+  if (name === "month-2026-11") return monthOptions[0];
+  if (name === "month-2026-12") return monthOptions[1];
+  if (name === "sala-trigger") return salaTrigger;
+  if (name === "sala-club-tri") return salaOptions[0];
+  if (name === "sala-bendu") return salaOptions[1];
+  if (name === "shortcut-weekend") return shortcutWeekend;
+  if (name === "shortcut-next") return shortcutNext;
+  if (name === "shortcut-free") return shortcutFree;
+  if (name === "mobile-filters") return mobileFilters;
+  if (name === "sheet-free") return sheetFree;
+  if (name === "sheet-ticket") return sheetTicket;
+  if (name === "sheet-apply") return sheetApply;
+  if (name === "sheet-clear") return sheetClear;
   if (name === "featured-next") return nodes["featured-next"];
   if (name === "featured-prev") return nodes["featured-prev"];
   return dayButtons.filter(function (button) { return button.dataset.view === name; })[0] || null;
+}
+
+function fire(element, type, extra) {
+  (element.listeners[type] || []).forEach(function (handler) {
+    handler(Object.assign({ target: element }, extra || {}));
+  });
 }
 
 function runStep(step) {
@@ -480,7 +616,24 @@ function runStep(step) {
       });
     } else if (step.action === "search") {
       searchInput.value = step.value;
-      (searchInput.listeners.input || []).forEach(function (handler) { handler({}); });
+      fire(searchInput, "input");
+    } else if (step.action === "search-change") {
+      searchInput.value = step.value;
+      fire(searchInput, "input");
+      fire(searchInput, "change");
+    } else if (step.action === "agenda-search") {
+      agendaSearch.value = step.value;
+      fire(agendaSearch, "input");
+    } else if (step.action === "sala-search") {
+      salaSearch.value = step.value;
+      fire(salaSearch, "input");
+    } else if (step.action === "sheet-venue") {
+      sheetSala.value = step.value;
+      fire(sheetSala, "change");
+    } else if (step.action === "key") {
+      (documentStub.listeners.keydown || []).forEach(function (handler) {
+        handler({ key: step.key, target: {} });
+      });
     } else if (step.action === "resize") {
       (windowStub.listeners.resize || []).forEach(function (handler) { handler({}); });
     } else if (step.action === "track-hidden") {
@@ -516,6 +669,8 @@ function textMap(source) {
 process.stdout.write(JSON.stringify({
   init_error: initError,
   count: countLabel.textContent,
+  summary: summaryLabel.textContent,
+  clear_hidden: clearButton.hidden,
   badges: textMap(badges),
   labels: textMap(labels),
   rows_hidden: hiddenMap(rowByKey),
@@ -523,6 +678,36 @@ process.stdout.write(JSON.stringify({
   sections_hidden: { featured: featuredSection.hidden, rails: railsSection.hidden },
   empty_hidden: emptyState.hidden,
   search_query: searchInput.value,
+  agenda_search_query: agendaSearch.value,
+  month: {
+    label: monthLabel.textContent,
+    pressed: monthTrigger.attributes["aria-pressed"],
+    expanded: monthTrigger.attributes["aria-expanded"],
+    hidden: monthPop.hidden,
+    options: monthOptions.map(function (option) { return option.attributes["aria-pressed"]; }),
+  },
+  sala: {
+    label: salaLabel.textContent,
+    pressed: salaTrigger.attributes["aria-pressed"],
+    expanded: salaTrigger.attributes["aria-expanded"],
+    hidden: salaPop.hidden,
+    search: salaSearch.value,
+    options_hidden: salaOptions.map(function (option) { return option.hidden; }),
+    empty_hidden: venueEmpty.hidden,
+  },
+  sheet: {
+    hidden: sheet.hidden,
+    scrim_hidden: sheetScrim.hidden,
+    expanded: mobileFilters.attributes["aria-expanded"],
+    badge: mobileBadge.textContent,
+    badge_hidden: mobileBadge.hidden,
+    apply: sheetApply.textContent,
+    free_pressed: sheetFree.attributes["aria-pressed"],
+    ticket_pressed: sheetTicket.attributes["aria-pressed"],
+    venue: sheetSala.value,
+  },
+  scrolls: scrolls,
+  focused: focused,
   status: featuredStatus ? featuredStatus.textContent : null,
   page_count: featuredPageCount ? featuredPageCount.textContent : null,
   arrows: { prev: railPrev.disabled, next: railNext.disabled },
@@ -531,14 +716,20 @@ process.stdout.write(JSON.stringify({
 """
 
 
-def run_app(with_filter, clicks=(), flyer=False, rails=False, carousel=False):
+def run_app(with_filter, clicks=(), flyer=False, rails=False, carousel=False, reduce_motion=False):
     """Run `app.js` under Node; return the page state it leaves behind.
 
-    `clicks` holds click targets or step dicts (search, resize, track-hidden,
+    `clicks` holds click targets or step dicts (search, agenda-search,
+    search-change, sala-search, sheet-venue, key, resize, track-hidden,
     track-wider, scroll-to); the flags append the fixtures a suite needs.
     """
     mode = "with-filter" if with_filter else "without-filter"
-    for flag, enabled in (("flyer", flyer), ("rails", rails), ("carousel", carousel)):
+    for flag, enabled in (
+        ("flyer", flyer),
+        ("rails", rails),
+        ("carousel", carousel),
+        ("reduce", reduce_motion),
+    ):
         if enabled:
             mode += "+" + flag
     result = subprocess.run(
@@ -566,10 +757,24 @@ class TestPageWithTheFilterModule:
         page = run_app(with_filter=True)
         assert page["init_error"] is None
         assert page["count"] == "2 eventos"
+        assert page["summary"] == "Este finde"
         assert page["badges"]["weekend"] == "2"
         assert page["badges"]["all"] == "3"
         assert page["rows_hidden"] == {"ticket": False, "free": False, "plain": False}
         assert page["groups_hidden"]["2026-11-25"] is True
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
+        assert page["clear_hidden"] is True
+        assert page["month"] == {
+            "label": "Mes",
+            "pressed": "false",
+            "expanded": "false",
+            "hidden": True,
+            "options": ["false", "false"],
+        }
+        assert page["sala"]["label"] == "Sala: todas"
+        assert page["sala"]["pressed"] == "false"
+        assert page["sala"]["hidden"] is True
+        assert page["sheet"]["hidden"] is True
 
     def test_the_ticket_toggle_keeps_only_the_ticketed_row(self):
         page = run_app(with_filter=True, clicks=["ticket"])
@@ -577,40 +782,52 @@ class TestPageWithTheFilterModule:
         assert [click["error"] for click in page["clicks"]] == [None]
         assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
         assert page["count"] == "1 evento"
+        assert page["summary"] == "Este finde · Con entrada online"
 
-    def test_the_hero_and_the_rails_hide_while_a_filter_is_active(self):
-        page = run_app(with_filter=True)
+    def test_a_filter_never_hides_the_hero_or_the_rails(self):
+        # S2: gratis, online, sala and search only narrow the agenda; the
+        # featured hero and the intent rails stay exactly where they are.
+        page = run_app(with_filter=True, clicks=["free"])
+        assert page["init_error"] is None
+        assert page["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
         assert page["sections_hidden"] == {"featured": False, "rails": False}
-        filtered = run_app(with_filter=True, clicks=["free"])
-        assert filtered["init_error"] is None
-        assert filtered["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
-        assert filtered["sections_hidden"] == {"featured": True, "rails": True}
+        assert page["summary"] == "Este finde · Gratis"
 
-    def test_turning_the_filter_off_brings_the_hero_and_rails_back(self):
+    def test_turning_the_filter_off_brings_the_rows_back(self):
         page = run_app(with_filter=True, clicks=["free", "free"])
         assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["rows_hidden"] == {"ticket": False, "free": False, "plain": False}
         assert page["sections_hidden"] == {"featured": False, "rails": False}
         assert page["count"] == "2 eventos"
 
-    def test_a_day_tab_alone_keeps_the_hero_and_rails(self):
+    def test_a_day_tab_scrolls_back_to_the_agenda_start(self):
         page = run_app(with_filter=True, clicks=["2026-11-21"])
-        assert page["sections_hidden"] == {"featured": False, "rails": False}
+        assert page["init_error"] is None
+        assert [click["error"] for click in page["clicks"]] == [None]
         assert page["count"] == "1 evento"
+        assert page["summary"] == "Sábado 21"
+        assert page["scrolls"] == [{"behavior": "smooth", "block": "start"}]
+
+    def test_the_scroll_respects_prefers_reduced_motion(self):
+        page = run_app(with_filter=True, reduce_motion=True, clicks=["free"])
+        assert page["init_error"] is None
+        assert page["scrolls"][-1]["behavior"] == "auto"
 
     def test_ver_todos_gratis_applies_the_free_filter(self):
         page = run_app(with_filter=True, clicks=["rail-free"])
         assert [click["error"] for click in page["clicks"]] == [None]
         assert page["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
         assert page["count"] == "1 evento"
-        # The chip agrees with the rail and the sections make room for results.
+        # The chip agrees with the rail and the sections stay in place.
         assert page["badges"]["all"] == "1"
-        assert page["sections_hidden"] == {"featured": True, "rails": True}
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
+        assert page["scrolls"][-1] == {"behavior": "smooth", "block": "start"}
 
     def test_ver_todos_por_sala_selects_that_venue(self):
         page = run_app(with_filter=True, clicks=["rail-venue"])
         assert [click["error"] for click in page["clicks"]] == [None]
         assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
-        assert page["sections_hidden"] == {"featured": True, "rails": True}
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
 
     def test_ver_todos_a_day_scrolls_into_an_existing_day_tab(self):
         page = run_app(with_filter=True, clicks=["rail-day"])
@@ -657,45 +874,156 @@ class TestPageWithTheFilterModule:
         assert page["count"] == "1 evento"
 
 
-class TestRailAnchors:
-    """R2-1: the header's Gratis/Verano links clear what hides the rails.
+class TestAgendaFilterControls:
+    """T2 (S2-S6): the sticky bar's month/sala dropdowns, the intro
+    shortcuts, the phone sheet and the shared search."""
 
-    The links are plain anchors to #r-gratis/#r-verano; the click handler only
-    removes the filters that step the rails aside, then lets the jump happen.
-    """
-
-    def test_a_rail_anchor_clears_the_filters_that_hide_the_rails(self):
-        page = run_app(with_filter=True, clicks=["free", "rail-link"])
+    def test_the_month_menu_filters_and_closes_itself(self):
+        page = run_app(with_filter=True, clicks=["month-trigger", "month-2026-11"])
         assert page["init_error"] is None
         assert [click["error"] for click in page["clicks"]] == [None, None]
-        # The anchor is not swallowed: the default jump still runs.
-        assert page["clicks"][1]["prevented"] is False
-        assert page["sections_hidden"] == {"featured": False, "rails": False}
-        assert page["rows_hidden"] == {"ticket": False, "free": False, "plain": False}
-        assert page["count"] == "2 eventos"
+        assert page["month"]["label"] == "Noviembre"
+        assert page["month"]["pressed"] == "true"
+        assert page["month"]["expanded"] == "false"
+        assert page["month"]["hidden"] is True
+        assert page["month"]["options"] == ["true", "false"]
+        assert page["summary"] == "Noviembre"
+        assert page["count"] == "3 eventos"
+        assert page["scrolls"][-1] == {"behavior": "smooth", "block": "start"}
 
-    def test_a_rail_anchor_keeps_the_chosen_day(self):
-        # Sunday keeps its free row, so the earlier free chip does not trigger
-        # the auto-switch to "Todo": the view the visitor chose still stands.
-        page = run_app(with_filter=True, clicks=["2026-11-22", "free", "rail-link"])
-        assert [click["error"] for click in page["clicks"]] == [None, None, None]
-        assert page["groups_hidden"] == {
-            "2026-11-21": True,
-            "2026-11-22": False,
-            "2026-11-25": True,
-        }
-        assert page["count"] == "1 evento"
-        assert page["sections_hidden"] == {"featured": False, "rails": False}
+    def test_the_month_trigger_opens_and_closes_the_menu(self):
+        page = run_app(with_filter=True, clicks=["month-trigger"])
+        assert page["month"]["hidden"] is False
+        assert page["month"]["expanded"] == "true"
+        closed = run_app(with_filter=True, clicks=["month-trigger", "month-trigger"])
+        assert closed["month"]["hidden"] is True
+        assert closed["month"]["expanded"] == "false"
 
-    def test_a_rail_anchor_clears_the_search_query(self):
+    def test_escape_closes_the_month_menu_and_returns_focus(self):
+        page = run_app(with_filter=True, clicks=["month-trigger", {"action": "key", "key": "Escape"}])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["month"]["hidden"] is True
+        assert page["month"]["expanded"] == "false"
+        assert page["focused"][-1] == "month-trigger"
+
+    def test_the_sala_picker_searches_the_list(self):
         page = run_app(
             with_filter=True,
-            clicks=[{"action": "search", "value": "coro"}, "rail-link"],
+            clicks=["sala-trigger", {"action": "sala-search", "value": "ben"}],
         )
+        assert page["init_error"] is None
+        assert page["sala"]["hidden"] is False
+        assert page["sala"]["expanded"] == "true"
+        assert page["sala"]["options_hidden"] == [True, False]
+        assert page["sala"]["empty_hidden"] is True
+        assert "sala-search" in page["focused"]
+
+    def test_an_unknown_sala_search_shows_the_empty_message(self):
+        page = run_app(
+            with_filter=True,
+            clicks=["sala-trigger", {"action": "sala-search", "value": "zzz"}],
+        )
+        assert page["sala"]["options_hidden"] == [True, True]
+        assert page["sala"]["empty_hidden"] is False
+
+    def test_choosing_a_sala_shows_it_on_the_trigger_and_filters(self):
+        page = run_app(with_filter=True, clicks=["sala-trigger", "sala-bendu"])
         assert [click["error"] for click in page["clicks"]] == [None, None]
-        assert page["search_query"] == ""
+        assert page["sala"]["label"] == "Sala: Bendu"
+        assert page["sala"]["pressed"] == "true"
+        assert page["sala"]["hidden"] is True
+        # The weekend has no Bendu show, so the auto-switch lands on Todo.
+        assert page["summary"] == "Toda la agenda · Bendu"
+        assert page["rows_hidden"] == {"ticket": True, "free": True, "plain": False}
+        assert page["scrolls"][-1] == {"behavior": "smooth", "block": "start"}
+
+    def test_the_intro_shortcuts_apply_their_filter_and_scroll(self):
+        free = run_app(with_filter=True, clicks=["shortcut-free"])
+        assert [click["error"] for click in free["clicks"]] == [None]
+        assert free["clicks"][0]["prevented"] is True
+        assert free["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
+        assert free["summary"] == "Toda la agenda · Gratis"
+        assert free["scrolls"][-1] == {"behavior": "smooth", "block": "start"}
+        weekend = run_app(with_filter=True, clicks=["shortcut-free", "shortcut-weekend"])
+        assert weekend["rows_hidden"] == {"ticket": False, "free": False, "plain": False}
+        assert weekend["summary"] == "Este finde"
+        assert weekend["count"] == "2 eventos"
+
+    def test_the_phone_sheet_filters_and_confirms_with_the_count(self):
+        opened = run_app(with_filter=True, clicks=["mobile-filters"])
+        assert opened["init_error"] is None
+        assert opened["sheet"]["hidden"] is False
+        assert opened["sheet"]["scrim_hidden"] is False
+        assert opened["sheet"]["expanded"] == "true"
+        assert opened["scrolls"] == []
+
+        filtered = run_app(with_filter=True, clicks=["mobile-filters", "sheet-free"])
+        assert filtered["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
+        # The sheet stays open: the visitor confirms when the count is right.
+        assert filtered["sheet"]["hidden"] is False
+        assert filtered["sheet"]["free_pressed"] == "true"
+        assert filtered["sheet"]["badge"] == "1"
+        assert filtered["sheet"]["badge_hidden"] is False
+        assert filtered["sheet"]["apply"] == "Ver 1 evento"
+        assert filtered["scrolls"] == []
+
+        applied = run_app(with_filter=True, clicks=["mobile-filters", "sheet-free", "sheet-apply"])
+        assert applied["sheet"]["hidden"] is True
+        assert applied["sheet"]["scrim_hidden"] is True
+        assert applied["sheet"]["expanded"] == "false"
+        assert applied["scrolls"][-1] == {"behavior": "smooth", "block": "start"}
+
+    def test_the_phone_sheet_keeps_every_filter_in_sync(self):
+        page = run_app(
+            with_filter=True,
+            clicks=["mobile-filters", "sheet-ticket", {"action": "sheet-venue", "value": "club-tri"}],
+        )
+        assert page["sheet"]["ticket_pressed"] == "true"
+        assert page["sheet"]["badge"] == "2"
+        assert page["sala"]["label"] == "Sala: Club TRI"
+        assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
+
+    def test_escape_closes_the_phone_sheet_and_returns_focus(self):
+        page = run_app(with_filter=True, clicks=["mobile-filters", {"action": "key", "key": "Escape"}])
+        assert page["sheet"]["hidden"] is True
+        assert page["sheet"]["scrim_hidden"] is True
+        assert page["sheet"]["expanded"] == "false"
+        assert page["focused"][-1] == "mobile-filters"
+
+    def test_the_header_and_agenda_search_share_the_query(self):
+        page = run_app(with_filter=True, clicks=[{"action": "agenda-search", "value": "coro"}])
+        assert page["agenda_search_query"] == "coro"
+        assert page["search_query"] == "coro"
+        assert page["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
+        assert page["count"] == "1 evento"
+        # The first character is an applied control: it lands on the agenda.
+        assert page["scrolls"] == [{"behavior": "smooth", "block": "start"}]
+        # More typing narrows in place instead of replaying the jump.
+        typed = run_app(
+            with_filter=True,
+            clicks=[
+                {"action": "agenda-search", "value": "c"},
+                {"action": "agenda-search", "value": "co"},
+                {"action": "agenda-search", "value": "coro"},
+            ],
+        )
+        assert len(typed["scrolls"]) == 1
+        confirmed = run_app(with_filter=True, clicks=[{"action": "search-change", "value": "coro"}])
+        assert confirmed["agenda_search_query"] == "coro"
+        # Confirming (Enter or blur) is always worth a jump.
+        assert confirmed["scrolls"][-1] == {"behavior": "smooth", "block": "start"}
+
+    def test_clear_filters_resets_the_controls_and_the_count(self):
+        page = run_app(with_filter=True, clicks=["free", "clear"])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["count"] == "2 eventos"
+        assert page["summary"] == "Este finde"
+        assert page["clear_hidden"] is True
         assert page["rows_hidden"] == {"ticket": False, "free": False, "plain": False}
-        assert page["sections_hidden"] == {"featured": False, "rails": False}
+
+    def test_clear_filters_appears_as_soon_as_a_day_tab_changes(self):
+        page = run_app(with_filter=True, clicks=["2026-11-21"])
+        assert page["clear_hidden"] is False
 
 
 class TestFlyerFilteredAgenda:
@@ -716,7 +1044,7 @@ class TestFlyerFilteredAgenda:
             "bare": True,
         }
         assert page["count"] == "1 evento"
-        assert page["sections_hidden"] == {"featured": True, "rails": True}
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
 
     def test_clearing_the_filters_brings_the_flyer_less_show_back(self):
         filtered = run_app(with_filter=True, flyer=True, clicks=["rail-flyer"])
@@ -729,7 +1057,10 @@ class TestFlyerFilteredAgenda:
             "plain": False,
             "bare": False,
         }
-        assert page["count"] == "4 eventos"
+        # Limpiar filtros returns to the page's default view (the weekend),
+        # not to a filtered day the visitor may have chosen on the way.
+        assert page["groups_hidden"]["2026-11-25"] is True
+        assert page["count"] == "3 eventos"
         assert page["sections_hidden"] == {"featured": False, "rails": False}
 
     def test_a_direct_filter_drops_the_flyer_condition(self):
@@ -763,39 +1094,30 @@ class TestFeaturedLiveRegion:
         assert page["page_count"] == "2 / 2"
 
 
-class TestRailArrowsAfterTheRailsReturn:
-    """R3-004: a resize while the rails are display:none must not strand them.
+class TestRailArrowsOnAVisibleRail:
+    """The rails never leave the flow any more, so the arrows resync on a
+    resize against the real track width instead of replaying a hidden one."""
 
-    A hidden track measures 0px wide; the arrows keep their state and every
-    hidden measurement is dropped until the rails come back into the flow.
-    """
-
-    def test_a_resize_while_hidden_does_not_disable_both_arrows(self):
+    def test_a_resize_updates_the_arrows_from_the_visible_track(self):
         page = run_app(
             with_filter=True,
             rails=True,
-            clicks=[{"action": "track-hidden"}, {"action": "resize"}],
+            clicks=[{"action": "resize"}],
         )
         assert page["init_error"] is None
         assert page["arrows"] == {"prev": True, "next": False}
 
-    def test_the_arrows_resync_when_the_rails_come_back(self):
+    def test_a_filter_keeps_the_rail_measurable(self):
+        # S2: filtering the agenda leaves the rails visible, so their arrows
+        # still measure the real scroll width after a resize.
         page = run_app(
             with_filter=True,
             rails=True,
-            clicks=[
-                {"action": "scroll-to", "value": 900},
-                {"action": "track-hidden"},
-                "free",
-                {"action": "resize"},
-                {"action": "track-wider"},
-                "free",
-            ],
+            clicks=["free", {"action": "resize"}],
         )
         assert all(click["error"] is None for click in page["clicks"])
-        # scrolled to the end: next was off; the track then grew while hidden,
-        # so showing the rails again must recompute and enable it.
-        assert page["arrows"] == {"prev": False, "next": False}
+        assert page["arrows"] == {"prev": True, "next": False}
+        assert page["sections_hidden"] == {"featured": False, "rails": False}
 
 
 class TestPageWithoutTheFilterModule:
