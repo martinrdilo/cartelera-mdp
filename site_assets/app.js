@@ -169,7 +169,17 @@
     root.style.setProperty("--agenda-bar-h", agendaBar.offsetHeight + "px");
   }
 
+  /* Measured again when the viewport changes: crossing the mobile breakpoint
+     swaps the filter row for the "Filtros" button and changes the height. */
+  if (window.addEventListener) window.addEventListener("resize", syncBarHeight);
+
   /* ------------------------------------------------------------ popovers */
+
+  /* A choice inside a popup hands keyboard focus back to the button that
+     opened it, without fighting the scroll to the agenda. */
+  function focusTrigger(trigger) {
+    if (trigger && trigger.focus) trigger.focus({ preventScroll: true });
+  }
 
   function triggerFor(pop) {
     var found = null;
@@ -529,6 +539,7 @@
       closePop(monthPop);
       render("month");
       scrollToAgenda();
+      focusTrigger(monthTrigger);
     });
   });
 
@@ -559,6 +570,7 @@
       closePop(salaPop);
       render("venue");
       scrollToAgenda();
+      focusTrigger(salaTrigger);
     });
   });
 

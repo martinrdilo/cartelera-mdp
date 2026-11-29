@@ -305,7 +305,11 @@ if (flags.indexOf("flyer") !== -1) FIXTURE_ROWS.push(BARE_ROW);
 const documentStub = makeElement("#document");
 documentStub.documentElement = makeElement("html", {}, { lang: "es" });
 /* app.js publishes the measured sticky-bar height as a CSS variable. */
-documentStub.documentElement.style = { setProperty: function () {}, removeProperty: function () {} };
+const rootStyle = {};
+documentStub.documentElement.style = {
+  setProperty: function (name, value) { rootStyle[name] = value; },
+  removeProperty: function (name) { delete rootStyle[name]; },
+};
 documentStub.head = makeElement("head");
 documentStub.body = makeElement("body");
 const nodes = {};
@@ -638,6 +642,8 @@ function runStep(step) {
       if (!stopped) {
         (documentStub.listeners.click || []).forEach(function (handler) { handler(event); });
       }
+    } else if (step.action === "bar-height") {
+      agendaBar.offsetHeight = step.value;
     } else if (step.action === "search") {
       searchInput.value = step.value;
       fire(searchInput, "input");
@@ -700,6 +706,7 @@ process.stdout.write(JSON.stringify({
   rows_hidden: hiddenMap(rowByKey),
   groups_hidden: hiddenMap(groupByDate),
   sections_hidden: { featured: featuredSection.hidden, rails: railsSection.hidden },
+  bar_height: rootStyle["--agenda-bar-h"] || null,
   empty_hidden: emptyState.hidden,
   search_query: searchInput.value,
   agenda_search_query: agendaSearch.value,
@@ -943,6 +950,27 @@ class TestAgendaFilterControls:
         assert [click["error"] for click in page["clicks"]] == [None, None]
         assert page["sala"]["hidden"] is True
         assert page["sala"]["expanded"] == "false"
+
+    def test_choosing_a_sala_returns_focus_to_its_trigger(self):
+        page = run_app(with_filter=True, clicks=["sala-trigger", "sala-club-tri"])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["sala"]["hidden"] is True
+        assert page["focused"][-1] == "sala-trigger"
+
+    def test_choosing_a_month_returns_focus_to_its_trigger(self):
+        page = run_app(with_filter=True, clicks=["month-trigger", "month-2026-11"])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["month"]["hidden"] is True
+        assert page["focused"][-1] == "month-trigger"
+
+    def test_a_resize_republishes_the_bar_height(self):
+        # Crossing the mobile breakpoint changes the bar's height; the sticky
+        # day heads read it from --agenda-bar-h.
+        page = run_app(with_filter=True)
+        assert page["bar_height"] == "108px"
+        resized = run_app(with_filter=True, clicks=[{"action": "bar-height", "value": 137}, {"action": "resize"}])
+        assert [click["error"] for click in resized["clicks"]] == [None, None]
+        assert resized["bar_height"] == "137px"
 
     def test_the_month_trigger_opens_and_closes_the_menu(self):
         page = run_app(with_filter=True, clicks=["month-trigger"])
