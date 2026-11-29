@@ -1,89 +1,90 @@
 {
-  "finished_at": "2026-11-19T03:05:45+00:00",
-  "duration_seconds": 279.7,
+  "finished_at": "2026-11-29T16:27:54+00:00",
+  "duration_seconds": 264.9,
   "sources": {
     "articket": {
-      "raw": 53,
-      "normalized": 53
+      "raw": 50,
+      "normalized": 50
     },
     "auditorium": {
-      "raw": 10,
-      "normalized": 10
+      "raw": 11,
+      "normalized": 11
     },
     "bombo": {
-      "raw": 7,
-      "normalized": 7
+      "raw": 8,
+      "normalized": 8
     },
     "chauvin": {
       "raw": 12,
       "normalized": 12
     },
     "clubtri": {
-      "raw": 13,
-      "normalized": 13
+      "raw": 18,
+      "normalized": 18
     },
     "colon": {
       "raw": 11,
       "normalized": 11
     },
     "cualpinta": {
-      "raw": 61,
-      "normalized": 61
+      "raw": 80,
+      "normalized": 80
     },
     "cultutickets": {
-      "raw": 19,
-      "normalized": 19
+      "raw": 18,
+      "normalized": 18
     },
     "elevenflow": {
-      "raw": 78,
-      "normalized": 78
+      "raw": 80,
+      "normalized": 80
     },
     "municipal": {
-      "raw": 81,
-      "normalized": 81
+      "raw": 47,
+      "normalized": 47
     },
     "passline": {
-      "raw": 7,
-      "normalized": 7
+      "raw": 6,
+      "normalized": 6
     },
     "punto": {
-      "raw": 68,
-      "normalized": 68
+      "raw": 72,
+      "normalized": 72
     },
     "quehacemos": {
-      "raw": 146,
-      "normalized": 146
+      "raw": 150,
+      "normalized": 150
     },
     "ticketek": {
       "raw": 11,
-      "normalized": 11
+      "normalized": 9
     },
     "tuentrada": {
       "raw": 1,
       "normalized": 1
     },
     "venti": {
-      "raw": 23,
-      "normalized": 23
+      "raw": 24,
+      "normalized": 24
     }
   },
+  "stale_sources": {},
   "totals": {
-    "raw": 601,
-    "normalized": 601,
-    "unique": 324
+    "raw": 599,
+    "normalized": 597,
+    "unique": 352
   },
   "duplicates": {
     "clusters": 123,
-    "events_in_clusters": 400
+    "events_in_clusters": 368
   },
   "occurrences": {
-    "multi_date_events": 14,
-    "recurrence_unknown": 13,
+    "multi_date_events": 15,
+    "recurrence_unknown": 15,
     "multi_date_incomplete": 0,
     "enriched_from_detail": 3
   },
   "venues": {
-    "resolved": 511,
-    "unknown": 90
+    "resolved": 583,
+    "unknown": 14
   }
 }
