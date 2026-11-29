@@ -241,6 +241,7 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     )
     failed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     raw_records = [record for records in raw_by_module.values() for record in records]
+    events = [event for module_events in normalized_by_module.values() for event in module_events]
 
     if normalize_errors:
         # A raising normalize() is a parser bug, not an outage: abort.
@@ -248,11 +249,12 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     if failed and not raw_records:
         # Total outage: no fresh data and no previous data to fall back to.
         return _abort(failed, raw_dir, failed_at)
-    if not raw_records:
-        # Every collector answered with nothing: a silent breakage (a selector
-        # that stopped matching) must never publish an empty city over the
-        # snapshot that is already live.
-        print("[fail] nothing to publish: every source returned no records", file=sys.stderr)
+    if not events:
+        # The guard reads the normalized events, not the raw records: a source
+        # can return records that carry no usable date, and a silent breakage
+        # (a selector that stopped matching) must never publish an empty city
+        # over the snapshot that is already live.
+        print("[fail] nothing to publish: no source produced an event", file=sys.stderr)
         return 1
 
     _write_errors({**failed, **stale}, raw_dir, failed_at)
@@ -261,7 +263,6 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     for source, exc in stale.items():
         print(f"[stale] {source}: using previous data ({exc!r})", file=sys.stderr)
 
-    events = [event for module_events in normalized_by_module.values() for event in module_events]
     enriched = muchticket.enrich_occurrences(events, raw_records)
     _materialise_venues(events)
 

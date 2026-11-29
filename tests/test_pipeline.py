@@ -213,6 +213,32 @@ def test_total_outage_exits_one_and_keeps_outputs(tmp_path, capsys):
     assert "outputs not overwritten" in stderr
 
 
+def test_records_that_normalize_to_nothing_never_overwrite_the_snapshot(tmp_path, capsys):
+    # raw_records being non-empty is not proof of anything publishable: one
+    # collector can fail while another returns records without usable dates.
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    previous = data_dir / "events_normalized.json"
+    previous.write_text('[{"title": "still here"}]', encoding="utf-8")
+
+    class UndatedCollector:
+        SOURCE = "undated"
+
+        @staticmethod
+        def collect():
+            return [{"title": "no date at all"}]
+
+        @staticmethod
+        def normalize(records):
+            return []
+
+    exit_code = run_pipeline.run(modules=(("undated", UndatedCollector),), data_dir=data_dir)
+
+    assert exit_code == 1
+    assert previous.read_text(encoding="utf-8") == '[{"title": "still here"}]'
+    assert "nothing to publish" in capsys.readouterr().err
+
+
 def test_an_empty_collection_never_overwrites_a_publishable_snapshot(tmp_path, capsys):
     # Every collector succeeding with zero records is a silent breakage (a
     # selector that stopped matching), not a publishable empty city.
