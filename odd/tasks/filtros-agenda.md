@@ -19,10 +19,11 @@ Fuentes: `build_site.py` (HTML), `site_assets/style.css`, `site_assets/app.js`. 
 ## Tasks
 
 - T1 — Altura fija del carrusel de destacados. `S1` · hecho · 4aaabd8
-- T2 — Barra fija en la agenda, atajos, desplegables de mes y sala, comportamiento uniforme, celular, tests y docs. `S2–S6` · hecho · b0e29ce
+- T2 — Barra fija en la agenda, atajos, desplegables de mes y sala, comportamiento uniforme, celular, tests y docs. `S2–S6` · hecho · b0e29ce, 8f38566 (corrección de la revisión: conteo de meses y Salas del encabezado), 20dc57a (foco y altura de la barra)
 
 ## Log
 
 - L1 (2026-11-29, pedido): "Algunas cosas que estoy notando al probar la app - parte de destacados, cuando vas recorriendo los disintos destacados, el slide se agranda. Me parece que es por la cantidad de caracteres del titulo del evento. Eso no puede pasar. Tienen que ser todos iguales. [...] - No me gusta mucho como quedó la parte de los filtros, la podemos rediseñar un poco? - ¿porque cuando presiono los filtros por sala, desaparecen los detacados y las filas que dicen "esta noche", "este finde", "gratis", "grandes eventos", y cuando presiono los filtros por dias no desaparecen (finde, sabado, domingo, prox finde) ? no entiendo el funcionamiento de esos botones?¿"
 - L2: comportamiento elegido: "Ninguno oculta nada; bajan a la agenda". Rediseño: "Propuestas visuales primero". Diseño `design/filtros-agenda/` con 01-barra-en-la-agenda, 02-buscador-en-frase, 03-panel-cuando-que.
 - L3: "vamos con la opcion 1. Es la que mas me gusta." → elegido 01-barra-en-la-agenda.html; 02 y 03 quedan como alternativas.
+- L4: revisión nativa aprobada (lineage review-1b3afabad580eaa7) tras corregir R2-001 y R2-002; se resolvieron también las observaciones R2-003/R3-002 (altura al cambiar el tamaño) y R3-003 (foco tras elegir sala).
