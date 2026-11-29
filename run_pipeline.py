@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Pipeline runner: collect -> normalize -> enrich -> dedupe -> write outputs.
 
-Failure policy: every source is collected before anything is written. If any
-source fails, the runner writes data/raw/<source>.error.json, leaves
-data/events_normalized.json and data/events_deduped.json untouched and exits
-non-zero. On success it writes outputs atomically (tmp + rename) plus
-data/last_run.json with the run summary.
+Failure policy: every source is collected before anything is written. A
+collector that raises is an outage, not a bug: its sources reuse their last
+good raw records (data/raw/<source>.json), are reported as stale, and their
+events keep flowing, so one dead source cannot freeze the site. A source with
+no previous data only gets data/raw/<source>.error.json and the run continues
+with the others. A raising normalize() is a parser bug, and a run with no
+source data at all is a total outage: both abort before writing outputs and
+exit non-zero. On success the runner writes outputs atomically (tmp + rename)
+plus data/last_run.json with the run summary and the stale sources.
 """
 
 import json
@@ -118,6 +122,74 @@ def _write_errors(errors, raw_dir, failed_at):
         )
 
 
+def _abort(errors, raw_dir, failed_at):
+    """Record the failures and abort without overwriting any output."""
+    _write_errors(errors, raw_dir, failed_at)
+    for name, exc in errors.items():
+        print(f"[fail] {name}: {exc!r}", file=sys.stderr)
+    print("[fail] outputs not overwritten; evidence in data/raw/*.error.json", file=sys.stderr)
+    return 1
+
+
+def _source_names(name, module):
+    """The sources a module declares: `SOURCES` (muchticket), `SOURCE`, or its name."""
+    declared = getattr(module, "SOURCES", None)
+    if declared:
+        return tuple(
+            entry["source"] if isinstance(entry, dict) else entry for entry in declared
+        )
+    return (getattr(module, "SOURCE", None) or name,)
+
+
+def _previous_records(raw_dir, sources):
+    """Load the last good raw records of `sources` and list the sources without any.
+
+    Each source file is a JSON list. A missing or unreadable file means the
+    source never published data, so there is nothing to fall back to.
+    """
+    records = []
+    missing = []
+    for source in sources:
+        try:
+            loaded = json.loads((raw_dir / f"{source}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            missing.append(source)
+            continue
+        if isinstance(loaded, list) and loaded:
+            records.extend(loaded)
+        else:
+            missing.append(source)
+    return records, missing
+
+
+def _recover_sources(modules, raw_by_module, errors, raw_dir):
+    """Fall back to the last good raw data of every source whose collector failed.
+
+    A collection failure is an outage, not a parser bug, so the previous
+    records of a failed source keep flowing through normalize(). Returns the
+    recovered raw data, `stale` (source -> collection error) and `failed`, the
+    sources with no previous data (also source -> error).
+    """
+    if not errors:
+        return raw_by_module, {}, {}
+
+    modules_by_name = dict(modules)
+    recovered = dict(raw_by_module)
+    stale = {}
+    failed = {}
+    for name, exc in errors.items():
+        sources = _source_names(name, modules_by_name[name])
+        records, missing = _previous_records(raw_dir, sources)
+        if records:
+            recovered[name] = records
+        for source in sources:
+            if source in missing:
+                failed[source] = exc
+            else:
+                stale[source] = exc
+    return recovered, stale, failed
+
+
 def _materialise_venues(events):
     """Write the title-resolved venue into the event itself.
 
@@ -159,17 +231,36 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     started = time.monotonic()
     raw_dir = data_dir / "raw"
 
-    raw_by_module, errors = _collect_all(modules)
-    if not errors:
-        normalized_by_module, errors = _normalize_all(modules, raw_by_module)
-    if errors:
-        _write_errors(errors, raw_dir, datetime.now(timezone.utc).isoformat(timespec="seconds"))
-        for name, exc in errors.items():
-            print(f"[fail] {name}: {exc!r}", file=sys.stderr)
-        print("[fail] outputs not overwritten; evidence in data/raw/*.error.json", file=sys.stderr)
+    raw_by_module, collect_errors = _collect_all(modules)
+    raw_by_module, stale, failed = _recover_sources(
+        modules, raw_by_module, collect_errors, raw_dir
+    )
+    normalized_by_module, normalize_errors = _normalize_all(
+        [(name, module) for name, module in modules if name in raw_by_module],
+        raw_by_module,
+    )
+    failed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    raw_records = [record for records in raw_by_module.values() for record in records]
+
+    if normalize_errors:
+        # A raising normalize() is a parser bug, not an outage: abort.
+        return _abort({**failed, **stale, **normalize_errors}, raw_dir, failed_at)
+    if failed and not raw_records:
+        # Total outage: no fresh data and no previous data to fall back to.
+        return _abort(failed, raw_dir, failed_at)
+    if not raw_records:
+        # Every collector answered with nothing: a silent breakage (a selector
+        # that stopped matching) must never publish an empty city over the
+        # snapshot that is already live.
+        print("[fail] nothing to publish: every source returned no records", file=sys.stderr)
         return 1
 
-    raw_records = [record for records in raw_by_module.values() for record in records]
+    _write_errors({**failed, **stale}, raw_dir, failed_at)
+    for source, exc in failed.items():
+        print(f"[fail] {source}: {exc!r}", file=sys.stderr)
+    for source, exc in stale.items():
+        print(f"[stale] {source}: using previous data ({exc!r})", file=sys.stderr)
+
     events = [event for module_events in normalized_by_module.values() for event in module_events]
     enriched = muchticket.enrich_occurrences(events, raw_records)
     _materialise_venues(events)
@@ -194,6 +285,16 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     }
     venue_stats = _venue_stats(events)
 
+    source_stats = {}
+    for source, records in sorted(raw_by_source.items()):
+        entry = {
+            "raw": len(records),
+            "normalized": sum(1 for event in events if event.source == source),
+        }
+        if source in stale:
+            entry["stale"] = True
+        source_stats[source] = entry
+
     _write_json_atomic(data_dir / "events_normalized.json", [event.to_dict() for event in events])
     _write_json_atomic(
         data_dir / "events_deduped.json",
@@ -210,13 +311,8 @@ def run(modules=MODULES, data_dir=DATA_DIR):
         {
             "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "duration_seconds": duration,
-            "sources": {
-                source: {
-                    "raw": len(records),
-                    "normalized": sum(1 for event in events if event.source == source),
-                }
-                for source, records in sorted(raw_by_source.items())
-            },
+            "sources": source_stats,
+            "stale_sources": {source: str(exc) for source, exc in sorted(stale.items())},
             "totals": {"raw": len(raw_records), "normalized": len(events), "unique": unique_events},
             "duplicates": {"clusters": len(clusters), "events_in_clusters": clustered_events},
             "occurrences": occurrence_stats,

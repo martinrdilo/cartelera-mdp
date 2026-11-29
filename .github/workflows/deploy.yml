@@ -34,8 +34,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # Best effort: if a source is down the runner keeps the committed data
-      # (the pipeline does not overwrite outputs on a partial failure).
+      # Best effort: a down source reuses its last good raw data and is flagged
+      # stale in data/last_run.json, so the other sources still publish. The
+      # runner exits 1 only on a total outage, which keeps the committed data.
       - name: Run pipeline
         run: python run_pipeline.py
         continue-on-error: true

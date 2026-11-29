@@ -7,8 +7,28 @@ import run_pipeline
 from lib.schema import Event
 
 
+def _event(source, event_id, title, day):
+    return Event(
+        source=source,
+        source_event_id=event_id,
+        title=title,
+        venue_name="Club TRI",
+        date_start=day,
+        occurrences=[day],
+    )
+
+
+def _write_previous(data_dir, source, records):
+    """Leave the last good raw file of `source`, as a previous run would."""
+    raw_dir = data_dir / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    (raw_dir / f"{source}.json").write_text(json.dumps(records), encoding="utf-8")
+
+
 class GoodCollector:
     """Minimal collector: one raw record, one normalized event."""
+
+    SOURCE = "good"
 
     @staticmethod
     def collect():
@@ -31,12 +51,121 @@ class GoodCollector:
 class FailingCollector:
     """Collector that always fails (network, HTTP, parse, anything)."""
 
+    SOURCE = "bad"
+
     @staticmethod
     def collect():
         raise RuntimeError("source down")
 
 
-def test_partial_failure_keeps_outputs_and_exits_nonzero(tmp_path):
+class StaleCollector:
+    """Two sources that are down; each one keeps its last good raw data."""
+
+    SOURCES = ({"source": "stale_a"}, {"source": "stale_b"})
+
+    @staticmethod
+    def collect():
+        raise RuntimeError("source down")
+
+    @staticmethod
+    def normalize(records):
+        return [
+            _event(record["source"], record["id"], record["title"], record["date"])
+            for record in records
+        ]
+
+
+class ParserBugCollector:
+    """Collector whose normalize() raises: a parser bug, not an outage."""
+
+    SOURCE = "bug"
+
+    @staticmethod
+    def collect():
+        return [{"source": "bug", "id": "broken"}]
+
+    @staticmethod
+    def normalize(records):
+        raise ValueError("parser bug")
+
+
+def _write_previous_stale_sources(data_dir):
+    _write_previous(
+        data_dir,
+        "stale_a",
+        [{"source": "stale_a", "id": "a1", "title": "Old A", "date": "2026-11-20"}],
+    )
+    _write_previous(
+        data_dir,
+        "stale_b",
+        [{"source": "stale_b", "id": "b1", "title": "Old B", "date": "2026-11-21"}],
+    )
+
+
+def test_failed_source_without_previous_data_does_not_block_the_run(tmp_path, capsys):
+    data_dir = tmp_path / "data"
+
+    exit_code = run_pipeline.run(
+        modules=(("good", GoodCollector), ("bad", FailingCollector)), data_dir=data_dir
+    )
+
+    assert exit_code == 0
+    events = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    assert [event["title"] for event in events] == ["Dante Spinetta"]
+    error = json.loads((data_dir / "raw" / "bad.error.json").read_text(encoding="utf-8"))
+    assert error["source"] == "bad"
+    assert error["error_type"] == "RuntimeError"
+    assert "source down" in error["error"]
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert last_run["stale_sources"] == {}
+    assert list(last_run["sources"]) == ["good"]
+    assert "stale" not in last_run["sources"]["good"]
+    assert "[fail] bad: RuntimeError('source down')" in capsys.readouterr().err
+
+
+def test_collect_failure_reuses_previous_data_and_exits_zero(tmp_path, capsys):
+    data_dir = tmp_path / "data"
+    _write_previous_stale_sources(data_dir)
+
+    exit_code = run_pipeline.run(
+        modules=(("stale", StaleCollector), ("good", GoodCollector)), data_dir=data_dir
+    )
+
+    assert exit_code == 0
+    events = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    assert sorted(event["title"] for event in events) == ["Dante Spinetta", "Old A", "Old B"]
+    deduped = json.loads((data_dir / "events_deduped.json").read_text(encoding="utf-8"))
+    assert deduped["total_normalized"] == 3
+    stderr = capsys.readouterr().err
+    for source in ("stale_a", "stale_b"):
+        error = json.loads((data_dir / "raw" / f"{source}.error.json").read_text(encoding="utf-8"))
+        assert error["source"] == source
+        assert error["error_type"] == "RuntimeError"
+        assert "source down" in error["error"]
+        assert f"[stale] {source}: using previous data (RuntimeError('source down'))" in stderr
+    # The stale raw file keeps the previous records instead of being emptied.
+    kept = json.loads((data_dir / "raw" / "stale_a.json").read_text(encoding="utf-8"))
+    assert [record["id"] for record in kept] == ["a1"]
+
+
+def test_last_run_reports_stale_sources(tmp_path):
+    data_dir = tmp_path / "data"
+    _write_previous_stale_sources(data_dir)
+
+    exit_code = run_pipeline.run(
+        modules=(("stale", StaleCollector), ("good", GoodCollector)), data_dir=data_dir
+    )
+
+    assert exit_code == 0
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert last_run["stale_sources"] == {"stale_a": "source down", "stale_b": "source down"}
+    assert last_run["sources"]["stale_a"] == {"raw": 1, "normalized": 1, "stale": True}
+    assert last_run["sources"]["stale_b"] == {"raw": 1, "normalized": 1, "stale": True}
+    assert last_run["sources"]["good"] == {"raw": 1, "normalized": 1}
+    assert last_run["totals"] == {"raw": 3, "normalized": 3, "unique": 3}
+
+
+def test_normalize_failure_aborts_without_touching_outputs(tmp_path, capsys):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     normalized = data_dir / "events_normalized.json"
@@ -45,17 +174,69 @@ def test_partial_failure_keeps_outputs_and_exits_nonzero(tmp_path):
     deduped.write_text('{"sentinel": "deduped"}', encoding="utf-8")
 
     exit_code = run_pipeline.run(
-        modules=(("good", GoodCollector), ("bad", FailingCollector)), data_dir=data_dir
+        modules=(("good", GoodCollector), ("bug", ParserBugCollector)), data_dir=data_dir
     )
 
-    assert exit_code != 0
+    assert exit_code == 1
     assert json.loads(normalized.read_text(encoding="utf-8")) == {"sentinel": "normalized"}
     assert json.loads(deduped.read_text(encoding="utf-8")) == {"sentinel": "deduped"}
-    error = json.loads((data_dir / "raw" / "bad.error.json").read_text(encoding="utf-8"))
-    assert error["source"] == "bad"
-    assert error["error_type"] == "RuntimeError"
-    assert "source down" in error["error"]
+    error = json.loads((data_dir / "raw" / "bug.error.json").read_text(encoding="utf-8"))
+    assert error["error_type"] == "ValueError"
+    assert "parser bug" in error["error"]
     assert not (data_dir / "last_run.json").exists()
+    assert not (data_dir / "raw" / "good.json").exists()
+    assert "[fail] bug: ValueError('parser bug')" in capsys.readouterr().err
+
+
+def test_total_outage_exits_one_and_keeps_outputs(tmp_path, capsys):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    normalized = data_dir / "events_normalized.json"
+    deduped = data_dir / "events_deduped.json"
+    normalized.write_text('{"sentinel": "normalized"}', encoding="utf-8")
+    deduped.write_text('{"sentinel": "deduped"}', encoding="utf-8")
+
+    exit_code = run_pipeline.run(
+        modules=(("stale", StaleCollector), ("bad", FailingCollector)), data_dir=data_dir
+    )
+
+    assert exit_code == 1
+    assert json.loads(normalized.read_text(encoding="utf-8")) == {"sentinel": "normalized"}
+    assert json.loads(deduped.read_text(encoding="utf-8")) == {"sentinel": "deduped"}
+    assert not (data_dir / "last_run.json").exists()
+    for name in ("stale_a", "stale_b", "bad"):
+        assert json.loads(
+            (data_dir / "raw" / f"{name}.error.json").read_text(encoding="utf-8")
+        )["source"] == name
+    stderr = capsys.readouterr().err
+    assert "[fail] stale_a: RuntimeError('source down')" in stderr
+    assert "outputs not overwritten" in stderr
+
+
+def test_an_empty_collection_never_overwrites_a_publishable_snapshot(tmp_path, capsys):
+    # Every collector succeeding with zero records is a silent breakage (a
+    # selector that stopped matching), not a publishable empty city.
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    previous = data_dir / "events_normalized.json"
+    previous.write_text('[{"title": "still here"}]', encoding="utf-8")
+
+    class EmptyCollector:
+        SOURCE = "empty"
+
+        @staticmethod
+        def collect():
+            return []
+
+        @staticmethod
+        def normalize(records):
+            return []
+
+    exit_code = run_pipeline.run(modules=(("empty", EmptyCollector),), data_dir=data_dir)
+
+    assert exit_code == 1
+    assert previous.read_text(encoding="utf-8") == '[{"title": "still here"}]'
+    assert "nothing to publish" in capsys.readouterr().err
 
 
 def test_success_writes_outputs_and_last_run(tmp_path):
@@ -72,6 +253,7 @@ def test_success_writes_outputs_and_last_run(tmp_path):
     assert deduped["unique_events"] == 1
     last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
     assert last_run["sources"]["good"] == {"raw": 1, "normalized": 1}
+    assert last_run["stale_sources"] == {}
     assert last_run["totals"]["normalized"] == 1
     assert last_run["totals"]["unique"] == 1
     assert not list(data_dir.glob("*.tmp"))

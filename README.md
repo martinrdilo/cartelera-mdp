@@ -27,7 +27,7 @@ Pipeline local que extrae eventos musicales reales de Mar del Plata desde 16 fue
 
 ## Corrida diaria
 
-`scripts/daily.sh` corre el pipeline desde la raíz del repo y agrega la salida a `logs/daily.log` (crea `logs/` si falta). Sale con el código del pipeline: `0` si todo salió bien, distinto de `0` si alguna fuente falló. En un fallo parcial los outputs no se pisan: queda la evidencia en `data/raw/<fuente>.error.json`.
+`scripts/daily.sh` corre el pipeline desde la raíz del repo y agrega la salida a `logs/daily.log` (crea `logs/` si falta). Sale con el código del pipeline: `0` cuando escribió el snapshot —aunque alguna fuente haya usado sus datos previos (`[stale]` en el log, `stale_sources` en `data/last_run.json`)— y `1` cuando no hay nada publicable o cuando un `normalize()` falla, porque eso es un bug de parser y no una caída de red. La evidencia de cada fuente caída queda en `data/raw/<fuente>.error.json`.
 
 El schedule no se instala solo; ejemplos:
 
@@ -97,7 +97,7 @@ Límites conocidas:
 `.github/workflows/deploy.yml` publica el sitio en GitHub Pages:
 
 - Se dispara con cada push a `main`, a mano (`workflow_dispatch`) y todos los días a las 08:00 de Mar del Plata (`0 11 * * *` en UTC).
-- Corre el pipeline con `continue-on-error: true`: si una fuente falla, el build usa los datos ya versionados en `data/` y el sitio se publica igual.
+- Corre el pipeline con `continue-on-error: true`: si una fuente falla, el runner reutiliza sus últimos datos crudos buenos (`data/raw/<fuente>.json`), la marca como `stale` en `data/last_run.json` y publica igual el resto; `continue-on-error` cubre la caída total, que sale `1` y deja el snapshot versionado intacto.
 - Genera `site/` con `build_site.py`, lo sube con `actions/upload-pages-artifact` y el job `deploy` lo publica con `actions/deploy-pages` en el environment `github-pages`.
 - URL: <https://martinrdilo.github.io/cartelera-mdp/> — requiere Pages con source "GitHub Actions" en Settings → Pages (una sola vez).
 
@@ -111,7 +111,7 @@ Límites conocidas:
 | `collectors/venti.py` | API JSON de Venti (Arena/La Vin/Quba/electrónica); filtra MDP por coordenadas del venue y convierte UTC a hora local. |
 | `collectors/ticketek.py` | Búsqueda JSON de Ticketek + nodo CMS por show; fechas y precios desde `google_structured_data` (Bendu Arena, Tronador, Radio City). |
 | `collectors/bombo.py` | Búsqueda JSON de Bombo + detalle JSON-LD para electrónica (Mute, The County); descarta pases y bundles. |
-| `collectors/punto.py` | Agenda JSON de Punto Mar del Plata (`categoria=1`, música) + detalle JSON-LD para el link de venta. |
+| `collectors/punto.py` | Agenda HTML de Punto Mar del Plata (`/actividades?categoria=1`, música) + detalle JSON-LD para el link de venta. Usa el HTML público porque su API exige un token de la página y `robots.txt` prohíbe `/api/`. |
 | `collectors/auditorium.py` | Agenda Drupal del Teatro Auditorium (`?page=N`, 6 actividades por página); fechas desde los pares `<time>` de cada tarjeta, salas mapeadas al venue canónico y detalle para vendedor/gratis. |
 | `collectors/colon.py` | Programación mensual del Teatro Colón (Drupal 7, HTML plano en dos columnas); precios en es-AR, entrada libre y año inferido por ventana de 180 días. |
 | `collectors/tuentrada.py` | Búsqueda server-rendered de TuEntrada filtrada a Mar del Plata; sesiones desde el payload RSC de la ficha, con fallback a la tarjeta. |
@@ -126,7 +126,7 @@ Límites conocidas:
 | `lib/occurrences.py` | Expansión multi-fecha: rangos municipal por día de semana y detalle Articket (select `fechas_evento` / JSON-LD). |
 | `lib/venues.py` | Registry de venues: normalización y resolución por alias (`data/venues.json`). |
 | `lib/dedupe.py` | Dedupe por venue canónico + intersección de `occurrences`: slug, fuzzy de títulos, contención de tokens y prefijo de artista. |
-| `run_pipeline.py` | Orquesta collect → normalize → enrich → dedupe y escribe `data/` (atómico; no pisa outputs si una fuente falla). |
+| `run_pipeline.py` | Orquesta collect → normalize → enrich → dedupe y escribe `data/` (atómico; una fuente caída reutiliza sus datos previos y queda `stale`; un fallo de parseo o una caída total abortan sin pisar outputs). |
 | `scripts/daily.sh` | Corrida diaria con log; insumo para cron/systemd. |
 | `build_site.py` | Genera el sitio estático en `site/`: merge de clusters, agenda por día, destacado, títulos legibles, SEO y assets. |
 | `verify/` | Verificador de solo lectura: invariantes del snapshot, re-derivación desde `data/raw/`, duplicados no detectados y chequeos de red opt-in. |
@@ -134,7 +134,7 @@ Límites conocidas:
 | `.github/workflows/deploy.yml` | Deploy diario del sitio a GitHub Pages (pipeline best-effort + build + Pages). |
 | `tests/` | Pytest: venues, fechas, ocurrencias, municipal, dedupe, runner y sitio. |
 
-Cada collector expone `collect() -> list[dict]` (crudo) y `normalize(records) -> list[Event]`. Si una fuente falla en la colecta, el runner no escribe los outputs y sale distinto de cero.
+Cada collector expone `collect() -> list[dict]` (crudo) y `normalize(records) -> list[Event]`, y declara sus fuentes en `SOURCE` (o `SOURCES`, como MuchTicket). Si `collect()` falla, el runner reutiliza `data/raw/<fuente>.json`, la marca `stale` y publica el resto; si `normalize()` falla (bug de parser) o no queda ninguna fuente con datos, aborta sin pisar los outputs y sale `1`.
 
 ## Notas
 

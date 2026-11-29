@@ -1183,9 +1183,10 @@ class TestDeterministicBuild:
     @pytest.mark.parametrize("today", TICKET_TODAYS)
     def test_known_ticket_url_is_linked(self, tmp_path, today):
         # Two pinned build dates, both inside the show's lifetime, so the row
-        # is linked no matter what the calendar says the day the suite runs.
+        # is linked no matter what the calendar says the day the suite runs;
+        # the fixture event rolls with the snapshot.
         _, html = self.build(tmp_path, today=today)
-        assert 'href="https://articket.com.ar/AN-ESPIL-EN-CLUB-TRI/"' in html
+        assert 'href="https://articket.com.ar/MAR-DEL-ENCIENDE-RECARGADO/"' in html
         assert html.count('data-outbound="ticket"') > 0
         assert html.count('target="_blank" rel="noopener"') >= html.count('data-outbound="ticket"')
 
