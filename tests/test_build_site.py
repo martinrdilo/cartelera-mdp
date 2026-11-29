@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import sys
+from html import escape as html_escape, unescape as html_unescape
 from datetime import date
 from pathlib import Path
 
@@ -918,11 +919,12 @@ class TestDisplayHelpers:
         assert event["title"] == raw
         assert event["display_title"] == "Orquesta Sinfónica Municipal"
 
-    def test_initials_and_thumb_variant_are_stable(self):
-        assert build_site.initials("Koino Yokan en Club TRI") == "KY"
-        assert build_site.initials("C4") == "C"
+    def test_thumb_variant_is_stable(self):
+        # S3: the typographic tile shows the title, not initials; only the
+        # per-venue colour bucket survives.
         assert build_site.thumb_variant("club-tri") == build_site.thumb_variant("club-tri")
         assert 0 <= build_site.thumb_variant("club-tri") < 4
+        assert not hasattr(build_site, "initials")
 
     def test_price_parts_splits_the_desde_note(self):
         assert build_site.price_parts({"price_label": "Desde $20.000"}) == ("$20.000", "desde")
@@ -1338,9 +1340,10 @@ class TestRedesignMarkup:
         assert len(rows) == stats["upcoming"]
         for attrs in rows:
             for attribute in ("data-row", "data-id=", "data-date=", "data-in-weekend=",
-                              "data-free=", "data-venue=", "data-search=", "data-initials=",
+                              "data-free=", "data-venue=", "data-search=",
                               "data-title=", "data-when="):
                 assert attribute in attrs
+            assert "data-initials=" not in attrs
 
     def test_rows_have_an_expandable_detail(self, tmp_path):
         stats, html, _, _, _ = self.build(tmp_path)
@@ -1368,9 +1371,19 @@ class TestRedesignMarkup:
         assert "Entradas" in html
 
     def test_events_without_poster_get_a_typographic_thumb(self, tmp_path):
+        # S3: the fallback tile spells the event title, not its initials.
         _, html, _, _, _ = self.build(tmp_path)
         assert "row__thumb--type" in html
         assert "feature__fallback" in html or "feature__poster" in html
+        assert "data-initials" not in html
+        titles = re.findall(r'data-flyer="0"[^>]*data-title="([^"]*)"', html)
+        assert titles, "the snapshot should have events without a flyer"
+        tiles = re.findall(
+            r'class="row__thumb row__thumb--type t\d" aria-hidden="true"><b>([^<]*)</b>', html
+        )
+        assert tiles
+        for title in titles:
+            assert html_unescape(title) in [html_unescape(tile) for tile in tiles]
 
     def test_multi_date_events_show_the_extra_dates_tag(self, tmp_path):
         _, html, _, _, payload = self.build(tmp_path)
@@ -2307,6 +2320,12 @@ class TestMarDeNocheT3:
         assert "feature__fallback" in html
         assert 'class="slide__bg"' not in html
         assert re.search(r'class="slide__back slide__back--t\d"', html)
+        # S3: the tile carries the event title, not initials.
+        assert (
+            f'<div class="feature__fallback t{build_site.thumb_variant(event["venue_id"])}" '
+            f'aria-hidden="true"><b>{html_escape(event["display_title"])}</b></div>'
+        ) in html
+        assert "data-initials" not in html
 
     def test_hero_cta_keeps_the_outbound_and_share_hooks(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
@@ -2404,12 +2423,19 @@ class TestMarDeNocheT4:
             [later_session], date(2026, 12, 1), date(2026, 12, 1)
         ) == [later_session]
 
-    def test_finde_keeps_the_thursday_to_sunday_window(self):
-        inside = [rail_event("2026-11-28", index) for index in range(1, 4)]
-        outside = [rail_event("2026-12-01", index) for index in range(4, 7)]
-        finde = self.rail(build_site.select_rails(inside + outside, self.TODAY), "r-finde")
-        assert len(finde["events"]) == 3
-        assert finde["filter"] == {"view": "weekend"}
+    def test_only_three_intent_rails_are_built(self):
+        # S1: "Este finde" repeated the agenda's default view and the venue
+        # rail was arbitrary; both are gone.
+        tonight = [rail_event("2026-11-28", index) for index in range(1, 4)]
+        free = [rail_event("2026-12-02", index, is_free=True) for index in range(4, 7)]
+        summer = [
+            rail_event("2026-12-05", index, image_url="https://x/p.jpg", ticket_url="https://x/t")
+            for index in range(7, 10)
+        ]
+        rails = build_site.select_rails(tonight + free + summer, self.TODAY)
+        assert [rail["id"] for rail in rails] == ["r-noche", "r-gratis", "r-verano"]
+        assert not hasattr(build_site, "_finde_rail")
+        assert not hasattr(build_site, "_sala_rail")
 
     def test_gratis_keeps_only_free_events(self):
         free = [rail_event("2026-12-02", index, is_free=True) for index in range(1, 4)]
@@ -2418,14 +2444,6 @@ class TestMarDeNocheT4:
         assert len(gratis["events"]) == 3
         assert all(event["is_free"] for event in gratis["events"])
         assert gratis["filter"] == {"free": True}
-
-    def test_sala_rail_is_the_busiest_venue(self):
-        tri = [rail_event("2026-12-02", index, venue_name="Club TRI") for index in range(1, 4)]
-        colon = [rail_event("2026-12-02", index, venue_name="Teatro Colón") for index in range(4, 6)]
-        sala = self.rail(build_site.select_rails(tri + colon, self.TODAY), "r-sala")
-        assert sala["title"] == "En Club TRI"
-        assert sala["filter"] == {"venue": "club-tri"}
-        assert {event["venue_id"] for event in sala["events"]} == {"club-tri"}
 
     def test_verano_needs_a_flyer_and_a_ticket_after_the_window(self):
         flyer = "https://x/p.jpg"
@@ -2471,9 +2489,24 @@ class TestMarDeNocheT4:
 
     def test_rails_use_the_header_anchor_ids(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        for rail_id in ("r-noche", "r-finde", "r-gratis", "r-sala", "r-verano"):
+        for rail_id in ("r-noche", "r-gratis", "r-verano"):
             assert f'id="{rail_id}"' in html
+        assert 'id="r-finde"' not in html
+        assert 'id="r-sala"' not in html
         assert 'href="#r-gratis"' in html and 'href="#r-verano"' in html
+        # The header's Salas link and the intro shortcuts are not rails.
+        assert 'href="#sala-trigger" data-sala-link' in html
+        assert 'data-shortcut="weekend"' in html
+
+    def test_rail_cards_are_six_per_view_at_desktop(self, tmp_path):
+        _, _, css, _, _ = self.build(tmp_path)
+        card = css.split(".rail-card {", 1)[1].split("}", 1)[0]
+        assert "flex: 0 0 calc((100% - 5rem) / 6)" in card
+        assert "scroll-snap-align: start" in card
+        phone = css.split("@media (max-width: 760px)", 1)[1]
+        assert ".rail-card { flex-basis: 74%; }" in phone
+        tablet = css.split("@media (max-width: 980px)", 1)[1]
+        assert ".rail-card { flex-basis: calc((100% - 3rem) / 4); }" in tablet
 
     def test_rail_header_has_title_subtitle_ver_todos_and_arrows(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
@@ -2516,11 +2549,9 @@ class TestMarDeNocheT4:
     def test_ver_todos_maps_to_the_agenda_filter(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
         assert 'data-rail-free="1"' in html
-        assert 'data-rail-view="weekend"' in html
         assert re.search(r'data-rail-view="\d{4}-\d{2}-\d{2}"', html)
-        events, registry, _ = build_site.collect_site_events(DATA_DIR, self.TODAY)
-        venue_id = build_site.venue_options(events, registry)[0][1]
-        assert f'data-rail-venue="{venue_id}"' in html
+        assert 'data-rail-view="weekend"' not in html
+        assert "data-rail-venue=" not in html
 
     def test_rails_stay_visible_when_a_filter_or_search_is_active(self, tmp_path):
         # S2: the rails and the hero never hide; the agenda is the only thing
@@ -2555,7 +2586,7 @@ class TestMarDeNocheT4:
 
     def test_ver_todos_is_an_anchor_without_javascript(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        for rail_id in ("r-noche", "r-finde", "r-gratis", "r-sala"):
+        for rail_id in ("r-noche", "r-gratis"):
             rail = self.rail_html(html, rail_id)
             assert '<a class="rail__all" href="#agenda"' in rail
 
@@ -2697,3 +2728,80 @@ class TestMarDeNocheT7:
         assert 'data-rail-view="from:2026-12-05"' in html
         assert 'data-rail-ticket="1"' in html
         assert 'data-rail-flyer="1"' in html
+
+
+class TestAgendaLiviana:
+    """S1-S3: three rails, flyers that load and titles on the fallback tiles."""
+
+    TODAY = RAIL_TODAY
+
+    def build(self, tmp_path):
+        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=self.TODAY)
+        html = (tmp_path / "index.html").read_text(encoding="utf-8")
+        css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
+        app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
+        return stats, html, css, app_js
+
+    def test_every_event_image_asks_for_no_referrer(self, tmp_path):
+        # S2: puntomardelplata.com answers 403 when the browser sends a
+        # foreign Referer, so every generated flyer opts out of one.
+        _, html, _, _ = self.build(tmp_path)
+        images = re.findall(r"<img\b[^>]*>", html)
+        assert images
+        assert html.count('referrerpolicy="no-referrer"') == len(images)
+        assert len(re.findall(r"<img\b[^>]*data-thumb[^>]*>", html)) == len(images)
+
+    def test_app_js_creates_no_event_images(self, tmp_path):
+        # S2: the error fallback decorates the generator's <img> (which
+        # already carries the policy); it must not mint images of its own.
+        _, _, _, app_js = self.build(tmp_path)
+        assert 'createElement("img")' not in app_js
+        assert "createElement('img')" not in app_js
+
+    def test_the_tiles_show_the_event_title_not_initials(self):
+        # S3: the fallback tile spells the event out so it is recognisable.
+        event = rail_event("2026-12-20", 1, title="Luciano Pereyra Tour Te Sigo Amando")
+        title = html_escape(event["display_title"])
+        variant = build_site.thumb_variant(event["venue_id"])
+        card = build_site.render_rail_card(event)
+        assert (
+            f'class="rail-card__poster rail-card__poster--type t{variant}" '
+            f'aria-hidden="true"><b>{title}</b></div>'
+        ) in card
+        assert f'data-thumb-variant="{variant}"' in card
+        assert "data-initials" not in card
+        thumb = build_site.render_thumb(event)
+        assert (
+            f'class="row__thumb row__thumb--type t{variant}" aria-hidden="true">'
+            f"<b>{title}</b></div>"
+        ) in thumb
+        assert "data-initials" not in thumb
+
+    def test_tile_text_wraps_clamps_and_never_overflows(self, tmp_path):
+        # S3: a long title wraps, ellipsizes and stays inside the 64x80 tile,
+        # and no tile text drops below the 0.68rem floor.
+        _, _, css, _ = self.build(tmp_path)
+        for selector in (".row__thumb--type b {", ".rail-card__poster--type b {"):
+            block = css.split(selector, 1)[1].split("}", 1)[0]
+            assert "-webkit-box-orient: vertical" in block
+            assert "-webkit-line-clamp:" in block
+            assert "overflow: hidden" in block
+            assert "overflow-wrap: anywhere" in block
+            assert "font-weight: 700" in block
+        agenda = css.split(".row__thumb--type b {", 1)[1].split("}", 1)[0]
+        assert "font-size: 0.68rem" in agenda
+        assert "-webkit-line-clamp: 5" in agenda
+        hero = css.split(".feature__fallback b {", 1)[1].split("}", 1)[0]
+        assert "-webkit-line-clamp:" in hero
+        assert "overflow-wrap: anywhere" in hero
+        rail = css.split(".rail-card__poster--type b {", 1)[1].split("}", 1)[0]
+        assert "font-size: 1.02rem" in rail
+
+    def test_the_tile_gradients_survive(self, tmp_path):
+        # S3/S4: the per-venue colour buckets stay on every fallback type.
+        _, html, css, _ = self.build(tmp_path)
+        for index in range(4):
+            assert f".row__thumb--type.t{index} " in css or index == 0
+            assert f".rail-card__poster--type.t{index} " in css or index == 0
+            assert f".feature__fallback.t{index} " in css or index == 0
+        assert re.search(r'class="row__thumb row__thumb--type t\d"', html)

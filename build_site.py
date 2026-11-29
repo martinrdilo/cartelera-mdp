@@ -930,14 +930,6 @@ def format_weekend_kicker(today: date) -> str:
     return f"{WEEKDAY_FULL[start.weekday()]} {start.day} — {WEEKDAY_FULL[end.weekday()]} {end.day} · {month}"
 
 
-def initials(title: str) -> str:
-    """'Koino Yokan en Club TRI' -> 'KY'; falls back to the first character."""
-    words = [word for word in re.findall(r"[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+", title or "") if len(word) > 2]
-    if not words:
-        return (title or "?").strip()[:1].upper() or "?"
-    return "".join(word[0].upper() for word in words[:2])
-
-
 def thumb_variant(seed: str) -> int:
     """Stable 0..3 bucket so typographic thumbnails vary by venue."""
     return sum(ord(char) for char in (seed or "")) % THUMB_VARIANTS
@@ -1508,18 +1500,23 @@ def render_featured_slide(event: dict, position: int = 1, total: int = 1) -> str
     sale = sale_label(event)
     if sale:
         meta.append(f"<li>{esc(sale)}</li>")
-    label = initials(event["display_title"])
+    label = event["display_title"]
+    variant = thumb_variant(event["venue_id"])
     if event.get("image_url"):
         backdrop = (
             f'<img class="slide__bg" src="{esc(event["image_url"])}" alt="" loading="lazy" '
-            'decoding="async" data-thumb>'
+            'decoding="async" referrerpolicy="no-referrer" data-thumb>'
         )
         poster = (
-            f'<img src="{esc(event["image_url"])}" alt="" loading="lazy" decoding="async" data-thumb>'
+            f'<img src="{esc(event["image_url"])}" alt="" loading="lazy" decoding="async" '
+            'referrerpolicy="no-referrer" data-thumb>'
         )
     else:
         backdrop = ""
-        poster = f'<div class="feature__fallback" aria-hidden="true"><b>{esc(label)}</b></div>'
+        poster = (
+            f'<div class="feature__fallback t{variant}" aria-hidden="true">'
+            f"<b>{esc(label)}</b></div>"
+        )
     hidden = "" if position == 1 else " hidden"
     return (
         f'<article class="slide" data-slide data-feature="1" role="group" '
@@ -1527,8 +1524,8 @@ def render_featured_slide(event: dict, position: int = 1, total: int = 1) -> str
         f'data-event-id="{esc(event["slug"])}" data-title="{esc(event["display_title"])}" '
         f'data-venue-name="{esc(event["venue_name"])}" '
         f'data-when="{esc(format_when(event["dates"], event["time"]))}" '
-        f'data-initials="{esc(label)}"{hidden}>'
-        f'<div class="slide__back slide__back--t{thumb_variant(event["venue_id"])}" aria-hidden="true">'
+        f'data-thumb-variant="{variant}"{hidden}>'
+        f'<div class="slide__back slide__back--t{variant}" aria-hidden="true">'
         f"{backdrop}</div>"
         f'<div class="feature__poster">{poster}</div>'
         '<div class="slide__body">'
@@ -1626,21 +1623,6 @@ def rail_sessions(events: list[dict], start: date, end: date) -> list[dict]:
     return [event for _day, event in picked]
 
 
-def format_rail_span(start: date, end: date) -> str:
-    """'Sábado 28 y domingo 29', 'Jueves 26 al domingo 29', or a single day."""
-    if start == end:
-        return f"{WEEKDAY_FULL[start.weekday()]} {start.day}"
-    if end == start + timedelta(days=1):
-        return (
-            f"{WEEKDAY_FULL[start.weekday()]} {start.day} y "
-            f"{WEEKDAY_FULL[end.weekday()].lower()} {end.day}"
-        )
-    return (
-        f"{WEEKDAY_FULL[start.weekday()]} {start.day} al "
-        f"{WEEKDAY_FULL[end.weekday()].lower()} {end.day}"
-    )
-
-
 def _noche_rail(events: list[dict], today: date) -> dict | None:
     """Today's events; when the city is quiet, the next day that has any."""
     day_events = rail_sessions(events, today, today)
@@ -1665,20 +1647,6 @@ def _noche_rail(events: list[dict], today: date) -> dict | None:
     }
 
 
-def _finde_rail(events: list[dict], today: date) -> dict | None:
-    start, end = weekend_window(today)
-    day_events = rail_sessions(events, start, end)
-    if not day_events:
-        return None
-    return {
-        "id": "r-finde",
-        "title": "Este finde",
-        "subtitle": f"{format_rail_span(start, end)} · {plural(len(day_events), 'show', 'shows')}",
-        "events": day_events[:RAIL_LIMIT],
-        "filter": {"view": "weekend"},
-    }
-
-
 def _gratis_rail(events: list[dict]) -> dict | None:
     """Every upcoming event with no entrance fee."""
     free = sorted(
@@ -1697,33 +1665,6 @@ def _gratis_rail(events: list[dict]) -> dict | None:
         "subtitle": f"{plural(len(free), 'evento', 'eventos')} con entrada libre",
         "events": free[:RAIL_LIMIT],
         "filter": {"free": True},
-    }
-
-
-def _sala_rail(events: list[dict], registry: list[dict] | None) -> dict | None:
-    """The venue with the most upcoming events, matching the sala picker."""
-    venues = venue_options(events, registry)[:1]
-    if not venues:
-        return None
-    name, venue_id, _count = venues[0]
-    venue_events = sorted(
-        (event for event in events if event["venue_id"] == venue_id),
-        key=lambda event: (
-            primary_date(event),
-            event.get("time") or "99:99",
-            event["title"].casefold(),
-        ),
-    )
-    subtitle = plural(len(venue_events), "show", "shows")
-    address = next((event["address"] for event in venue_events if event.get("address")), None)
-    if address:
-        subtitle += f" · {address}"
-    return {
-        "id": "r-sala",
-        "title": f"En {name}",
-        "subtitle": subtitle,
-        "events": venue_events[:RAIL_LIMIT],
-        "filter": {"venue": venue_id},
     }
 
 
@@ -1761,13 +1702,11 @@ def _verano_rail(events: list[dict], today: date) -> dict | None:
     }
 
 
-def select_rails(events: list[dict], today: date, registry: list[dict] | None = None) -> list[dict]:
+def select_rails(events: list[dict], today: date) -> list[dict]:
     """The intent rails, in display order, without the thin ones."""
     rails = [
         _noche_rail(events, today),
-        _finde_rail(events, today),
         _gratis_rail(events),
-        _sala_rail(events, registry),
         _verano_rail(events, today),
     ]
     return [rail for rail in rails if rail and len(rail["events"]) >= RAIL_MIN_EVENTS]
@@ -1800,20 +1739,22 @@ def render_rail_card(event: dict) -> str:
             f'<a class="rail-card__cta" href="#agenda" '
             f'data-rail-event="{esc(event["slug"])}">Ver detalle</a>'
         )
-    label = initials(event["display_title"])
+    label = event["display_title"]
+    variant = thumb_variant(event["venue_id"])
     if event.get("image_url"):
         poster = (
             f'<div class="rail-card__poster"><img src="{esc(event["image_url"])}" alt="" '
-            'loading="lazy" decoding="async" data-thumb></div>'
+            'loading="lazy" decoding="async" referrerpolicy="no-referrer" data-thumb></div>'
         )
     else:
         poster = (
-            f'<div class="rail-card__poster rail-card__poster--type '
-            f't{thumb_variant(event["venue_id"])}" aria-hidden="true">{esc(label)}</div>'
+            f'<div class="rail-card__poster rail-card__poster--type t{variant}" '
+            f'aria-hidden="true"><b>{esc(label)}</b></div>'
         )
     return (
         f'<article class="rail-card" data-rail-card data-id="{esc(event["slug"])}" '
-        f'data-date="{primary}" data-initials="{esc(label)}">'
+        f'data-date="{primary}" data-thumb-variant="{variant}" '
+        f'data-title="{esc(event["display_title"])}">'
         f"{poster}"
         '<div class="rail-card__body">'
         f'<h3 class="rail-card__title">{esc(event["display_title"])}</h3>'
@@ -1885,15 +1826,17 @@ def ticket_host(url: str | None) -> str | None:
 
 
 def render_thumb(event: dict) -> str:
+    variant = thumb_variant(event["venue_id"])
     if event.get("image_url"):
         return (
             '<div class="row__thumb">'
-            f'<img src="{esc(event["image_url"])}" alt="" loading="lazy" decoding="async" data-thumb>'
+            f'<img src="{esc(event["image_url"])}" alt="" loading="lazy" decoding="async" '
+            'referrerpolicy="no-referrer" data-thumb>'
             "</div>"
         )
     return (
-        f'<div class="row__thumb row__thumb--type t{thumb_variant(event["venue_id"])}" aria-hidden="true">'
-        f"{esc(initials(event['display_title']))}</div>"
+        f'<div class="row__thumb row__thumb--type t{variant}" aria-hidden="true">'
+        f"<b>{esc(event['display_title'])}</b></div>"
     )
 
 
@@ -2011,7 +1954,7 @@ def render_row(event: dict, today: date) -> str:
         f'data-free="{1 if event["is_free"] else 0}" data-venue="{esc(event["venue_id"])}" '
         f'data-ticket="{1 if event.get("ticket_url") else 0}" '
         f'data-flyer="{1 if event.get("image_url") else 0}" '
-        f'data-search="{esc(search_blob(event))}" data-initials="{esc(initials(event["display_title"]))}" '
+        f'data-search="{esc(search_blob(event))}" data-thumb-variant="{thumb_variant(event["venue_id"])}" '
         f'data-title="{esc(event["display_title"])}" data-venue-name="{esc(event["venue_name"])}" '
         f'data-when="{esc(format_when(event["dates"], event["time"]))}" '
         f'data-dates="{esc(" ".join(event["dates"]))}"'
@@ -2175,7 +2118,7 @@ def render_index(
     weekend = [event for event in events if matches_window(event["dates"], "weekend", today)]
     has_weekend = bool(weekend)
     default_view = "weekend" if has_weekend else "all"
-    rails_list = select_rails(events, today, registry)
+    rails_list = select_rails(events, today)
     featured = render_featured(pick_featured(events, today))
     rails = render_rails(rails_list)
     venue_options_html = venue_options(events, registry)

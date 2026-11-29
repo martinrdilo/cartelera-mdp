@@ -919,12 +919,31 @@ img { max-width: 100%; }
   height: 100%;
   display: grid;
   place-items: center;
+  padding: 1.5rem;
+  overflow: hidden;
   background: linear-gradient(155deg, var(--thumb-a), var(--thumb-b));
 }
+/* S3: the tile shows the event title, wrapped and clamped; the per-venue
+   colour buckets (t0-t3) stay exactly as on the agenda thumbs. */
+.feature__fallback.t1 { background: linear-gradient(155deg, #2b2f8f, #150a2c); }
+.feature__fallback.t2 { background: linear-gradient(160deg, #0b4a52, #0a2a44 62%, #040b1c); }
+.feature__fallback.t3 { background: linear-gradient(150deg, #1c3a86, #5b1d6e 52%, #3b0d3c); }
 .feature__fallback b {
-  font-size: 2.8rem;
-  letter-spacing: -0.04em;
-  color: rgba(255, 255, 255, 0.82);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  max-width: 100%;
+  font-family: var(--font);
+  font-size: clamp(1.25rem, 1.9vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  color: rgba(255, 255, 255, 0.9);
 }
 
 .slide__body { min-width: 0; }
@@ -1121,7 +1140,7 @@ img { max-width: 100%; }
 .rail__list:focus-visible { outline: 2px solid var(--foam); outline-offset: 3px; border-radius: 16px; }
 
 .rail-card {
-  flex: 0 0 calc((100% - 4rem) / 5);
+  flex: 0 0 calc((100% - 5rem) / 6);
   scroll-snap-align: start;
   display: flex;
   flex-direction: column;
@@ -1149,12 +1168,26 @@ img { max-width: 100%; }
 .rail-card__poster--type {
   display: grid;
   place-items: center;
-  font-family: var(--font-mono);
-  font-size: 1.5rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text);
+  padding: 1rem;
+  overflow: hidden;
   background: linear-gradient(150deg, var(--thumb-a), var(--thumb-b));
+}
+/* S3: the whole title, wrapped and clamped, instead of hard-to-read initials. */
+.rail-card__poster--type b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  max-width: 100%;
+  font-family: var(--font);
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--text);
 }
 .rail-card__poster--type.t1 { background: linear-gradient(155deg, #2b2f8f, #150a2c); }
 .rail-card__poster--type.t2 { background: linear-gradient(160deg, #0b4a52, #0a2a44 62%, #040b1c); }
@@ -1443,12 +1476,27 @@ img { max-width: 100%; }
 .row__thumb--type {
   display: grid;
   place-items: center;
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--text);
+  padding: 3px 4px;
+  overflow: hidden;
   background: linear-gradient(150deg, var(--thumb-a), var(--thumb-b));
+}
+/* S3: the 64x80 tile spells the event title in up to five 0.68rem lines. */
+.row__thumb--type b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  overflow: hidden;
+  max-width: 100%;
+  font-family: var(--font);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  color: var(--text);
 }
 .row__thumb--type.t1 { background: linear-gradient(155deg, #2b2f8f, #150a2c); }
 .row__thumb--type.t2 { background: linear-gradient(160deg, #0b4a52, #0a2a44 62%, #040b1c); }

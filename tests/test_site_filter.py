@@ -213,6 +213,7 @@ function makeClassList() {
     add: function (name) { names.add(name); },
     remove: function (name) { names.delete(name); },
     contains: function (name) { return names.has(name); },
+    list: function () { return Array.from(names); },
     toggle: function (name, force) {
       const on = force === undefined ? !names.has(name) : Boolean(force);
       if (on) names.add(name); else names.delete(name);
@@ -245,6 +246,17 @@ function makeElement(tag, dataset, attributes) {
     set: function (value) { text = String(value); },
   });
   element.setAttribute = function (name, value) { element.attributes[name] = String(value); };
+  /* className is how app.js builds the hero fallback block; keep the stub
+     faithful so the tile classes are observable. */
+  Object.defineProperty(element, "className", {
+    get: function () { return element.classList.list().join(" "); },
+    set: function (value) {
+      element.classList.list().forEach(function (name) { element.classList.remove(name); });
+      String(value).split(/\s+/).filter(Boolean).forEach(function (name) {
+        element.classList.add(name);
+      });
+    },
+  });
   element.addEventListener = function (type, handler) {
     (element.listeners[type] = element.listeners[type] || []).push(handler);
   };
@@ -489,6 +501,31 @@ if (flags.indexOf("carousel") !== -1) {
   nodes["featured-next"] = makeElement("button", {}, { id: "featured-next" });
 }
 
+/* S3: image-error fallback. Every fixture pairs the <img> the generator
+   emits with the card that holds its data-title. */
+const thumbFixtures = {};
+if (flags.indexOf("thumbs") !== -1) {
+  function thumbFixture(key, cardTag, cardDataset, holderClass, complete) {
+    const card = makeElement(cardTag, cardDataset);
+    const holder = makeElement("div", {}, {});
+    if (holderClass) holder.classList.add(holderClass);
+    const image = makeElement("img", {}, {});
+    /* One image already failed before the script ran: the init path. */
+    image.complete = Boolean(complete);
+    image.naturalWidth = 0;
+    image.closest = function () { return card; };
+    holder.appendChild(image);
+    thumbFixtures[key] = { card: card, holder: holder, image: image };
+  }
+  thumbFixture("rail", "article", { railCard: "", id: "koino-yokan", title: "Koino Yokan en Club TRI", thumbVariant: "2" }, "rail-card__poster");
+  thumbFixture("row", "article", { row: "", id: "luciano-pereyra", title: "Luciano Pereyra Tour Te Sigo Amando", thumbVariant: "1" }, null);
+  thumbFixture("hero", "article", { feature: "1", title: "Noche de Jazz en el Colón", thumbVariant: "3" }, "feature__poster");
+  thumbFixture("prerow", "article", { row: "", id: "sin-afiche", title: "Coro Mardelcanto", thumbVariant: "0" }, null, true);
+  documentStub.queries["[data-thumb]"] = Object.keys(thumbFixtures).map(function (key) {
+    return thumbFixtures[key].image;
+  });
+}
+
 /* "Ver todos" links: each carries the agenda state it stands for. */
 const railFreeLink = makeElement("a", { railAll: "", railFree: "1" }, { href: "#agenda" });
 const railVenueLink = makeElement("a", { railAll: "", railVenue: "club-tri" }, { href: "#agenda" });
@@ -675,6 +712,8 @@ function runStep(step) {
     } else if (step.action === "scroll-to") {
       railTrack.scrollLeft = step.value;
       (railTrack.listeners.scroll || []).forEach(function (handler) { handler({}); });
+    } else if (step.action === "img-error") {
+      fire(thumbFixtures[step.target].image, "error");
     }
   } catch (caught) {
     error = String(caught && caught.message ? caught.message : caught);
@@ -743,12 +782,37 @@ process.stdout.write(JSON.stringify({
   status: featuredStatus ? featuredStatus.textContent : null,
   page_count: featuredPageCount ? featuredPageCount.textContent : null,
   arrows: { prev: railPrev.disabled, next: railNext.disabled },
+  thumbs: thumbState(),
   clicks: clickResults,
 }));
+
+function thumbState() {
+  const out = {};
+  Object.keys(thumbFixtures).forEach(function (key) {
+    const fixture = thumbFixtures[key];
+    out[key] = {
+      holder_classes: fixture.holder.classList.list(),
+      aria_hidden: fixture.holder.getAttribute("aria-hidden"),
+      children: fixture.holder.children.map(function (child) {
+        return {
+          tag: child.tagName,
+          classes: child.classList.list(),
+          aria_hidden: child.getAttribute("aria-hidden"),
+          text: child.textContent,
+          children: child.children.map(function (grandchild) {
+            return { tag: grandchild.tagName, text: grandchild.textContent };
+          }),
+        };
+      }),
+      image_attached: fixture.image.parentElement === fixture.holder,
+    };
+  });
+  return out;
+}
 """
 
 
-def run_app(with_filter, clicks=(), flyer=False, rails=False, carousel=False, reduce_motion=False):
+def run_app(with_filter, clicks=(), flyer=False, rails=False, carousel=False, reduce_motion=False, thumbs=False):
     """Run `app.js` under Node; return the page state it leaves behind.
 
     `clicks` holds click targets or step dicts (search, agenda-search,
@@ -761,6 +825,7 @@ def run_app(with_filter, clicks=(), flyer=False, rails=False, carousel=False, re
         ("rails", rails),
         ("carousel", carousel),
         ("reduce", reduce_motion),
+        ("thumbs", thumbs),
     ):
         if enabled:
             mode += "+" + flag
@@ -1237,3 +1302,76 @@ class TestPageWithoutTheFilterModule:
         assert [click["error"] for click in page["clicks"]] == [None, None]
         assert page["rows_hidden"] == {"ticket": False, "free": False, "plain": False}
         assert page["count"] == "3 eventos"
+
+
+class TestFallbackTiles:
+    """S3: a flyer that fails in the browser becomes the event title.
+
+    The generator renders the same tile for events without a flyer. The
+    browser fallback must match it: full title, venue colour bucket, clamped
+    by CSS and hidden from the accessibility tree (the title is beside it).
+    """
+
+    def test_a_failed_rail_poster_shows_the_title(self):
+        page = run_app(
+            with_filter=True,
+            thumbs=True,
+            clicks=[{"action": "img-error", "target": "rail"}],
+        )
+        assert page["init_error"] is None
+        tile = page["thumbs"]["rail"]
+        assert "rail-card__poster--type" in tile["holder_classes"]
+        assert "t2" in tile["holder_classes"]
+        assert tile["aria_hidden"] == "true"
+        assert [(child["tag"], child["text"]) for child in tile["children"]] == [
+            ("b", "Koino Yokan en Club TRI")
+        ]
+        assert tile["image_attached"] is False
+
+    def test_a_failed_agenda_thumb_shows_the_title(self):
+        page = run_app(
+            with_filter=True,
+            thumbs=True,
+            clicks=[{"action": "img-error", "target": "row"}],
+        )
+        assert page["init_error"] is None
+        tile = page["thumbs"]["row"]
+        assert "row__thumb--type" in tile["holder_classes"]
+        assert "t1" in tile["holder_classes"]
+        assert tile["aria_hidden"] == "true"
+        assert [child["text"] for child in tile["children"]] == [
+            "Luciano Pereyra Tour Te Sigo Amando"
+        ]
+
+    def test_a_failed_hero_poster_shows_the_title_in_a_fallback_block(self):
+        page = run_app(
+            with_filter=True,
+            thumbs=True,
+            clicks=[{"action": "img-error", "target": "hero"}],
+        )
+        assert page["init_error"] is None
+        tile = page["thumbs"]["hero"]
+        assert [child["classes"] for child in tile["children"]] == [
+            ["feature__fallback", "t3"]
+        ]
+        assert tile["children"][0]["aria_hidden"] == "true"
+        assert [
+            (child["tag"], child["text"]) for child in tile["children"][0]["children"]
+        ] == [("b", "Noche de Jazz en el Colón")]
+
+    def test_an_image_that_already_failed_falls_back_at_init(self):
+        page = run_app(with_filter=True, thumbs=True)
+        assert page["init_error"] is None
+        tile = page["thumbs"]["prerow"]
+        assert "row__thumb--type" in tile["holder_classes"]
+        assert tile["aria_hidden"] == "true"
+        assert [child["text"] for child in tile["children"]] == ["Coro Mardelcanto"]
+
+    def test_a_loaded_flyer_keeps_its_image(self):
+        page = run_app(with_filter=True, thumbs=True)
+        assert page["init_error"] is None
+        for key in ("rail", "row", "hero"):
+            tile = page["thumbs"][key]
+            assert tile["image_attached"] is True
+            assert tile["aria_hidden"] is None
+            assert [child["tag"] for child in tile["children"]] == ["img"]

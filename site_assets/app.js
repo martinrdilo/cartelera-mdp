@@ -916,7 +916,14 @@
     }
   });
 
-  /* Fallbacks: a poster that fails to load becomes a typographic tile. */
+  /* Fallbacks: a poster that fails to load becomes the typographic tile the
+     generator renders, with the event title instead of initials. */
+  function tileLabel(title) {
+    var label = document.createElement("b");
+    label.textContent = title;
+    return label;
+  }
+
   Array.prototype.forEach.call(document.querySelectorAll("[data-thumb]"), function (image) {
     function fallback() {
       var holder = image.parentElement;
@@ -927,21 +934,28 @@
         return;
       }
       var card = image.closest("[data-row], [data-feature], [data-rail-card]");
-      var initials = (card && card.dataset.initials) || "?";
+      var title = (card && card.dataset.title) || "?";
+      var variant = (card && card.dataset.thumbVariant) || "";
+      var typeClass = variant ? " t" + variant : "";
       if (holder.classList.contains("feature__poster")) {
         if (holder.querySelector(".feature__fallback")) return;
         var block = document.createElement("div");
-        block.className = "feature__fallback";
-        var label = document.createElement("b");
-        label.textContent = initials;
-        block.appendChild(label);
+        block.className = "feature__fallback" + typeClass;
+        block.setAttribute("aria-hidden", "true");
+        block.appendChild(tileLabel(title));
         holder.insertBefore(block, holder.firstChild);
       } else if (holder.classList.contains("rail-card__poster")) {
         holder.classList.add("rail-card__poster--type");
-        holder.textContent = initials;
+        if (variant) holder.classList.add("t" + variant);
+        holder.setAttribute("aria-hidden", "true");
+        holder.textContent = "";
+        holder.appendChild(tileLabel(title));
       } else {
         holder.classList.add("row__thumb--type");
-        holder.textContent = initials;
+        if (variant) holder.classList.add("t" + variant);
+        holder.setAttribute("aria-hidden", "true");
+        holder.textContent = "";
+        holder.appendChild(tileLabel(title));
       }
       image.remove();
     }
