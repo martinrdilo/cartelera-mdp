@@ -712,7 +712,11 @@ img { max-width: 100%; }
   letter-spacing: 0.05em;
   color: var(--dim);
 }
-.featured__slides { position: relative; }
+/* Every slide sits in the same grid cell, so the hero is as tall as its
+   tallest slide and never jumps while the carousel moves. Inactive slides
+   keep their box but stay invisible (and out of the accessibility tree). */
+.featured__slides { position: relative; display: grid; }
+.featured__slides > .slide { grid-area: 1 / 1; }
 
 .slide {
   position: relative;
@@ -722,7 +726,7 @@ img { max-width: 100%; }
   align-items: center;
   padding: 0.4rem 0.2rem 1.6rem;
 }
-.slide[hidden] { display: none; }
+.slide[hidden] { display: grid; visibility: hidden; }
 
 /* The backdrop is the poster itself, blurred behind the slide. The gradient
    variants stand in when there is no flyer (or it fails to load). */
@@ -795,6 +799,13 @@ img { max-width: 100%; }
   font-weight: 900;
   max-width: 16ch;
   text-wrap: balance;
+  /* A long title must not set the hero's height: three lines at most. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  padding-bottom: 0.08em;
 }
 .slide__meta {
   display: flex;
