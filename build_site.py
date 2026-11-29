@@ -115,6 +115,9 @@ MAX_CARD_DATES = 3
 # start within this horizon; one card per venue keeps the strip varied.
 FEATURED_LIMIT = 8
 FEATURED_HORIZON_DAYS = 10
+
+# The agenda's "Mes ▾" menu lists only the first months with events: past a
+# handful the picker stops being faster than scrolling the agenda.
 MONTH_NAV_LIMIT = 6
 
 # Intent rails: a taste of the agenda under the hero. A rail is capped so it
@@ -122,11 +125,6 @@ MONTH_NAV_LIMIT = 6
 # not worth the space.
 RAIL_LIMIT = 12
 RAIL_MIN_EVENTS = 3
-
-# Filter bar: a few representative venues stay visible; the rest live behind
-# the collapsible "Más salas" drawer.
-FILTER_VENUE_LIMIT = 6
-SALA_PREVIEW_LIMIT = 12
 
 
 # ---------------------------------------------------------------------------
@@ -932,14 +930,6 @@ def format_weekend_kicker(today: date) -> str:
     return f"{WEEKDAY_FULL[start.weekday()]} {start.day} — {WEEKDAY_FULL[end.weekday()]} {end.day} · {month}"
 
 
-def initials(title: str) -> str:
-    """'Koino Yokan en Club TRI' -> 'KY'; falls back to the first character."""
-    words = [word for word in re.findall(r"[0-9A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+", title or "") if len(word) > 2]
-    if not words:
-        return (title or "?").strip()[:1].upper() or "?"
-    return "".join(word[0].upper() for word in words[:2])
-
-
 def thumb_variant(seed: str) -> int:
     """Stable 0..3 bucket so typographic thumbnails vary by venue."""
     return sum(ord(char) for char in (seed or "")) % THUMB_VARIANTS
@@ -1051,15 +1041,15 @@ def render_header(rails: list[dict]) -> str:
     rail_ids = {rail["id"] for rail in rails}
     nav_links = [
         '<a href="#agenda">Agenda</a>',
-        # "Salas" opens the existing drawer instead of leaving a dead anchor.
-        '<a href="#sala-toggle" data-sala-link>Salas</a>',
+        # "Salas" opens the agenda's sala picker; the default anchor still
+        # jumps to the trigger for keyboard and screen readers.
+        '<a href="#sala-trigger" data-sala-link>Salas</a>',
     ]
     if "r-gratis" in rail_ids:
-        # The rail anchors also clear the filters that hide the rails, so the
-        # jump lands on a visible section; without JS they stay plain anchors.
-        nav_links.append('<a href="#r-gratis" data-rail-link>Gratis</a>')
+        # Plain anchors: the rails never hide, so there is nothing to clear.
+        nav_links.append('<a href="#r-gratis">Gratis</a>')
     if "r-verano" in rail_ids:
-        nav_links.append('<a href="#r-verano" data-rail-link>Verano</a>')
+        nav_links.append('<a href="#r-verano">Verano</a>')
     return (
         '<header class="topbar">'
         '<div class="topbar__in">'
@@ -1090,13 +1080,44 @@ def ticketera_count(events: list[dict]) -> int:
 def render_intro(events: list[dict], today: date, venue_count: int | None = None) -> str:
     venues = venue_count if venue_count is not None else len({event["venue_id"] for event in events})
     free = sum(1 for event in events if event["is_free"])
-    has_weekend = any(in_weekend(primary_date(event), today) for event in events)
+    weekend_start, weekend_end = weekend_window(today)
+    weekend_count = sum(
+        1 for event in events if weekend_start.isoformat() <= primary_date(event) <= weekend_end.isoformat()
+    )
+    next_start, next_end = next_weekend_window(today)
+    next_count = sum(
+        1 for event in events if next_start.isoformat() <= primary_date(event) <= next_end.isoformat()
+    )
+    has_weekend = weekend_count > 0
     if has_weekend:
         kicker = format_weekend_kicker(today)
         heading = "Qué hay este finde<br>en <em>Mar del Plata</em>"
     else:
         kicker = "Próximos eventos"
         heading = "Qué hay<br>en <em>Mar del Plata</em>"
+    # S4: the intro keeps only shortcuts. Each one lands on the agenda with its
+    # own filter already applied, so the visitor never gets a dead end.
+    shortcuts = []
+    if weekend_count:
+        shortcuts.append(
+            f'<a href="#agenda" data-shortcut="weekend">Este finde <em>{weekend_count}</em></a>'
+        )
+    if next_count:
+        shortcuts.append(
+            f'<a href="#agenda" data-shortcut="next-weekend">Próximo finde <em>{next_count}</em></a>'
+        )
+    if free:
+        shortcuts.append(
+            f'<a class="shortcuts__free" href="#agenda" data-shortcut="free">Gratis <em>{free}</em></a>'
+        )
+    shortcuts_html = ""
+    if shortcuts:
+        shortcuts_html = (
+            '<nav class="shortcuts" aria-label="Atajos a la agenda">'
+            '<span class="shortcuts__label">Ir directo</span>'
+            f'{"".join(shortcuts)}'
+            "</nav>"
+        )
     return (
         '<section class="intro" id="top" aria-labelledby="page-title">'
         "<div>"
@@ -1109,12 +1130,13 @@ def render_intro(events: list[dict], today: date, venue_count: int | None = None
         f'<li><b>{free}</b><span>gratis</span></li>'
         f'<li><b>{ticketera_count(events)}</b><span>ticketeras</span></li>'
         "</ul>"
+        f"{shortcuts_html}"
         "</section>"
     )
 
 
 def render_day_nav(groups: list[tuple[str, list[dict]]], today: date) -> str:
-    """Finde + one tab per weekend day + next weekend + Todo."""
+    """Segmented "Cuándo" control: weekend, its days, next weekend, months, Todo."""
     start, end = weekend_window(today)
     weekend_dates = [(start + timedelta(days=offset)).isoformat() for offset in range((end - start).days + 1)]
     next_start, next_end = next_weekend_window(today)
@@ -1125,8 +1147,8 @@ def render_day_nav(groups: list[tuple[str, list[dict]]], today: date) -> str:
     buttons: list[str] = []
     if weekend_count:
         buttons.append(
-            f'<button type="button" class="day is-on" data-view="weekend" aria-pressed="true">'
-            f"<b>Finde</b><i>{weekend_count}</i></button>"
+            f'<button type="button" class="day is-on" data-view="weekend" data-label="Este finde" '
+            f'aria-pressed="true"><b>Finde</b><i>{weekend_count}</i></button>'
         )
     for iso in weekend_dates:
         day_events = by_date.get(iso)
@@ -1134,45 +1156,73 @@ def render_day_nav(groups: list[tuple[str, list[dict]]], today: date) -> str:
             continue
         parsed = date.fromisoformat(iso)
         buttons.append(
-            f'<button type="button" class="day" data-view="{iso}" aria-pressed="false">'
-            f"<b>{WEEKDAY_ABBR[parsed.weekday()]}</b><span>{parsed.day:02d}</span>"
-            f"<i>{len(day_events)}</i></button>"
+            f'<button type="button" class="day" data-view="{iso}" aria-pressed="false" '
+            f'data-label="{esc(format_day_short(iso))}">'
+            f'<b>{WEEKDAY_ABBR[parsed.weekday()]}</b><span>{parsed.day:02d}</span>'
+            f'<i>{len(day_events)}</i></button>'
         )
     if next_count:
         buttons.append(
-            f'<button type="button" class="day day--next" data-view="next-weekend" aria-pressed="false">'
-            f"<b>Próx. finde</b><i>{next_count}</i></button>"
+            '<button type="button" class="day day--next" data-view="next-weekend" '
+            'data-label="Próximo finde" aria-pressed="false">'
+            f'<b>Próx. finde</b><i>{next_count}</i></button>'
         )
+    month_trigger, month_pop = render_month_menu(groups, today)
+    if month_trigger:
+        buttons.append(month_trigger)
     total = sum(len(day_events) for _, day_events in groups)
     all_active = " is-on" if not weekend_count else ""
     buttons.append(
-        f'<button type="button" class="day day--all{all_active}" data-view="all" '
+        f'<button type="button" class="day day--all{all_active}" data-view="all" data-label="Toda la agenda" '
         f'aria-pressed="{"true" if not weekend_count else "false"}"><b>Todo</b><i>{total}</i></button>'
     )
-    return f'<nav class="daynav" aria-label="Filtrar por día">{"".join(buttons)}</nav>'
-
-
-def render_month_nav(events: list[dict], today: date) -> str:
-    """Month tabs for the first months with events, plus Todo in the day nav."""
-    counts = month_counts(events)
-    keys = sorted(counts)[:MONTH_NAV_LIMIT]
-    if not keys:
-        return ""
-    current_key = today.isoformat()[:7]
-    buttons = []
-    for key in keys:
-        label = format_month_tab(key, today)
-        current = " is-current" if key == current_key else ""
-        buttons.append(
-            f'<button type="button" class="day day--month{current}" data-view="month:{key}" '
-            f'aria-pressed="false"><b>{esc(label)}</b><i>{counts[key]}</i></button>'
-        )
+    # The scrolling list is inside its own element so the month popup is not
+    # clipped by the control's horizontal overflow.
     return (
-        '<nav class="daynav daynav--months" aria-label="Filtrar por mes">'
-        '<span class="daynav__label">Mes</span>'
-        f'{"".join(buttons)}'
+        '<nav class="daynav" aria-label="Filtrar por día">'
+        f'<div class="daynav__scroll">{"".join(buttons)}</div>'
+        f"{month_pop}"
         "</nav>"
     )
+
+
+def render_month_menu(
+    groups: list[tuple[str, list[dict]]], today: date
+) -> tuple[str, str]:
+    """The "Mes ▾" trigger plus its popup, with every month's count.
+
+    Months used to be a second nav row in the agenda head; they now live inside
+    the segmented control, so there is one place to choose the period.
+    """
+    counts = month_counts([event for _iso, day_events in groups for event in day_events])
+    keys = sorted(counts)[:MONTH_NAV_LIMIT]
+    if not keys:
+        return "", ""
+    items = []
+    for key in keys:
+        label = format_month_tab(key, today)
+        items.append(
+            f'<li><button type="button" class="month-option" data-month="{esc(key)}" '
+            f'data-label="{esc(label)}" aria-pressed="false">'
+            f'<span>{esc(label)}</span><em>{counts[key]}</em></button></li>'
+        )
+    trigger = (
+        '<span class="daynav__menu">'
+        '<button type="button" class="day day--month" id="month-trigger" data-pop '
+        'aria-haspopup="true" aria-controls="month-pop" aria-expanded="false" aria-pressed="false">'
+        '<b id="month-label" data-month-label>Mes</b>'
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        '<path d="M6 9l6 6 6-6"/></svg>'
+        "</button>"
+        "</span>"
+    )
+    popup = (
+        '<div class="agenda-bar__pop agenda-bar__pop--months" id="month-pop" '
+        'role="group" aria-label="Elegir mes" hidden>'
+        f'<ul class="agenda-bar__options">{"".join(items)}</ul>'
+        "</div>"
+    )
+    return trigger, popup
 
 
 def venue_options(
@@ -1198,115 +1248,147 @@ def venue_options(
     )
 
 
-def top_venues(
-    events: list[dict],
-    limit: int = FILTER_VENUE_LIMIT,
-    registry: list[dict] | None = None,
-) -> list[tuple[str, str, int]]:
-    return venue_options(events, registry)[:limit]
+def render_sala_picker(venues: list[tuple[str, str, int]]) -> str:
+    """The "Sala: todas" dropdown: a searchable list of every curated venue.
+
+    It replaces the six inline chips and the "Más salas" drawer: one control,
+    ordered by activity, with the search that used to live in the drawer.
+    """
+    if not venues:
+        return ""
+    options = "".join(
+        f'<li><button type="button" class="sala-option" data-venue="{esc(venue_id)}" '
+        f'data-search="{esc(name)}" data-label="{esc(name)}" aria-pressed="false">'
+        f'<span class="sala-option__name">{esc(name)}</span>'
+        f'<em>{count}</em></button></li>'
+        for name, venue_id, count in venues
+    )
+    return (
+        '<span class="agenda-bar__wrap">'
+        '<button type="button" class="fchip fchip--sala" id="sala-trigger" data-pop '
+        'aria-haspopup="true" aria-controls="sala-pop" aria-expanded="false" aria-pressed="false">'
+        '<span id="sala-label" data-sala-label>Sala: todas</span>'
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        '<path d="M6 9l6 6 6-6"/></svg>'
+        "</button>"
+        '<div class="agenda-bar__pop agenda-bar__pop--sala" id="sala-pop" '
+        'role="group" aria-label="Filtrar por sala" hidden>'
+        '<label class="agenda-bar__search">'
+        f"{SEARCH_ICON}"
+        '<input type="search" id="sala-search" data-sala-search '
+        f'placeholder="Buscar sala ({len(venues)})" aria-label="Buscar sala" autocomplete="off">'
+        "</label>"
+        f'<ul class="agenda-bar__options">{"".join(options)}</ul>'
+        f'<p class="agenda-bar__foot">Ordenadas por cantidad de shows · {len(venues)} salas</p>'
+        '<p class="sala-empty" id="venue-empty" hidden>No hay salas con ese nombre.</p>'
+        "</div>"
+        "</span>"
+    )
 
 
-def render_toolbar(
+def render_agenda_bar(
     events: list[dict],
+    groups: list[tuple[str, list[dict]]],
     today: date,
     default_view: str,
     registry: list[dict] | None = None,
 ) -> str:
-    """Inline filter bar: free and ticket toggles, venue chips, drawer toggle."""
+    """The sticky two-row filter bar under "La agenda" (S3).
+
+    "Cuándo" carries the day tabs, the month menu and the agenda search;
+    "Filtrar" carries gratis, online, the sala picker, the result count and the
+    clear action. On a phone the second row becomes one "Filtros" button that
+    opens the bottom sheet.
+    """
     venues = venue_options(events, registry)
     free = sum(1 for event in events if event["is_free"])
     with_ticket = sum(1 for event in events if event.get("ticket_url"))
-    weekend_count = sum(1 for event in events if matches_window(event["dates"], "weekend", today))
-    initial_visible = weekend_count if default_view == "weekend" else len(events)
-
-    chips = []
-    for name, venue_id, count in venues[:FILTER_VENUE_LIMIT]:
-        chips.append(
-            f'<button type="button" class="fchip" data-venue="{esc(venue_id)}" '
-            f'aria-pressed="false">{esc(name)} <em>{count}</em></button>'
-        )
-    more = ""
-    if venues:
-        more = (
-            '<button type="button" class="fchip fchip--more" id="sala-toggle" '
-            'aria-expanded="false" aria-controls="sala-drawer">'
-            f"<span>Más salas</span> <em>{len(venues)}</em>"
-            '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
-            '<path d="M6 9l6 6 6-6"/></svg></button>'
-        )
-    venues_html = ""
-    if venues:
-        venues_html = (
-            '<div class="filterbar__venues">'
-            '<span class="filterbar__label">Salas</span>'
-            f'{"".join(chips)}'
-            "</div>"
-        )
+    # The default view hides the day groups whose primary date is outside the
+    # weekend, so the server-rendered count matches what app.js paints.
+    weekend_start, weekend_end = weekend_window(today)
+    weekend_visible = sum(
+        len(day_events)
+        for iso, day_events in groups
+        if weekend_start.isoformat() <= iso <= weekend_end.isoformat()
+    )
+    initial_visible = weekend_visible if default_view == "weekend" else len(events)
+    summary = "Este finde" if default_view == "weekend" else "Toda la agenda"
     return (
-        '<div class="filterbar" role="group" aria-label="Filtros de la agenda">'
-        '<button type="button" class="fchip fchip--free" id="filter-free" '
-        'data-filter="free" aria-pressed="false">'
-        f"Gratis <em>{free}</em></button>"
+        '<div class="agenda-bar" id="agenda-bar" role="group" aria-label="Filtros de la agenda">'
+        '<div class="agenda-bar__row agenda-bar__row--when">'
+        '<span class="agenda-bar__label">Cuándo</span>'
+        f"{render_day_nav(groups, today)}"
+        '<label class="agenda-search">'
+        f"{SEARCH_ICON}"
+        '<input type="search" id="agenda-search" data-agenda-search '
+        'placeholder="Buscar artista, show o sala" aria-label="Buscar artista, show o sala" autocomplete="off">'
+        "</label>"
+        "</div>"
+        '<div class="agenda-bar__row agenda-bar__row--filters">'
+        '<span class="agenda-bar__label">Filtrar</span>'
+        '<button type="button" class="fchip fchip--free" id="filter-free" data-filter="free" '
+        f'aria-pressed="false">Gratis <em>{free}</em></button>'
         # Only events whose ticket_url opens a sale page: the client hides the
         # rest while this toggle is on, so no row leaves the payload.
-        '<button type="button" class="fchip fchip--ticket" id="filter-ticket" '
-        'data-filter="ticket" aria-pressed="false">'
-        f"Con entrada online <em>{with_ticket}</em></button>"
-        f"{venues_html}"
-        f"{more}"
-        '<div class="filterbar__active" id="active-filters" hidden>'
-        '<button type="button" class="filter-pill" id="active-venue-filter" hidden>'
-        '<span id="active-venue-label"></span><i aria-hidden="true">×</i>'
+        '<button type="button" class="fchip fchip--ticket" id="filter-ticket" data-filter="ticket" '
+        f'aria-pressed="false">Con entrada online <em>{with_ticket}</em></button>'
+        f"{render_sala_picker(venues)}"
+        '<div class="agenda-bar__result">'
+        '<p class="agenda-bar__count" aria-live="polite">'
+        f'<b id="filter-count">{plural(initial_visible, "evento", "eventos")}</b>'
+        f'<span class="agenda-bar__summary" id="filter-summary">{esc(summary)}</span>'
+        "</p>"
+        '<button type="button" class="agenda-bar__clear" id="clear-filters" data-clear-filters hidden>'
+        "Limpiar filtros</button>"
+        "</div>"
+        "</div>"
+        '<div class="agenda-bar__row agenda-bar__row--mobile">'
+        '<button type="button" class="fchip agenda-bar__filters" id="mobile-filters" '
+        'aria-controls="filter-sheet" aria-expanded="false">Filtros'
+        '<span class="agenda-bar__badge" id="mobile-filter-count" hidden>0</span></button>'
+        '<button type="button" class="agenda-bar__search-toggle" id="agenda-search-toggle" '
+        'aria-controls="search" aria-label="Buscar en la agenda">'
+        f"{SEARCH_ICON}"
         "</button>"
         "</div>"
-        '<p class="filterbar__count" id="filter-count" aria-live="polite">'
-        f'{plural(initial_visible, "evento", "eventos")}</p>'
         "</div>"
     )
 
 
-def render_sala_drawer(venues: list[tuple[str, str, int]]) -> str:
-    """Collapsible inline venue picker; the first SALA_PREVIEW_LIMIT stay visible."""
-    if not venues:
-        return ""
-    options = []
-    show_all = ""
-    if len(venues) > SALA_PREVIEW_LIMIT:
-        show_all = (
-            '<button type="button" class="sala-all" id="sala-show-all" '
-            f'aria-expanded="false">Ver todas las salas ({len(venues)})</button>'
-        )
-    for index, (name, venue_id, count) in enumerate(venues):
-        hidden = " hidden" if index >= SALA_PREVIEW_LIMIT else ""
-        options.append(
-            f'<button type="button" class="sala-option" data-venue="{esc(venue_id)}" '
-            f'data-search="{esc(name)}" data-label="{esc(name)}" aria-pressed="false"{hidden}>'
-            f'<span class="sala-option__name">{esc(name)}</span>'
-            f'<span class="sala-option__count">{count}</span></button>'
-        )
+def render_filter_sheet(events: list[dict], venues: list[tuple[str, str, int]]) -> str:
+    """Phone-only bottom sheet: gratis, online and sala behind one "Filtros".
+
+    The confirm button names the number of matching events, so the visitor
+    knows what the sheet will leave on the agenda before dismissing it.
+    """
+    free = sum(1 for event in events if event["is_free"])
+    options = ['<option value="">Todas las salas</option>']
+    for name, venue_id, count in venues:
+        options.append(f'<option value="{esc(venue_id)}">{esc(name)} ({count})</option>')
     return (
-        f'<section class="sala-drawer" id="sala-drawer" data-preview="{SALA_PREVIEW_LIMIT}" '
-        'aria-labelledby="sala-title" hidden>'
-        '<div class="sala-drawer__head">'
-        "<div>"
-        '<h2 class="sala-drawer__title" id="sala-title">Filtrar por sala</h2>'
-        '<p class="sala-drawer__hint">Las más activas primero. Usa el buscador para encontrar el resto.</p>'
+        '<div class="sheet-scrim" id="filter-sheet-scrim" hidden></div>'
+        '<div class="sheet" id="filter-sheet" role="dialog" aria-modal="true" '
+        'aria-labelledby="filter-sheet-title" hidden>'
+        '<div class="sheet__grab" aria-hidden="true"></div>'
+        '<div class="sheet__head">'
+        '<h2 id="filter-sheet-title">Filtros</h2>'
+        '<button type="button" class="sheet__clear" id="sheet-clear">Limpiar</button>'
         "</div>"
-        '<label class="sala-search">'
-        f"{SEARCH_ICON}"
-        '<input type="search" id="venue-search" placeholder="Buscar sala" '
-        'aria-label="Buscar sala" autocomplete="off">'
+        '<button type="button" class="sheet__toggle" id="sheet-free" aria-pressed="false">'
+        f'<span>Gratis<small>{plural(free, "show", "shows")} sin entrada paga</small></span>'
+        '<span class="sheet__switch" aria-hidden="true"></span>'
+        "</button>"
+        '<button type="button" class="sheet__toggle" id="sheet-ticket" aria-pressed="false">'
+        '<span>Con entrada online<small>Comprás desde un link</small></span>'
+        '<span class="sheet__switch" aria-hidden="true"></span>'
+        "</button>"
+        '<label class="sheet__pick" for="sheet-sala">'
+        '<span>Sala</span>'
+        f'<select id="sheet-sala">{"".join(options)}</select>'
         "</label>"
-        '<button type="button" class="sala-drawer__close" id="sala-close" '
-        'aria-label="Cerrar salas">×</button>'
+        f'<button type="button" class="sheet__apply" id="sheet-apply">'
+        f'Ver {plural(len(events), "evento", "eventos")}</button>'
         "</div>"
-        f'<div class="sala-grid" id="sala-grid">{"".join(options)}</div>'
-        '<p class="sala-empty" id="venue-empty" hidden>No hay salas con ese nombre.</p>'
-        '<div class="sala-drawer__foot">'
-        f"{show_all}"
-        '<button type="button" class="sala-clear" id="sala-clear">Limpiar filtros</button>'
-        "</div>"
-        "</section>"
     )
 
 
@@ -1418,18 +1500,23 @@ def render_featured_slide(event: dict, position: int = 1, total: int = 1) -> str
     sale = sale_label(event)
     if sale:
         meta.append(f"<li>{esc(sale)}</li>")
-    label = initials(event["display_title"])
+    label = event["display_title"]
+    variant = thumb_variant(event["venue_id"])
     if event.get("image_url"):
         backdrop = (
             f'<img class="slide__bg" src="{esc(event["image_url"])}" alt="" loading="lazy" '
-            'decoding="async" data-thumb>'
+            'decoding="async" referrerpolicy="no-referrer" data-thumb>'
         )
         poster = (
-            f'<img src="{esc(event["image_url"])}" alt="" loading="lazy" decoding="async" data-thumb>'
+            f'<img src="{esc(event["image_url"])}" alt="" loading="lazy" decoding="async" '
+            'referrerpolicy="no-referrer" data-thumb>'
         )
     else:
         backdrop = ""
-        poster = f'<div class="feature__fallback" aria-hidden="true"><b>{esc(label)}</b></div>'
+        poster = (
+            f'<div class="feature__fallback t{variant}" aria-hidden="true">'
+            f"<b>{esc(label)}</b></div>"
+        )
     hidden = "" if position == 1 else " hidden"
     return (
         f'<article class="slide" data-slide data-feature="1" role="group" '
@@ -1437,8 +1524,8 @@ def render_featured_slide(event: dict, position: int = 1, total: int = 1) -> str
         f'data-event-id="{esc(event["slug"])}" data-title="{esc(event["display_title"])}" '
         f'data-venue-name="{esc(event["venue_name"])}" '
         f'data-when="{esc(format_when(event["dates"], event["time"]))}" '
-        f'data-initials="{esc(label)}"{hidden}>'
-        f'<div class="slide__back slide__back--t{thumb_variant(event["venue_id"])}" aria-hidden="true">'
+        f'data-thumb-variant="{variant}"{hidden}>'
+        f'<div class="slide__back slide__back--t{variant}" aria-hidden="true">'
         f"{backdrop}</div>"
         f'<div class="feature__poster">{poster}</div>'
         '<div class="slide__body">'
@@ -1536,21 +1623,6 @@ def rail_sessions(events: list[dict], start: date, end: date) -> list[dict]:
     return [event for _day, event in picked]
 
 
-def format_rail_span(start: date, end: date) -> str:
-    """'Sábado 28 y domingo 29', 'Jueves 26 al domingo 29', or a single day."""
-    if start == end:
-        return f"{WEEKDAY_FULL[start.weekday()]} {start.day}"
-    if end == start + timedelta(days=1):
-        return (
-            f"{WEEKDAY_FULL[start.weekday()]} {start.day} y "
-            f"{WEEKDAY_FULL[end.weekday()].lower()} {end.day}"
-        )
-    return (
-        f"{WEEKDAY_FULL[start.weekday()]} {start.day} al "
-        f"{WEEKDAY_FULL[end.weekday()].lower()} {end.day}"
-    )
-
-
 def _noche_rail(events: list[dict], today: date) -> dict | None:
     """Today's events; when the city is quiet, the next day that has any."""
     day_events = rail_sessions(events, today, today)
@@ -1575,20 +1647,6 @@ def _noche_rail(events: list[dict], today: date) -> dict | None:
     }
 
 
-def _finde_rail(events: list[dict], today: date) -> dict | None:
-    start, end = weekend_window(today)
-    day_events = rail_sessions(events, start, end)
-    if not day_events:
-        return None
-    return {
-        "id": "r-finde",
-        "title": "Este finde",
-        "subtitle": f"{format_rail_span(start, end)} · {plural(len(day_events), 'show', 'shows')}",
-        "events": day_events[:RAIL_LIMIT],
-        "filter": {"view": "weekend"},
-    }
-
-
 def _gratis_rail(events: list[dict]) -> dict | None:
     """Every upcoming event with no entrance fee."""
     free = sorted(
@@ -1607,33 +1665,6 @@ def _gratis_rail(events: list[dict]) -> dict | None:
         "subtitle": f"{plural(len(free), 'evento', 'eventos')} con entrada libre",
         "events": free[:RAIL_LIMIT],
         "filter": {"free": True},
-    }
-
-
-def _sala_rail(events: list[dict], registry: list[dict] | None) -> dict | None:
-    """The venue with the most upcoming events, matching the venue chips."""
-    venues = top_venues(events, 1, registry)
-    if not venues:
-        return None
-    name, venue_id, _count = venues[0]
-    venue_events = sorted(
-        (event for event in events if event["venue_id"] == venue_id),
-        key=lambda event: (
-            primary_date(event),
-            event.get("time") or "99:99",
-            event["title"].casefold(),
-        ),
-    )
-    subtitle = plural(len(venue_events), "show", "shows")
-    address = next((event["address"] for event in venue_events if event.get("address")), None)
-    if address:
-        subtitle += f" · {address}"
-    return {
-        "id": "r-sala",
-        "title": f"En {name}",
-        "subtitle": subtitle,
-        "events": venue_events[:RAIL_LIMIT],
-        "filter": {"venue": venue_id},
     }
 
 
@@ -1671,13 +1702,11 @@ def _verano_rail(events: list[dict], today: date) -> dict | None:
     }
 
 
-def select_rails(events: list[dict], today: date, registry: list[dict] | None = None) -> list[dict]:
+def select_rails(events: list[dict], today: date) -> list[dict]:
     """The intent rails, in display order, without the thin ones."""
     rails = [
         _noche_rail(events, today),
-        _finde_rail(events, today),
         _gratis_rail(events),
-        _sala_rail(events, registry),
         _verano_rail(events, today),
     ]
     return [rail for rail in rails if rail and len(rail["events"]) >= RAIL_MIN_EVENTS]
@@ -1710,20 +1739,22 @@ def render_rail_card(event: dict) -> str:
             f'<a class="rail-card__cta" href="#agenda" '
             f'data-rail-event="{esc(event["slug"])}">Ver detalle</a>'
         )
-    label = initials(event["display_title"])
+    label = event["display_title"]
+    variant = thumb_variant(event["venue_id"])
     if event.get("image_url"):
         poster = (
             f'<div class="rail-card__poster"><img src="{esc(event["image_url"])}" alt="" '
-            'loading="lazy" decoding="async" data-thumb></div>'
+            'loading="lazy" decoding="async" referrerpolicy="no-referrer" data-thumb></div>'
         )
     else:
         poster = (
-            f'<div class="rail-card__poster rail-card__poster--type '
-            f't{thumb_variant(event["venue_id"])}" aria-hidden="true">{esc(label)}</div>'
+            f'<div class="rail-card__poster rail-card__poster--type t{variant}" '
+            f'aria-hidden="true"><b>{esc(label)}</b></div>'
         )
     return (
         f'<article class="rail-card" data-rail-card data-id="{esc(event["slug"])}" '
-        f'data-date="{primary}" data-initials="{esc(label)}">'
+        f'data-date="{primary}" data-thumb-variant="{variant}" '
+        f'data-title="{esc(event["display_title"])}">'
         f"{poster}"
         '<div class="rail-card__body">'
         f'<h3 class="rail-card__title">{esc(event["display_title"])}</h3>'
@@ -1795,15 +1826,17 @@ def ticket_host(url: str | None) -> str | None:
 
 
 def render_thumb(event: dict) -> str:
+    variant = thumb_variant(event["venue_id"])
     if event.get("image_url"):
         return (
             '<div class="row__thumb">'
-            f'<img src="{esc(event["image_url"])}" alt="" loading="lazy" decoding="async" data-thumb>'
+            f'<img src="{esc(event["image_url"])}" alt="" loading="lazy" decoding="async" '
+            'referrerpolicy="no-referrer" data-thumb>'
             "</div>"
         )
     return (
-        f'<div class="row__thumb row__thumb--type t{thumb_variant(event["venue_id"])}" aria-hidden="true">'
-        f"{esc(initials(event['display_title']))}</div>"
+        f'<div class="row__thumb row__thumb--type t{variant}" aria-hidden="true">'
+        f"<b>{esc(event['display_title'])}</b></div>"
     )
 
 
@@ -1921,7 +1954,7 @@ def render_row(event: dict, today: date) -> str:
         f'data-free="{1 if event["is_free"] else 0}" data-venue="{esc(event["venue_id"])}" '
         f'data-ticket="{1 if event.get("ticket_url") else 0}" '
         f'data-flyer="{1 if event.get("image_url") else 0}" '
-        f'data-search="{esc(search_blob(event))}" data-initials="{esc(initials(event["display_title"]))}" '
+        f'data-search="{esc(search_blob(event))}" data-thumb-variant="{thumb_variant(event["venue_id"])}" '
         f'data-title="{esc(event["display_title"])}" data-venue-name="{esc(event["venue_name"])}" '
         f'data-when="{esc(format_when(event["dates"], event["time"]))}" '
         f'data-dates="{esc(" ".join(event["dates"]))}"'
@@ -1948,9 +1981,9 @@ def render_agenda(
     groups: list[tuple[str, list[dict]]],
     today: date,
     default_view: str,
-    month_nav: str = "",
+    bar: str = "",
 ) -> str:
-    """The full day-by-day agenda: a head with the month tabs, then day blocks."""
+    """The full day-by-day agenda: heading, sticky filter bar, day blocks."""
     blocks = []
     for iso, day_events in groups:
         weekend = in_weekend(iso, today)
@@ -1975,8 +2008,8 @@ def render_agenda(
         '<section class="agenda" id="agenda" aria-labelledby="agenda-title">'
         '<div class="agenda__head">'
         '<h2 class="agenda__title" id="agenda-title">La <em>agenda</em></h2>'
-        f"{month_nav}"
         "</div>"
+        f"{bar}"
         f'<div class="agenda__list">{"".join(blocks)}</div>'
         "</section>"
     )
@@ -2085,18 +2118,18 @@ def render_index(
     weekend = [event for event in events if matches_window(event["dates"], "weekend", today)]
     has_weekend = bool(weekend)
     default_view = "weekend" if has_weekend else "all"
-    rails_list = select_rails(events, today, registry)
+    rails_list = select_rails(events, today)
     featured = render_featured(pick_featured(events, today))
     rails = render_rails(rails_list)
-    month_nav = render_month_nav(events, today)
     venue_options_html = venue_options(events, registry)
     venue_count = len(venue_options_html) if registry is not None else None
-    filters_panel = render_sala_drawer(venue_options_html)
+    agenda_bar = render_agenda_bar(events, groups, today, default_view, registry)
+    filter_sheet = render_filter_sheet(events, venue_options_html)
     if events:
         empty_html = (
             '<p class="empty-state" id="empty-state" hidden>'
             "No hay eventos con esos filtros. "
-            '<button type="button" id="clear-filters">Limpiar filtros</button>'
+            '<button type="button" data-clear-filters>Limpiar filtros</button>'
             "</p>"
         )
     else:
@@ -2131,12 +2164,10 @@ def render_index(
 {render_header(rails_list)}
 <main class="shell">
 {render_intro(events, today, venue_count)}
-{render_day_nav(groups, today)}
-{render_toolbar(events, today, default_view, registry)}
-{filters_panel}
 {featured}
 {rails}
-{render_agenda(groups, today, default_view, month_nav)}
+{render_agenda(groups, today, default_view, agenda_bar)}
+{filter_sheet}
 {empty_html}
 {render_footer(last_run)}
 </main>

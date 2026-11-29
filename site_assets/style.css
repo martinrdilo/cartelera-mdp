@@ -47,6 +47,11 @@
 
   --shell: 1440px;
 
+  /* Sticky stack: the topbar sits at the top, the agenda bar right below it,
+     and the day heads after both. app.js publishes --agenda-bar-h. */
+  --topbar-h: 65px;
+  --agenda-bar-h: 0px;
+
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: ui-serif, Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
@@ -303,20 +308,29 @@ img { max-width: 100%; }
 
 /* ------------------------------------------------------------------ day nav */
 
+/* "Cuándo": one segmented pill. The scrolling list is its own element so the
+   month popup is not clipped by the horizontal overflow. */
 .daynav {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
   padding: 0.3rem;
-  margin: 0.2rem 0 0.4rem;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: rgba(9, 21, 48, 0.9);
-  max-width: 100%;
+}
+.daynav__scroll {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.daynav::-webkit-scrollbar { display: none; }
+.daynav__scroll::-webkit-scrollbar { display: none; }
+.daynav__menu { display: inline-flex; flex: 0 0 auto; }
 
 .day {
   position: relative;
@@ -371,64 +385,192 @@ img { max-width: 100%; }
 .day[disabled] { opacity: 0.38; cursor: not-allowed; }
 .day--all { margin-left: auto; }
 
-.daynav--months {
-  flex-wrap: wrap;
-  overflow: visible;
-  gap: 0.35rem;
-  padding: 0;
-  margin: 0.6rem 0 1rem;
-  border: 0;
-  background: none;
-}
-.daynav__label {
-  align-self: center;
-  padding: 0 0.35rem 0 0.1rem;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
 .day--month {
   grid-template-columns: auto auto;
   align-items: center;
   gap: 0 0.4rem;
-  padding: 0.34rem 0.7rem;
   border-color: var(--line);
-  border-radius: 999px;
   background: var(--surface);
 }
-.day--month b { grid-column: auto; font-size: 0.76rem; font-weight: 600; }
-.day--month:hover { border-color: var(--line-2); background: var(--surface-2); }
-.day--month.is-current:not(.is-on) b { color: var(--text); }
+.day--month b { grid-column: auto; font-size: 0.8rem; font-weight: 600; }
+.day--month svg {
+  grid-column: 2;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .day--next { margin-left: 0.25rem; }
 
-/* ------------------------------------------------------------------ filter bar */
+/* ---------------------------------------------------------- intro shortcuts */
 
-.filterbar {
+.shortcuts {
   display: flex;
   align-items: center;
-  gap: 0.5rem 0.55rem;
+  gap: 0.5rem;
   flex-wrap: wrap;
-  padding: 0;
-  margin: 0 0 1.2rem;
+  flex-basis: 100%;
+  margin: 1.5rem 0 0;
 }
-.filterbar__venues {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.filterbar__label {
-  padding: 0 0.3rem 0 0.15rem;
+.shortcuts__label {
+  padding-right: 0.2rem;
   font-family: var(--font-mono);
   font-size: 0.68rem;
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--dim);
 }
+.shortcuts a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 38px;
+  padding: 0 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(9, 21, 48, 0.62);
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.shortcuts a:hover { color: var(--text); border-color: var(--line-2); background: rgba(14, 32, 69, 0.8); }
+.shortcuts a em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--dim);
+}
+.shortcuts a.shortcuts__free { color: var(--foam); }
+.shortcuts a.shortcuts__free em { color: var(--foam); }
 
+/* ------------------------------------------------------------- agenda bar */
+
+/* S3: two named rows under "La agenda", stuck under the topbar. */
+.agenda-bar {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 22;
+  margin: 1rem -1.25rem 0;
+  padding: 0.7rem 1.25rem;
+  display: grid;
+  gap: 0.55rem;
+  background: rgba(4, 11, 28, 0.93);
+  border-block: 1px solid var(--line);
+  backdrop-filter: blur(14px);
+}
+.agenda-bar__row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem 0.55rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.agenda-bar__row--when { flex-wrap: nowrap; }
+.agenda-bar__label {
+  flex: 0 0 4.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.agenda-bar__wrap { position: relative; display: inline-flex; flex: 0 0 auto; }
+.agenda-bar__result {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+.agenda-bar__count {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.agenda-bar__count b { color: var(--text); font-weight: 700; }
+.agenda-bar__summary::before { content: " · "; color: var(--dim); }
+.agenda-bar__clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--foam);
+  font-size: 0.8rem;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.agenda-bar__clear[hidden] { display: none; }
+.agenda-bar__row--mobile { display: none; }
+.agenda-bar__filters { justify-content: center; }
+.agenda-bar__search-toggle {
+  display: none;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+}
+.agenda-bar__search-toggle:hover { color: var(--text); border-color: var(--line-2); }
+.agenda-bar__search-toggle svg { width: 17px; height: 17px; }
+.agenda-bar__badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--coral);
+  color: var(--coral-ink);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+.agenda-bar__badge[hidden] { display: none; }
+
+.agenda-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 0 1 320px;
+  min-width: 180px;
+  min-height: 40px;
+  margin-left: auto;
+  padding: 0 0.9rem;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--bg-2);
+  color: var(--dim);
+  transition: border-color 0.16s, color 0.16s, box-shadow 0.16s;
+}
+.agenda-search:focus-within {
+  border-color: var(--foam-line);
+  box-shadow: 0 0 0 3px rgba(127, 227, 212, 0.14);
+  color: var(--foam);
+}
+.agenda-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+}
+.agenda-search input::placeholder { color: var(--dim); }
+.agenda-search .search__icon { width: 16px; height: 16px; }
+
+/* Chips: gratis keeps the foam reserved for free events; online fills with
+   the coral CTA tint because it promises a link you can buy from. */
 .fchip {
   display: inline-flex;
   align-items: center;
@@ -442,6 +584,7 @@ img { max-width: 100%; }
   font-size: 0.82rem;
   font-weight: 600;
   line-height: 1.2;
+  white-space: nowrap;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 .fchip em {
@@ -457,134 +600,51 @@ img { max-width: 100%; }
 .fchip--free { border-color: var(--line); color: var(--muted); }
 .fchip--free.is-on { background: var(--foam-soft); border-color: var(--foam-line); color: var(--foam); }
 .fchip--free.is-on em { color: var(--foam); }
-/* The ticket toggle promises a link you can buy from: when on it fills with
-   the coral CTA tint, while gratis keeps the foam reserved for free events. */
 .fchip--ticket { border-color: var(--line); color: var(--muted); }
 .fchip--ticket em { color: var(--dim); }
 .fchip--ticket.is-on { background: var(--coral-soft); border-color: var(--coral-line); color: var(--coral-strong); }
 .fchip--ticket.is-on em { color: var(--coral-strong); opacity: 1; }
-.fchip--more {
-  background: transparent;
-  border-style: dashed;
-  border-color: var(--line-2);
-  color: var(--foam);
-}
-.fchip--more svg {
+.fchip--sala { background: transparent; }
+.fchip--sala svg {
   width: 12px;
   height: 12px;
-  align-self: center;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-  transition: transform 0.16s;
 }
-.fchip--more.is-open { border-style: solid; background: var(--foam-soft); border-color: var(--foam-line); }
-.fchip--more.is-open svg { transform: rotate(180deg); }
+.fchip--sala.is-on { background: var(--foam-soft); border-color: var(--foam-line); color: var(--foam); }
 
-.filterbar__active {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-.filterbar__active[hidden] { display: none; }
-
-.filter-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  max-width: 14rem;
-  padding: 0.28rem 0.5rem;
-  border: 1px solid var(--accent-line);
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 0.7rem;
-  font-weight: 500;
-}
-.filter-pill[hidden] { display: none; }
-.filter-pill span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.filter-pill i {
-  font-style: normal;
-  font-size: 0.8rem;
-  line-height: 1;
-  opacity: 0.75;
-}
-.filter-pill:hover { background: var(--accent); color: var(--accent-ink); }
-.filter-pill:hover i { opacity: 1; }
-
-.filterbar__count {
-  margin: 0 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.02em;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-/* ------------------------------------------------------------ sala drawer */
-
-/* The bar is not a box any more: the drawer is the rounded panel it opens. */
-.filterbar--open { margin-bottom: 0.9rem; }
-
-.sala-drawer {
-  margin: 0 0 1.4rem;
-  padding: 1.1rem 1.15rem 1rem;
+/* Dropdowns: the month menu and the sala picker. */
+.agenda-bar__pop {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 340px;
+  max-width: min(340px, calc(100vw - 2.5rem));
+  padding: 0.9rem;
+  border-radius: 18px;
+  border: 1px solid var(--line-2);
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 22px;
   box-shadow: var(--shadow);
 }
-.sala-drawer[hidden] { display: none; }
-
-.sala-drawer__head {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin-bottom: 0.9rem;
-}
-.sala-drawer__title {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  font-weight: 600;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--dim);
-}
-.sala-drawer__hint {
-  margin: 0.3rem 0 0;
-  font-size: 0.76rem;
-  color: var(--muted);
-}
-.sala-search {
+.agenda-bar__pop[hidden] { display: none; }
+.agenda-bar__pop--months { width: 260px; max-width: min(260px, calc(100vw - 2.5rem)); }
+.agenda-bar__search {
   display: flex;
   align-items: center;
-  gap: 0.50rem;
-  flex: 0 1 240px;
-  margin-left: auto;
-  min-height: 36px;
-  padding: 0 0.75rem;
-  border: 1px solid var(--line);
+  gap: 0.5rem;
+  min-height: 38px;
+  padding: 0 0.8rem;
+  border: 1px solid var(--line-2);
   border-radius: 999px;
   background: var(--bg-2);
   color: var(--dim);
-  transition: border-color 0.16s, box-shadow 0.16s, color 0.16s;
 }
-.sala-search:focus-within {
-  border-color: var(--foam-line);
-  box-shadow: 0 0 0 3px rgba(127, 227, 212, 0.14);
-  color: var(--foam);
-}
-.sala-search input {
+.agenda-bar__search:focus-within { border-color: var(--foam-line); color: var(--foam); }
+.agenda-bar__search input {
   width: 100%;
   min-width: 0;
   padding: 0;
@@ -593,99 +653,178 @@ img { max-width: 100%; }
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 0.8rem;
+  font-size: 0.86rem;
 }
-.sala-search input::placeholder { color: var(--dim); }
-.sala-drawer__close {
-  flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line-2);
-  border-radius: 50%;
-  background: transparent;
-  color: var(--muted);
-  font-size: 1.1rem;
-  line-height: 1;
+.agenda-bar__search input::placeholder { color: var(--dim); }
+.agenda-bar__options {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  max-height: 260px;
+  overflow: auto;
 }
-.sala-drawer__close:hover { color: var(--text); border-color: var(--foam-line); background: var(--surface-2); }
-
-.sala-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-}
-.sala-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-width: 0;
-  max-width: 100%;
-  min-height: 36px;
-  padding: 0 0.85rem;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 0.8rem;
-  font-weight: 600;
-  text-align: left;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-.sala-option[hidden] { display: none; }
-.sala-option:hover { border-color: var(--foam-line); color: var(--text); background: var(--surface-2); }
-.sala-option.is-on { background: var(--foam-soft); border-color: var(--foam-line); color: var(--foam); }
-.sala-option__name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sala-option__count {
-  flex: 0 0 auto;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  color: var(--dim);
-}
-.sala-option.is-on .sala-option__count { color: var(--foam); }
-
-.sala-empty {
-  margin: 0.6rem 0.45rem;
-  font-size: 0.76rem;
-  color: var(--dim);
-}
-.sala-empty[hidden] { display: none; }
-
-.sala-drawer__foot {
+.agenda-bar__pop--months .agenda-bar__options { margin-top: 0; }
+.agenda-bar__options li { margin: 0; }
+.month-option {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  margin-top: 0.9rem;
-  padding-top: 0.8rem;
-  border-top: 1px solid var(--line);
-}
-.sala-all {
-  padding: 0;
+  min-height: 36px;
+  padding: 0.4rem 0.6rem;
   border: 0;
+  border-radius: 10px;
   background: none;
-  color: var(--foam);
-  font-size: 0.74rem;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
+  color: var(--muted);
+  font-size: 0.86rem;
+  text-align: left;
 }
-.sala-all[hidden] { display: none; }
-.sala-clear {
-  padding: 0;
-  border: 0;
-  background: none;
+.month-option:hover,
+.month-option[aria-pressed="true"] { background: var(--foam-soft); color: var(--foam); }
+.month-option em {
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
   color: var(--dim);
-  font-size: 0.74rem;
 }
-.sala-clear:hover { color: var(--text); }
+.agenda-bar__foot { margin: 0.5rem 0 0; font-size: 0.72rem; color: var(--dim); }
+
+.sala-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  min-height: 36px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+  font-size: 0.84rem;
+  text-align: left;
+}
+.sala-option[hidden] { display: none; }
+.sala-option:hover { background: var(--surface-2); color: var(--text); }
+.sala-option.is-on { background: var(--foam-soft); color: var(--foam); }
+.sala-option__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sala-option em {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--dim);
+}
+.sala-option.is-on em { color: var(--foam); }
+.sala-empty { margin: 0.5rem 0.4rem; font-size: 0.76rem; color: var(--dim); }
+.sala-empty[hidden] { display: none; }
+
+/* ------------------------------------------------------------- phone sheet */
+
+/* S5: gratis, online and sala live in this sheet behind the "Filtros" button
+   on a phone; the confirm names the number of events it applies. */
+.sheet-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: rgba(2, 7, 18, 0.6);
+}
+.sheet-scrim[hidden] { display: none; }
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 46;
+  padding: 0.6rem 1.1rem 1.2rem;
+  border-radius: 24px 24px 0 0;
+  border-top: 1px solid var(--line-2);
+  background: var(--surface);
+  box-shadow: 0 -30px 60px -20px rgba(0, 0, 0, 0.8);
+}
+.sheet[hidden] { display: none; }
+.sheet__grab {
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 0.8rem;
+  border-radius: 4px;
+  background: var(--line-2);
+}
+.sheet__head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.sheet__head h2 { margin: 0; font-size: 1.1rem; letter-spacing: -0.02em; }
+.sheet__clear { padding: 0; border: 0; background: none; color: var(--foam); font-size: 0.8rem; }
+.sheet__toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 52px;
+  padding: 0.7rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: left;
+}
+.sheet__toggle small { display: block; color: var(--dim); font-size: 0.76rem; font-weight: 400; }
+.sheet__switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.sheet__switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: left 0.15s, background 0.15s;
+}
+.sheet__toggle.is-on .sheet__switch { background: var(--foam); }
+.sheet__toggle.is-on .sheet__switch::after { left: 21px; background: var(--coral-ink); }
+.sheet__pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 52px;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.sheet__pick select {
+  max-width: 65%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--bg-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+}
+.sheet__apply {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 0.9rem;
+  border: 0;
+  border-radius: 999px;
+  background: var(--coral);
+  color: var(--coral-ink);
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+.sheet__apply:hover { background: var(--coral-strong); }
 
 /* --------------------------------------------------------------------- hero */
 
@@ -696,7 +835,6 @@ img { max-width: 100%; }
   margin: 1.4rem 0 0;
   padding: 0.6rem 0 0;
 }
-.featured[hidden] { display: none; }
 
 .featured__head {
   display: flex;
@@ -712,7 +850,11 @@ img { max-width: 100%; }
   letter-spacing: 0.05em;
   color: var(--dim);
 }
-.featured__slides { position: relative; }
+/* Every slide sits in the same grid cell, so the hero is as tall as its
+   tallest slide and never jumps while the carousel moves. Inactive slides
+   keep their box but stay invisible (and out of the accessibility tree). */
+.featured__slides { position: relative; display: grid; }
+.featured__slides > .slide { grid-area: 1 / 1; }
 
 .slide {
   position: relative;
@@ -722,7 +864,7 @@ img { max-width: 100%; }
   align-items: center;
   padding: 0.4rem 0.2rem 1.6rem;
 }
-.slide[hidden] { display: none; }
+.slide[hidden] { display: grid; visibility: hidden; }
 
 /* The backdrop is the poster itself, blurred behind the slide. The gradient
    variants stand in when there is no flyer (or it fails to load). */
@@ -777,12 +919,31 @@ img { max-width: 100%; }
   height: 100%;
   display: grid;
   place-items: center;
+  padding: 1.5rem;
+  overflow: hidden;
   background: linear-gradient(155deg, var(--thumb-a), var(--thumb-b));
 }
+/* S3: the tile shows the event title, wrapped and clamped; the per-venue
+   colour buckets (t0-t3) stay exactly as on the agenda thumbs. */
+.feature__fallback.t1 { background: linear-gradient(155deg, #2b2f8f, #150a2c); }
+.feature__fallback.t2 { background: linear-gradient(160deg, #0b4a52, #0a2a44 62%, #040b1c); }
+.feature__fallback.t3 { background: linear-gradient(150deg, #1c3a86, #5b1d6e 52%, #3b0d3c); }
 .feature__fallback b {
-  font-size: 2.8rem;
-  letter-spacing: -0.04em;
-  color: rgba(255, 255, 255, 0.82);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  max-width: 100%;
+  font-family: var(--font);
+  font-size: clamp(1.25rem, 1.9vw, 1.75rem);
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  color: rgba(255, 255, 255, 0.9);
 }
 
 .slide__body { min-width: 0; }
@@ -795,6 +956,13 @@ img { max-width: 100%; }
   font-weight: 900;
   max-width: 16ch;
   text-wrap: balance;
+  /* A long title must not set the hero's height: three lines at most. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  padding-bottom: 0.08em;
 }
 .slide__meta {
   display: flex;
@@ -911,7 +1079,6 @@ img { max-width: 100%; }
   gap: 2.4rem;
   margin: 0.6rem 0 2.6rem;
 }
-.rails[hidden] { display: none; }
 
 .rail { min-width: 0; scroll-margin-top: 84px; }
 .rail__head {
@@ -973,7 +1140,7 @@ img { max-width: 100%; }
 .rail__list:focus-visible { outline: 2px solid var(--foam); outline-offset: 3px; border-radius: 16px; }
 
 .rail-card {
-  flex: 0 0 calc((100% - 4rem) / 5);
+  flex: 0 0 calc((100% - 5rem) / 6);
   scroll-snap-align: start;
   display: flex;
   flex-direction: column;
@@ -1001,12 +1168,26 @@ img { max-width: 100%; }
 .rail-card__poster--type {
   display: grid;
   place-items: center;
-  font-family: var(--font-mono);
-  font-size: 1.5rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--text);
+  padding: 1rem;
+  overflow: hidden;
   background: linear-gradient(150deg, var(--thumb-a), var(--thumb-b));
+}
+/* S3: the whole title, wrapped and clamped, instead of hard-to-read initials. */
+.rail-card__poster--type b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+  overflow: hidden;
+  max-width: 100%;
+  font-family: var(--font);
+  font-size: 1.02rem;
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--text);
 }
 .rail-card__poster--type.t1 { background: linear-gradient(155deg, #2b2f8f, #150a2c); }
 .rail-card__poster--type.t2 { background: linear-gradient(160deg, #0b4a52, #0a2a44 62%, #040b1c); }
@@ -1155,10 +1336,7 @@ img { max-width: 100%; }
   color: var(--foam);
 }
 
-/* The month tabs are the agenda's own navigation, not a second toolbar. */
-.agenda__head .daynav--months { margin: 0; }
-.agenda__head .daynav__label { padding-left: 0; }
-
+/* The month menu lives inside the segmented control, not in this head. */
 .agenda__list {
   display: flex;
   flex-direction: column;
@@ -1166,14 +1344,15 @@ img { max-width: 100%; }
   margin-top: 1.5rem;
 }
 
-.daygroup { scroll-margin-top: 100px; }
+.daygroup { scroll-margin-top: 190px; }
 .daygroup[hidden] { display: none; }
 
-/* Sticky day head: it parks right under the 64px header (65px with the
-   hairline border). The gradient fades the rows sliding underneath it. */
+/* Sticky day head: it parks below the header and the measured agenda bar,
+   whose height app.js publishes as --agenda-bar-h. The gradient fades the
+   rows sliding underneath it. */
 .daygroup__head {
   position: sticky;
-  top: 65px;
+  top: calc(var(--topbar-h) + var(--agenda-bar-h));
   z-index: 20;
   display: flex;
   align-items: flex-end;
@@ -1297,12 +1476,27 @@ img { max-width: 100%; }
 .row__thumb--type {
   display: grid;
   place-items: center;
-  font-family: var(--font-mono);
-  font-size: 0.82rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  color: var(--text);
+  padding: 3px 4px;
+  overflow: hidden;
   background: linear-gradient(150deg, var(--thumb-a), var(--thumb-b));
+}
+/* S3: the 64x80 tile spells the event title in up to five 0.68rem lines. */
+.row__thumb--type b {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+  overflow: hidden;
+  max-width: 100%;
+  font-family: var(--font);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  color: var(--text);
 }
 .row__thumb--type.t1 { background: linear-gradient(155deg, #2b2f8f, #150a2c); }
 .row__thumb--type.t2 { background: linear-gradient(160deg, #0b4a52, #0a2a44 62%, #040b1c); }
@@ -1513,6 +1707,7 @@ img { max-width: 100%; }
 }
 
 @media (max-width: 760px) {
+  :root { --topbar-h: 59px; }
   .brand__city { display: none; }
   .topbar__in { min-height: 58px; gap: 0.7rem; padding: 0.5rem 1rem; }
   .search { width: auto; flex: 1 1 auto; min-width: 0; min-height: 40px; }
@@ -1522,11 +1717,33 @@ img { max-width: 100%; }
   .intro__stats { gap: 0.9rem; padding-bottom: 0.2rem; }
   .intro__stats li + li { padding-left: 0.9rem; }
   .intro__stats b { font-size: 1.1rem; }
+  .shortcuts { margin-top: 1.1rem; }
+  .shortcuts a { min-height: 44px; }
 
-  .daynav { margin-top: 0.4rem; }
-  .day { padding: 0.36rem 0.7rem 0.4rem; }
+  /* S5: "Cuándo" stays visible and scrolls sideways; the chips move into the
+     bottom sheet, so the page never scrolls horizontally. */
+  .agenda-bar { margin-inline: -1rem; padding: 0.55rem 1rem; }
+  /* The artboard phone keeps only the essentials in the sticky bar: the
+     "Cuándo" control, then Filtros and a search icon. The labels and the
+     full search field move out of the way. */
+  .agenda-bar__row--when { flex-wrap: nowrap; }
+  .agenda-bar__label { display: none; }
+  .daynav { width: 100%; }
+  .daynav__scroll { overflow-x: auto; padding-bottom: 2px; }
+  .day { min-height: 44px; padding: 0.42rem 0.7rem; }
+  .day--month { min-height: 44px; }
+  .agenda-search { display: none; }
+  .agenda-bar__row--filters { display: none; }
+  .agenda-bar__row--mobile { display: flex; }
+  .agenda-bar__filters { flex: 1 1 auto; min-height: 44px; justify-content: center; }
+  .agenda-bar__search-toggle { display: grid; }
 
-  .daygroup__head { top: 59px; }
+  .sheet { padding: 0.6rem 1rem 1rem; }
+  .sheet__toggle,
+  .sheet__pick { min-height: 56px; }
+  .sheet__apply { min-height: 48px; }
+
+  .daygroup__head { top: calc(var(--topbar-h) + var(--agenda-bar-h)); }
   .daygroup__num { font-size: 1.95rem; }
   .daygroup__weekday { font-size: 0.82rem; }
 
@@ -1571,34 +1788,6 @@ img { max-width: 100%; }
   .rail__list { gap: 0.7rem; }
   .rail-card__title { font-size: 0.92rem; }
 
-  .filterbar { gap: 0.45rem; }
-  .fchip--free, .fchip--ticket { order: 1; }
-  .filterbar__venues {
-    order: 2;
-    width: 100%;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .filterbar__venues::-webkit-scrollbar { display: none; }
-  .fchip { flex: 0 0 auto; }
-  .fchip--more { order: 3; }
-  .filterbar__active { order: 4; width: 100%; }
-  /* The count drops under the chips instead of overflowing the row. */
-  .filterbar__count { order: 5; width: 100%; margin: 0; text-align: right; }
-
-  .sala-drawer { padding: 1rem 0.9rem 0.9rem; border-radius: 18px; }
-  .sala-drawer__head {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    align-items: start;
-    gap: 0.5rem;
-  }
-  .sala-drawer__head > div { grid-column: 1; grid-row: 1; }
-  .sala-drawer__close { grid-column: 2; grid-row: 1; margin: 0; }
-  .sala-search { grid-column: 1 / -1; grid-row: 2; margin: 0.6rem 0 0; max-width: none; }
-  .sala-grid { gap: 0.35rem; }
-
   .featured__note { display: none; }
 
   .row__title {
@@ -1613,8 +1802,9 @@ img { max-width: 100%; }
   .shell { padding: 0 0.9rem 3.5rem; }
   .brand__name { font-size: 0.9rem; }
   .search__kbd { display: none; }
-  .day { padding: 0.32rem 0.6rem 0.36rem; }
+  .day { padding: 0.4rem 0.6rem; }
   .daynav { gap: 0.2rem; }
+  .agenda-bar { margin-inline: -0.9rem; padding: 0.5rem 0.9rem; }
   .intro h1 { font-size: 1.6rem; }
   .intro__stats { gap: 0.7rem; }
   .intro__stats li + li { padding-left: 0.7rem; }
