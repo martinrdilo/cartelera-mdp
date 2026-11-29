@@ -367,7 +367,16 @@ const monthOptions = [
   makeElement("button", { month: "2026-11", label: "Noviembre" }),
   makeElement("button", { month: "2026-12", label: "Diciembre" }),
 ];
+monthOptions.forEach(function (option) {
+  const badge = makeElement("em");
+  badge.textContent = "99";
+  option.queries["em"] = [badge];
+});
 documentStub.queries["[data-month]"] = monthOptions;
+/* The header "Salas" anchor opens the sala picker too. */
+const salaLink = makeElement("a", { salaLink: "" });
+salaLink.key = "sala-link";
+documentStub.queries["[data-sala-link]"] = [salaLink];
 
 const salaLabel = makeElement("span");
 salaLabel.textContent = "Sala: todas";
@@ -584,6 +593,7 @@ function clickTarget(name) {
   if (name === "month-2026-11") return monthOptions[0];
   if (name === "month-2026-12") return monthOptions[1];
   if (name === "sala-trigger") return salaTrigger;
+  if (name === "sala-link") return salaLink;
   if (name === "sala-club-tri") return salaOptions[0];
   if (name === "sala-bendu") return salaOptions[1];
   if (name === "shortcut-weekend") return shortcutWeekend;
@@ -614,6 +624,20 @@ function runStep(step) {
       (element.listeners.click || []).forEach(function (handler) {
         handler({ target: element, preventDefault: function () { prevented = true; } });
       });
+    } else if (step.action === "click-bubble") {
+      /* A real click bubbles from the target up to the document unless a
+         handler stops it; the document listener is the popovers' click-away. */
+      const element = clickTarget(step.target);
+      let stopped = false;
+      const event = {
+        target: element,
+        preventDefault: function () { prevented = true; },
+        stopPropagation: function () { stopped = true; },
+      };
+      (element.listeners.click || []).forEach(function (handler) { handler(event); });
+      if (!stopped) {
+        (documentStub.listeners.click || []).forEach(function (handler) { handler(event); });
+      }
     } else if (step.action === "search") {
       searchInput.value = step.value;
       fire(searchInput, "input");
@@ -685,6 +709,7 @@ process.stdout.write(JSON.stringify({
     expanded: monthTrigger.attributes["aria-expanded"],
     hidden: monthPop.hidden,
     options: monthOptions.map(function (option) { return option.attributes["aria-pressed"]; }),
+    counts: monthOptions.map(function (option) { return option.queries["em"][0].textContent; }),
   },
   sala: {
     label: salaLabel.textContent,
@@ -770,6 +795,7 @@ class TestPageWithTheFilterModule:
             "expanded": "false",
             "hidden": True,
             "options": ["false", "false"],
+            "counts": ["3", "0"],
         }
         assert page["sala"]["label"] == "Sala: todas"
         assert page["sala"]["pressed"] == "false"
@@ -890,6 +916,33 @@ class TestAgendaFilterControls:
         assert page["summary"] == "Noviembre"
         assert page["count"] == "3 eventos"
         assert page["scrolls"][-1] == {"behavior": "smooth", "block": "start"}
+
+    def test_month_counts_follow_the_active_filters(self):
+        # The month menu reports the same filtered totals as the day tabs.
+        page = run_app(with_filter=True)
+        assert page["month"]["counts"] == ["3", "0"]
+        filtered = run_app(with_filter=True, clicks=["free"])
+        assert [click["error"] for click in filtered["clicks"]] == [None]
+        assert filtered["month"]["counts"] == ["1", "0"]
+        assert filtered["badges"]["all"] == "1"
+
+    def test_the_header_salas_link_opens_the_sala_picker(self):
+        # The click bubbles to the document; the click-away must not close
+        # the picker that the same click just opened.
+        page = run_app(with_filter=True, clicks=[{"action": "click-bubble", "target": "sala-link"}])
+        assert [click["error"] for click in page["clicks"]] == [None]
+        assert page["sala"]["hidden"] is False
+        assert page["sala"]["expanded"] == "true"
+        assert page["month"]["hidden"] is True
+
+    def test_a_bubbling_click_elsewhere_still_closes_the_picker(self):
+        page = run_app(
+            with_filter=True,
+            clicks=[{"action": "click-bubble", "target": "sala-trigger"}, {"action": "click-bubble", "target": "free"}],
+        )
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["sala"]["hidden"] is True
+        assert page["sala"]["expanded"] == "false"
 
     def test_the_month_trigger_opens_and_closes_the_menu(self):
         page = run_app(with_filter=True, clicks=["month-trigger"])

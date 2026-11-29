@@ -272,6 +272,16 @@
       button.classList.toggle("is-on", state.view === view);
       button.setAttribute("aria-pressed", String(state.view === view));
     });
+    /* The month menu shows the same filtered totals as the day tabs. */
+    monthOptions.forEach(function (option) {
+      var monthView = "month:" + option.dataset.month;
+      var count = rows.filter(function (row) {
+        return matches(row) && inView(row, monthView);
+      }).length;
+      var badge = option.querySelector("em");
+      if (badge) badge.textContent = count;
+      option.classList.toggle("is-empty", count === 0);
+    });
   }
 
   function optionLabel(option) {
@@ -557,7 +567,10 @@
   /* The header's "Salas" anchor opens the same picker: the dropdown on a
      desktop, the bottom sheet where the filter row is collapsed. */
   slice(document.querySelectorAll("[data-sala-link]")).forEach(function (link) {
-    link.addEventListener("click", function () {
+    link.addEventListener("click", function (event) {
+      /* Same as the triggers: the document click-away must not close the
+         picker this very click opens. */
+      if (event && event.stopPropagation) event.stopPropagation();
       if (isMobileViewport()) {
         openSheet();
         return;
