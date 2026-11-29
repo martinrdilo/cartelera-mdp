@@ -13,10 +13,11 @@ Fuentes: `build_site.py` (HTML), `site_assets/style.css`, `site_assets/app.js`, 
 
 ## Tasks
 
-- T1 — Rieles 5→3 y 6 por vista. `S1` · pendiente
-- T2 — `referrerpolicy="no-referrer"` en todas las imágenes de eventos. `S2` · pendiente
-- T3 — Recuadro con el nombre del evento. `S3` · pendiente
+- T1 — Rieles 5→3 y 6 por vista. `S1` · hecho · 89f6e9c (agenda a 2.555 px; objetivo ~2.400 no alcanzado)
+- T2 — `referrerpolicy="no-referrer"` en todas las imágenes de eventos. `S2` · hecho · 89f6e9c
+- T3 — Recuadro con el nombre del evento. `S3` · hecho · 89f6e9c
 
 ## Log
 
 - L1 (2026-11-29, pedido): "Bien, me gusta. Me gustaria seguir cambiando algunas cosas. - La agenda quedo muy abajo. ¿porqué hay tantas filas que muestran enventos? no podes reducir la cantidad de filas para que la agenda no quede tan abajo? - Hay algunos eventos que si tienen imagenes pero sin embargo no se cargan, como este: "Luciano Pereyra - Tour te sigo amando" - En los eventos que no haya imágenes, tratemos de poner el nombre del evento en la recuadro del evento. En la agenda es mas dificil porque la imagen es mas chica. Pero eso de mostras las iniciales o solo 2 letras no me gusta. No se entiende qué es."
+- L2: medición tras T1: la agenda arranca a 2.555 px (antes 3.932). Siguiente paso posible si se quiere más: 7 tarjetas por vista y menos separación entre rieles (~2.390), o quitar otro riel.
