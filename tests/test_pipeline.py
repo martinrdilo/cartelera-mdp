@@ -330,6 +330,33 @@ class TestCollectConcurrency:
         assert set(errors) == {"bad"}
 
 
+def test_a_total_outage_is_not_a_publishable_run_even_with_a_snapshot(tmp_path, capsys):
+    # Recovered snapshot events must not turn "every collector failed" into a
+    # successful publish: nothing was refreshed.
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    previous = data_dir / "events_normalized.json"
+    previous.write_text(
+        json.dumps(
+            [
+                _event(
+                    source="bad",
+                    event_id="kept-1",
+                    title="Kept from the snapshot",
+                    day="2026-11-14",
+                ).to_dict()
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code = run_pipeline.run(modules=(("bad", FailingCollector),), data_dir=data_dir)
+
+    assert exit_code == 1
+    assert json.loads(previous.read_text(encoding="utf-8"))[0]["title"] == "Kept from the snapshot"
+    assert not (data_dir / "last_run.json").exists()
+
+
 def test_a_failed_source_keeps_its_events_from_the_committed_snapshot(tmp_path, capsys):
     # In CI the raw dumps are gitignored, so the previous records never exist:
     # the fallback has to read the events the snapshot already published.

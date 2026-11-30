@@ -195,7 +195,8 @@ def _recover_sources(modules, raw_by_module, errors, raw_dir, data_dir):
     A collection failure is an outage, not a parser bug. The previous raw dump
     is normalized again when it exists; a CI checkout carries none (the raw
     directory is gitignored), so the events the committed snapshot already
-    published are reused instead. Returns the recovered raw data, the events
+    published are reused instead. Both decisions are per source, because one
+    module can publish several. Returns the recovered raw data, the events
     recovered straight from the snapshot, and `stale`/`failed`, both mapping a
     source to its collection error.
     """
@@ -212,13 +213,13 @@ def _recover_sources(modules, raw_by_module, errors, raw_dir, data_dir):
         records, missing = _previous_records(raw_dir, sources)
         if records:
             recovered[name] = records
-        else:
-            events = _previous_events(data_dir, sources)
-            if events:
-                events_by_module[name] = events
-                missing = []
         for source in sources:
-            if records or name in events_by_module:
+            if source not in missing:
+                stale[source] = exc
+                continue
+            events = _previous_events(data_dir, (source,))
+            if events:
+                events_by_module.setdefault(name, []).extend(events)
                 stale[source] = exc
             else:
                 failed[source] = exc
@@ -267,6 +268,7 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     raw_dir = data_dir / "raw"
 
     raw_by_module, collect_errors = _collect_all(modules)
+    fresh_modules = dict(raw_by_module)
     raw_by_module, events_by_module, stale, failed = _recover_sources(
         modules, raw_by_module, collect_errors, raw_dir, data_dir
     )
@@ -282,6 +284,10 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     if normalize_errors:
         # A raising normalize() is a parser bug, not an outage: abort.
         return _abort({**failed, **stale, **normalize_errors}, raw_dir, failed_at)
+    if collect_errors and not fresh_modules:
+        # Every collector failed: the run only carries data recovered from the
+        # snapshot, so this is a total outage, not a publishable refresh.
+        return _abort({**failed, **stale}, raw_dir, failed_at)
     if failed and not raw_records:
         # Total outage: no fresh data and no previous data to fall back to.
         return _abort(failed, raw_dir, failed_at)
