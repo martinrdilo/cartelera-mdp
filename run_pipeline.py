@@ -276,7 +276,11 @@ def run(modules=MODULES, data_dir=DATA_DIR):
         [(name, module) for name, module in modules if name in raw_by_module],
         raw_by_module,
     )
-    normalized_by_module.update(events_by_module)
+    for name, recovered_events in events_by_module.items():
+        # Extend, never replace: a module can publish several sources and one
+        # of them may come from its previous raw dump while another only has
+        # the events the snapshot already carried.
+        normalized_by_module.setdefault(name, []).extend(recovered_events)
     failed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     raw_records = [record for records in raw_by_module.values() for record in records]
     events = [event for module_events in normalized_by_module.values() for event in module_events]
@@ -284,13 +288,6 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     if normalize_errors:
         # A raising normalize() is a parser bug, not an outage: abort.
         return _abort({**failed, **stale, **normalize_errors}, raw_dir, failed_at)
-    if collect_errors and not fresh_modules:
-        # Every collector failed: the run only carries data recovered from the
-        # snapshot, so this is a total outage, not a publishable refresh.
-        return _abort({**failed, **stale}, raw_dir, failed_at)
-    if failed and not raw_records:
-        # Total outage: no fresh data and no previous data to fall back to.
-        return _abort(failed, raw_dir, failed_at)
     if not events:
         # The guard reads the normalized events, not the raw records: a source
         # can return records that carry no usable date, and a silent breakage
@@ -376,12 +373,17 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     )
     print(f"venues resolved: {venue_stats['resolved']}/{len(events)}")
     print(f"duration: {duration}s")
+    if not fresh_modules:
+        # Every collector failed: the snapshot above is last good data, not a
+        # refresh. It is published (the deploy keeps working) but the run
+        # reports the outage so CI turns red instead of looking healthy.
+        print("[stale] every source: published the last good data", file=sys.stderr)
     for cluster in clusters:
         title = cluster["events"][0]["title"]
         sources = sorted({event["source"] for event in cluster["events"]})
         kinds = sorted({pair["kind"] for pair in cluster["pairs"]})
         print(f"  - {title[:48]:50} sources={sources} evidence={kinds}")
-    return 0
+    return 0 if fresh_modules else 1
 
 
 def main():

@@ -188,29 +188,38 @@ def test_normalize_failure_aborts_without_touching_outputs(tmp_path, capsys):
     assert "[fail] bug: ValueError('parser bug')" in capsys.readouterr().err
 
 
-def test_total_outage_exits_one_and_keeps_outputs(tmp_path, capsys):
+def test_a_total_outage_publishes_the_recovered_data_and_reports_it(tmp_path, capsys):
+    # Every collector down, but their previous raw dumps exist: the run still
+    # publishes last good data (the deploy keeps working) and reports the
+    # outage through its exit code instead of looking healthy.
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    normalized = data_dir / "events_normalized.json"
-    deduped = data_dir / "events_deduped.json"
-    normalized.write_text('{"sentinel": "normalized"}', encoding="utf-8")
-    deduped.write_text('{"sentinel": "deduped"}', encoding="utf-8")
+    _write_previous(
+        data_dir, "stale_a", [{"source": "stale_a", "id": "a1", "title": "Kept A", "date": "2026-11-14"}]
+    )
+    _write_previous(
+        data_dir, "stale_b", [{"source": "stale_b", "id": "b1", "title": "Kept B", "date": "2026-11-15"}]
+    )
 
     exit_code = run_pipeline.run(
         modules=(("stale", StaleCollector), ("bad", FailingCollector)), data_dir=data_dir
     )
 
     assert exit_code == 1
-    assert json.loads(normalized.read_text(encoding="utf-8")) == {"sentinel": "normalized"}
-    assert json.loads(deduped.read_text(encoding="utf-8")) == {"sentinel": "deduped"}
-    assert not (data_dir / "last_run.json").exists()
+    titles = sorted(
+        event["title"]
+        for event in json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    )
+    assert titles == ["Kept A", "Kept B"]
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert sorted(last_run["stale_sources"]) == ["stale_a", "stale_b"]
     for name in ("stale_a", "stale_b", "bad"):
         assert json.loads(
             (data_dir / "raw" / f"{name}.error.json").read_text(encoding="utf-8")
         )["source"] == name
     stderr = capsys.readouterr().err
-    assert "[fail] stale_a: RuntimeError('source down')" in stderr
-    assert "outputs not overwritten" in stderr
+    assert "[fail] bad: RuntimeError('source down')" in stderr
+    assert "[stale] every source: published the last good data" in stderr
 
 
 def test_records_that_normalize_to_nothing_never_overwrite_the_snapshot(tmp_path, capsys):
@@ -330,13 +339,13 @@ class TestCollectConcurrency:
         assert set(errors) == {"bad"}
 
 
-def test_a_total_outage_is_not_a_publishable_run_even_with_a_snapshot(tmp_path, capsys):
-    # Recovered snapshot events must not turn "every collector failed" into a
-    # successful publish: nothing was refreshed.
+def test_a_snapshot_only_outage_is_published_but_never_reported_as_a_refresh(tmp_path, capsys):
+    # No raw dumps exist (a CI checkout), so the snapshot events are the only
+    # previous data. They are republished, and the exit code still says that
+    # nothing was refreshed.
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    previous = data_dir / "events_normalized.json"
-    previous.write_text(
+    (data_dir / "events_normalized.json").write_text(
         json.dumps(
             [
                 _event(
@@ -353,8 +362,11 @@ def test_a_total_outage_is_not_a_publishable_run_even_with_a_snapshot(tmp_path, 
     exit_code = run_pipeline.run(modules=(("bad", FailingCollector),), data_dir=data_dir)
 
     assert exit_code == 1
-    assert json.loads(previous.read_text(encoding="utf-8"))[0]["title"] == "Kept from the snapshot"
-    assert not (data_dir / "last_run.json").exists()
+    events = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    assert [event["title"] for event in events] == ["Kept from the snapshot"]
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert "bad" in last_run["stale_sources"]
+    assert "[stale] every source: published the last good data" in capsys.readouterr().err
 
 
 def test_a_failed_source_keeps_its_events_from_the_committed_snapshot(tmp_path, capsys):
