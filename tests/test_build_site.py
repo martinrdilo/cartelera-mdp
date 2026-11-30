@@ -686,8 +686,8 @@ class TestVenueSite:
         members = [
             self.municipal_with_site(),
             make_member(
-                "punto",
-                source_event_id="punto-2",
+                "cualpinta",
+                source_event_id="cualpinta-2",
                 raw_url="https://puntomardelplata.com/actividades/fiesta-plop-20501",
             ),
         ]
@@ -695,7 +695,7 @@ class TestVenueSite:
         assert event["source_url"] == "https://puntomardelplata.com/actividades/fiesta-plop-20501"
         details = build_site.render_row_details(event)
         assert f'href="{self.VENUE_URL}"' in details
-        assert "Ver en Punto MDP" in details
+        assert "Ver en Cual Pinta" in details
 
     def test_unknown_venue_site_renders_nothing(self):
         event = build_site.merge_members([self.municipal_with_site(venue_url=None)], empty_index(), SNAPSHOT_TODAY)
@@ -1166,7 +1166,7 @@ class TestDeterministicBuild:
         _, html = self.build(tmp_path)
         assert "Qué hay este finde" in html
         assert build_site.format_weekend_kicker(BUILD_TODAY) in html
-        for label in ("agenda municipal", "Articket", "CultuTickets", "Club TRI", "Venti", "Ticketek", "Bombo", "Punto MDP"):
+        for label in ("agenda municipal", "Articket", "CultuTickets", "Club TRI", "Venti", "Ticketek", "Bombo"):
             assert label in html
         last_run = json.loads((DATA_DIR / "last_run.json").read_text(encoding="utf-8"))
         assert f"Actualizado {build_site.format_updated(last_run)}" in html
@@ -1198,16 +1198,30 @@ class TestDeterministicBuild:
         assert "obtener_eventos" not in html
         assert "api.venti.live" not in html
 
-    def test_colon_program_page_recovers_the_seven_unlinked_rows(self, tmp_path):
-        # S2 recovery target: 2 Colón-only rows + 5 shared with Municipal.
-        today = date(2026, 11, 21)
-        build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=today)
+    def test_colon_program_page_links_every_colon_row(self, tmp_path):
+        # S2: every row that carries a Colón event links to the program page.
+        # Rows are the Colón events that stand alone plus the clusters that
+        # hold one, so the expectation follows the snapshot instead of pinning
+        # a month of the agenda.
+        build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=date(2026, 11, 30))
         html = (tmp_path / "index.html").read_text(encoding="utf-8")
-        assert html.count(f'href="{COLON_PROGRAM_URL}"') == 7
+        normalized = json.loads((DATA_DIR / "events_normalized.json").read_text(encoding="utf-8"))
+        deduped = json.loads((DATA_DIR / "events_deduped.json").read_text(encoding="utf-8"))
+        colon = {("colon", e["source_event_id"]) for e in normalized if e["source"] == "colon"}
+        clustered = set()
+        rows = 0
+        for cluster in deduped["clusters"]:
+            members = {(e["source"], e["source_event_id"]) for e in cluster["events"]} & colon
+            if members:
+                rows += 1
+                clustered |= members
+        rows += len(colon - clustered)
+        assert rows > 0
+        assert html.count(f'href="{COLON_PROGRAM_URL}"') == rows
 
     def test_event_page_source_link_survives(self, tmp_path):
         _, html = self.build(tmp_path)
-        assert "puntomardelplata.com/actividades/" in html
+        assert re.search(r'class="btn btn--source" href="https://[^"]+/[^"]+"', html)
 
     def test_json_ld_is_parseable_and_lists_the_weekend(self, tmp_path):
         stats, html = self.build(tmp_path)
@@ -2601,9 +2615,9 @@ class TestWave2Sources:
     def test_new_source_priority(self):
         order = build_site.SOURCE_ORDER
         assert order.index("tuentrada") < order.index("auditorium")
-        assert order.index("auditorium") < order.index("punto")
-        assert order.index("colon") < order.index("punto")
-        assert order.index("punto") < order.index("municipal")
+        assert order.index("auditorium") < order.index("cualpinta")
+        assert order.index("colon") < order.index("cualpinta")
+        assert order.index("cualpinta") < order.index("municipal")
 
 
 class TestMarDeNocheT7:

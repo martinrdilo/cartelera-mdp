@@ -80,6 +80,8 @@ Además, filtrar por "solo venta directa" cuesta inventario: se pierden 434 de 6
 
 ## 7. Estado del cambio
 
+> **Actualización 2026-11-30:** Punto Mar del Plata (68 filas, sección 3) salió del pipeline: su sitio bloqueó el acceso y dejó de estar disponible. Las tablas de este documento describen la corrida del 2026-11-19 y no se reescribieron.
+
 La clasificación quedó **solo documentada**: no se agregó ningún campo al esquema y `data/` quedó intacto. Cualquier implementación futura tiene que elegir entre etiqueta por fuente (3 tipos) o derivación por evento desde `lib/sellers.py`.
 
 El relevamiento sí destapó dos defectos de código, corregidos el mismo día (2026-11-21):

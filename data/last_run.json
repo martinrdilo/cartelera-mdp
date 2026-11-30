@@ -1,10 +1,10 @@
 {
-  "finished_at": "2026-11-29T16:27:54+00:00",
-  "duration_seconds": 264.9,
+  "finished_at": "2026-11-30T22:55:56+00:00",
+  "duration_seconds": 407.6,
   "sources": {
     "articket": {
-      "raw": 50,
-      "normalized": 50
+      "raw": 52,
+      "normalized": 52
     },
     "auditorium": {
       "raw": 11,
@@ -19,40 +19,36 @@
       "normalized": 12
     },
     "clubtri": {
-      "raw": 18,
-      "normalized": 18
+      "raw": 17,
+      "normalized": 17
     },
     "colon": {
-      "raw": 11,
-      "normalized": 11
+      "raw": 13,
+      "normalized": 13
     },
     "cualpinta": {
       "raw": 80,
       "normalized": 80
     },
     "cultutickets": {
-      "raw": 18,
-      "normalized": 18
+      "raw": 19,
+      "normalized": 19
     },
     "elevenflow": {
-      "raw": 80,
-      "normalized": 80
+      "raw": 79,
+      "normalized": 79
     },
     "municipal": {
-      "raw": 47,
-      "normalized": 47
+      "raw": 135,
+      "normalized": 135
     },
     "passline": {
       "raw": 6,
       "normalized": 6
     },
-    "punto": {
-      "raw": 72,
-      "normalized": 72
-    },
     "quehacemos": {
-      "raw": 150,
-      "normalized": 150
+      "raw": 154,
+      "normalized": 154
     },
     "ticketek": {
       "raw": 11,
@@ -63,28 +59,29 @@
       "normalized": 1
     },
     "venti": {
-      "raw": 24,
-      "normalized": 24
+      "raw": 25,
+      "normalized": 25
     }
   },
   "stale_sources": {},
+  "shrunk_sources": {},
   "totals": {
-    "raw": 599,
-    "normalized": 597,
-    "unique": 352
+    "raw": 623,
+    "normalized": 621,
+    "unique": 384
   },
   "duplicates": {
-    "clusters": 123,
-    "events_in_clusters": 368
+    "clusters": 137,
+    "events_in_clusters": 374
   },
   "occurrences": {
-    "multi_date_events": 15,
-    "recurrence_unknown": 15,
+    "multi_date_events": 18,
+    "recurrence_unknown": 7,
     "multi_date_incomplete": 0,
     "enriched_from_detail": 3
   },
   "venues": {
-    "resolved": 583,
-    "unknown": 14
+    "resolved": 587,
+    "unknown": 34
   }
 }
