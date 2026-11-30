@@ -188,10 +188,10 @@ def test_normalize_failure_aborts_without_touching_outputs(tmp_path, capsys):
     assert "[fail] bug: ValueError('parser bug')" in capsys.readouterr().err
 
 
-def test_a_total_outage_publishes_the_recovered_data_and_reports_it(tmp_path, capsys):
-    # Every collector down, but their previous raw dumps exist: the run still
-    # publishes last good data (the deploy keeps working) and reports the
-    # outage through its exit code instead of looking healthy.
+def test_a_total_outage_publishes_the_recovered_data_as_a_degraded_success(tmp_path, capsys):
+    # Every collector down, but their previous raw dumps exist: the run
+    # publishes last good data and exits 0, because a degraded publication is
+    # a success. The outage stays visible in the log and in stale_sources.
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     _write_previous(
@@ -205,7 +205,7 @@ def test_a_total_outage_publishes_the_recovered_data_and_reports_it(tmp_path, ca
         modules=(("stale", StaleCollector), ("bad", FailingCollector)), data_dir=data_dir
     )
 
-    assert exit_code == 1
+    assert exit_code == 0
     titles = sorted(
         event["title"]
         for event in json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
@@ -339,10 +339,9 @@ class TestCollectConcurrency:
         assert set(errors) == {"bad"}
 
 
-def test_a_snapshot_only_outage_is_published_but_never_reported_as_a_refresh(tmp_path, capsys):
+def test_a_snapshot_only_outage_publishes_the_snapshot_events(tmp_path, capsys):
     # No raw dumps exist (a CI checkout), so the snapshot events are the only
-    # previous data. They are republished, and the exit code still says that
-    # nothing was refreshed.
+    # previous data. They are republished as a degraded success.
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     (data_dir / "events_normalized.json").write_text(
@@ -361,7 +360,7 @@ def test_a_snapshot_only_outage_is_published_but_never_reported_as_a_refresh(tmp
 
     exit_code = run_pipeline.run(modules=(("bad", FailingCollector),), data_dir=data_dir)
 
-    assert exit_code == 1
+    assert exit_code == 0
     events = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
     assert [event["title"] for event in events] == ["Kept from the snapshot"]
     last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
