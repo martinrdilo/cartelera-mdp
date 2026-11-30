@@ -408,3 +408,65 @@ def test_punto_is_no_longer_a_pipeline_source():
     assert not any(
         "punto" in run_pipeline._source_names(name, module) for name, module in run_pipeline.MODULES
     )
+
+
+def _write_previous_last_run(data_dir, sources):
+    """Leave the last_run.json of a previous run with these normalized counts."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "last_run.json").write_text(
+        json.dumps({"sources": {name: {"raw": n, "normalized": n} for name, n in sources.items()}}),
+        encoding="utf-8",
+    )
+
+
+def test_a_source_that_shrinks_to_under_half_is_flagged_without_failing_the_run(tmp_path, capsys):
+    # Colón went from 11 events to 0 with a green run: nobody noticed. A big
+    # drop is recorded and warned about, but never fails or blocks the run.
+    data_dir = tmp_path / "data"
+    _write_previous_last_run(data_dir, {"good": 10})
+
+    exit_code = run_pipeline.run(modules=(("good", GoodCollector),), data_dir=data_dir)
+
+    assert exit_code == 0
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert last_run["shrunk_sources"] == {"good": {"previous": 10, "current": 1}}
+    assert "[warn] good: 1 events, down from 10" in capsys.readouterr().err
+
+
+def test_a_known_source_that_disappears_counts_as_shrunk_to_zero(tmp_path):
+    class EmptyCollector:
+        SOURCE = "quiet"
+
+        @staticmethod
+        def collect():
+            return []
+
+        @staticmethod
+        def normalize(records):
+            return []
+
+    data_dir = tmp_path / "data"
+    _write_previous_last_run(data_dir, {"quiet": 8, "good": 1})
+
+    exit_code = run_pipeline.run(
+        modules=(("quiet", EmptyCollector), ("good", GoodCollector)), data_dir=data_dir
+    )
+
+    assert exit_code == 0
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert last_run["shrunk_sources"] == {"quiet": {"previous": 8, "current": 0}}
+
+
+def test_ordinary_variation_small_sources_and_removed_sources_are_not_flagged(tmp_path, capsys):
+    data_dir = tmp_path / "data"
+    # good: 1 of 1 is steady; gone: no longer a module (removed on purpose).
+    _write_previous_last_run(data_dir, {"good": 1, "gone": 30})
+    assert run_pipeline.run(modules=(("good", GoodCollector),), data_dir=data_dir) == 0
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert last_run["shrunk_sources"] == {}
+
+    # A previous count under the minimum is noise, not a collapse.
+    _write_previous_last_run(data_dir, {"good": 4})
+    assert run_pipeline.run(modules=(("good", GoodCollector),), data_dir=data_dir) == 0
+    assert json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))["shrunk_sources"] == {}
+    assert "[warn]" not in capsys.readouterr().err

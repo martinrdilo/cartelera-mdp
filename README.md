@@ -125,7 +125,7 @@ Límites conocidas:
 | `lib/occurrences.py` | Expansión multi-fecha: rangos municipal por día de semana y detalle Articket (select `fechas_evento` / JSON-LD). |
 | `lib/venues.py` | Registry de venues: normalización y resolución por alias (`data/venues.json`). |
 | `lib/dedupe.py` | Dedupe por venue canónico + intersección de `occurrences`: slug, fuzzy de títulos, contención de tokens y prefijo de artista. |
-| `run_pipeline.py` | Orquesta collect → normalize → enrich → dedupe y escribe `data/` (atómico; una fuente caída reutiliza sus datos previos y queda `stale`; un fallo de parseo o una caída total abortan sin pisar outputs). |
+| `run_pipeline.py` | Orquesta collect → normalize → enrich → dedupe y escribe `data/` (atómico; una fuente caída reutiliza sus datos previos y queda `stale`; una fuente que publica menos de la mitad que en la corrida anterior (con al menos 5 eventos antes) queda en `shrunk_sources` y avisa por stderr sin fallar la corrida; un fallo de parseo o una caída total abortan sin pisar outputs). |
 | `scripts/daily.sh` | Corrida diaria con log; insumo para cron/systemd. |
 | `build_site.py` | Genera el sitio estático en `site/`: merge de clusters, agenda por día, destacado, títulos legibles, SEO y assets. |
 | `verify/` | Verificador de solo lectura: invariantes del snapshot, re-derivación desde `data/raw/`, duplicados no detectados y chequeos de red opt-in. |

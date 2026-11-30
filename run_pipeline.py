@@ -260,6 +260,40 @@ def _venue_stats(events):
     return {"resolved": resolved, "unknown": len(events) - resolved}
 
 
+# A source is flagged when it publishes less than half of what it published in
+# the previous run; one that had fewer than MIN events is too small to judge.
+SHRINK_MIN_PREVIOUS = 5
+SHRINK_RATIO = 0.5
+
+
+def _previous_counts(data_dir):
+    """Normalized events per source in the previous last_run.json, {} if unreadable."""
+    try:
+        previous = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+        return {
+            source: int(entry["normalized"])
+            for source, entry in previous["sources"].items()
+        }
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+
+
+def _shrunk_sources(previous, current, known_sources):
+    """Known sources that collapsed since the previous run: {source: {previous, current}}.
+
+    A source that returned nothing at all is absent from `current` and counts as
+    zero. Sources that are no longer modules are ignored: removing one on
+    purpose is not a collapse.
+    """
+    shrunk = {}
+    for source in sorted(known_sources):
+        before = previous.get(source, 0)
+        now = current.get(source, 0)
+        if before >= SHRINK_MIN_PREVIOUS and now < before * SHRINK_RATIO:
+            shrunk[source] = {"previous": before, "current": now}
+    return shrunk
+
+
 def run(modules=MODULES, data_dir=DATA_DIR):
     """Execute the pipeline end to end. Returns the process exit code."""
     started = time.monotonic()
@@ -333,6 +367,19 @@ def run(modules=MODULES, data_dir=DATA_DIR):
             entry["stale"] = True
         source_stats[source] = entry
 
+    known_sources = {source for name, module in modules for source in _source_names(name, module)}
+    shrunk = _shrunk_sources(
+        _previous_counts(data_dir),
+        {source: entry["normalized"] for source, entry in source_stats.items()},
+        known_sources,
+    )
+    for source, counts in shrunk.items():
+        print(
+            f"[warn] {source}: {counts['current']} events, down from {counts['previous']}"
+            " in the previous run; check the collector",
+            file=sys.stderr,
+        )
+
     _write_json_atomic(data_dir / "events_normalized.json", [event.to_dict() for event in events])
     _write_json_atomic(
         data_dir / "events_deduped.json",
@@ -351,6 +398,7 @@ def run(modules=MODULES, data_dir=DATA_DIR):
             "duration_seconds": duration,
             "sources": source_stats,
             "stale_sources": {source: str(exc) for source, exc in sorted(stale.items())},
+            "shrunk_sources": shrunk,
             "totals": {"raw": len(raw_records), "normalized": len(events), "unique": unique_events},
             "duplicates": {"clusters": len(clusters), "events_in_clusters": clustered_events},
             "occurrences": occurrence_stats,
