@@ -399,3 +399,12 @@ def test_a_failed_source_keeps_its_events_from_the_committed_snapshot(tmp_path, 
     last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
     assert "bad" in last_run["stale_sources"]
     assert "using previous data" in capsys.readouterr().err
+
+
+def test_punto_is_no_longer_a_pipeline_source():
+    # puntomardelplata.com went offline: nothing may collect, recover or
+    # republish its events, so it must not be a module the runner knows.
+    assert "punto" not in {name for name, _ in run_pipeline.MODULES}
+    assert not any(
+        "punto" in run_pipeline._source_names(name, module) for name, module in run_pipeline.MODULES
+    )

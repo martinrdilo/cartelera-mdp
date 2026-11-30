@@ -1,6 +1,6 @@
 # cartelera-mdp — pipeline de extracción
 
-Pipeline local que extrae eventos musicales reales de Mar del Plata desde 16 fuentes (agenda municipal EMTUR, Articket, CultuTickets, Club TRI, Venti, Ticketek, Bombo, Punto Mar del Plata, Auditorium, Teatro Colón, TuEntrada, Cual Pinta, Eleven Flow, Passline, Qué Hacemos y Chauvin), los normaliza a un esquema común, expande los eventos multi-fecha y detecta duplicados entre fuentes usando un canónico de venues. Sirve para medir cobertura, calidad de datos y esfuerzo de dedupe antes de invertir en producto, y alimenta el sitio estático de la Fase 2 (`build_site.py`). Resultados: ver `REPORT.md`.
+Pipeline local que extrae eventos musicales reales de Mar del Plata desde 15 fuentes (agenda municipal EMTUR, Articket, CultuTickets, Club TRI, Venti, Ticketek, Bombo, Auditorium, Teatro Colón, TuEntrada, Cual Pinta, Eleven Flow, Passline, Qué Hacemos y Chauvin), los normaliza a un esquema común, expande los eventos multi-fecha y detecta duplicados entre fuentes usando un canónico de venues. Sirve para medir cobertura, calidad de datos y esfuerzo de dedupe antes de invertir en producto, y alimenta el sitio estático de la Fase 2 (`build_site.py`). Resultados: ver `REPORT.md`.
 
 ## Camino rápido
 
@@ -17,7 +17,7 @@ Pipeline local que extrae eventos musicales reales de Mar del Plata desde 16 fue
    .venv/bin/python -m pytest tests/ -q
    ```
 
-3. Correr el pipeline completo (fetch real, ~1 req/s; tarda varios minutos porque Punto y Auditorium enriquecen cada ficha con su detalle):
+3. Correr el pipeline completo (fetch real, ~1 req/s; tarda varios minutos porque Auditorium enriquece cada ficha con su detalle):
 
    ```bash
    .venv/bin/python run_pipeline.py
@@ -111,7 +111,6 @@ Límites conocidas:
 | `collectors/venti.py` | API JSON de Venti (Arena/La Vin/Quba/electrónica); filtra MDP por coordenadas del venue y convierte UTC a hora local. |
 | `collectors/ticketek.py` | Búsqueda JSON de Ticketek + nodo CMS por show; fechas y precios desde `google_structured_data` (Bendu Arena, Tronador, Radio City). |
 | `collectors/bombo.py` | Búsqueda JSON de Bombo + detalle JSON-LD para electrónica (Mute, The County); descarta pases y bundles. |
-| `collectors/punto.py` | Agenda HTML de Punto Mar del Plata (`/actividades?categoria=1`, música) + detalle JSON-LD para el link de venta. Usa el HTML público porque su API exige un token de la página y `robots.txt` prohíbe `/api/`. |
 | `collectors/auditorium.py` | Agenda Drupal del Teatro Auditorium (`?page=N`, 6 actividades por página); fechas desde los pares `<time>` de cada tarjeta, salas mapeadas al venue canónico y detalle para vendedor/gratis. |
 | `collectors/colon.py` | Programación mensual del Teatro Colón (Drupal 7, HTML plano en dos columnas); precios en es-AR, entrada libre y año inferido por ventana de 180 días. |
 | `collectors/tuentrada.py` | Búsqueda server-rendered de TuEntrada filtrada a Mar del Plata; sesiones desde el payload RSC de la ficha, con fallback a la tarjeta. |
@@ -141,5 +140,5 @@ Cada collector expone `collect() -> list[dict]` (crudo) y `normalize(records) ->
 - Solo lectura sobre sitios externos; UA `cartelera-mdp-pipeline/0.2 (local research)` y ~1 req/s.
 - `.venv/`, `data/raw/` y `logs/` no se versionan; los JSON normalizados/dedupeados y `data/last_run.json` sí, como evidencia.
 - **Dedupe:** un cluster por venue canónico + intersección de fechas + slug o título (fuzzy, contención de tokens y prefijo de artista). El sitio aplica además un guard final: mismo venue + título normalizado + fecha compartida nunca se renderiza dos veces.
-- **Fuentes de la ola 1:** Venti, Ticketek, Bombo y Punto MDP. **Ola 2:** Auditorium, Teatro Colón y TuEntrada. **Ola 3:** Cual Pinta, Eleven Flow y Passline. **Ola 4:** Qué Hacemos y Chauvin (Fanz). Plateanet sigue fuera de alcance directo (Incapsula/hCaptcha): su inventario entra por los links de Cual Pinta, Eleven Flow y Qué Hacemos, que es la única vía abierta observada a sus fichas.
+- **Fuentes de la ola 1:** Venti, Ticketek y Bombo (Punto MDP salió en 2026-11-30: bloqueó el acceso y el sitio dejó de estar disponible). **Ola 2:** Auditorium, Teatro Colón y TuEntrada. **Ola 3:** Cual Pinta, Eleven Flow y Passline. **Ola 4:** Qué Hacemos y Chauvin (Fanz). Plateanet sigue fuera de alcance directo (Incapsula/hCaptcha): su inventario entra por los links de Cual Pinta, Eleven Flow y Qué Hacemos, que es la única vía abierta observada a sus fichas.
 - Decisiones de tuning y limitaciones conocidas: ver `REPORT.md`.

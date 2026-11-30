@@ -9,7 +9,7 @@ the public API behind it requires auth, so the page payload is the source.
 A failing detail page never drops the event: the record keeps `detail=None`
 and the failure is logged to stderr. A failing search page propagates when no
 record was collected yet (the pipeline records the source as failed) and only
-stops the remaining queries otherwise, mirroring `collectors.punto`.
+stops the remaining queries otherwise.
 """
 
 import json

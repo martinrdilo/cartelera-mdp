@@ -67,8 +67,8 @@ DEFAULT_DATA_DIR = ROOT / "data"
 DEFAULT_OUT_DIR = ROOT / "site"
 ASSETS_SRC = ROOT / "site_assets"
 
-# Seller sources win over agendas for event-level fields. Punto is a local
-# agenda with ticket links, so it outranks the municipal tourism agenda.
+# Seller sources win over agendas for event-level fields. The local agendas
+# outrank the municipal tourism agenda.
 SELLER_SOURCES = (
     "articket",
     "cultutickets",
@@ -83,7 +83,6 @@ SELLER_SOURCES = (
 SOURCE_ORDER = SELLER_SOURCES + (
     "auditorium",
     "colon",
-    "punto",
     "cualpinta",
     "elevenflow",
     "quehacemos",
@@ -865,7 +864,6 @@ SOURCE_LABELS = {
     "venti": "Venti",
     "ticketek": "Ticketek",
     "bombo": "Bombo",
-    "punto": "Punto MDP",
     "auditorium": "Auditorium",
     "colon": "Teatro Colón",
     "tuentrada": "TuEntrada",

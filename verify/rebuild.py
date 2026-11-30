@@ -25,7 +25,6 @@ MODULE_SOURCES = {
     "venti": {"venti"},
     "ticketek": {"ticketek"},
     "bombo": {"bombo"},
-    "punto": {"punto"},
     "auditorium": {"auditorium"},
     "colon": {"colon"},
     "tuentrada": {"tuentrada"},
