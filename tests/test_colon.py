@@ -2,9 +2,11 @@
 
 The monthly page is malformed Drupal 7 HTML: the program lives in two
 ``div.well.span5`` columns and every visible line is a ``<p>`` nested inside a
-wrapper ``<p>``. The fixture is the real October 2026 page (28 events); every
-test works offline and monkeypatches requests, so the suite never uses the
-network.
+wrapper ``<p>``. The month header is not always a ``<p>`` line: on the
+DICIEMBRE 2026 page it is bare text inside a wrapper ``<div>``. The fixtures
+are the real October 2026 page (28 events) and the real December 2026 page
+(13 events); every test works offline and monkeypatches requests, so the suite
+never uses the network.
 """
 
 import hashlib
@@ -18,6 +20,9 @@ import requests
 from collectors import colon
 
 FIXTURE = Path(__file__).parent / "fixtures" / "colon_programacion.html"
+DECEMBER_FIXTURE = (
+    Path(__file__).parent / "fixtures" / "colon_programacion_diciembre.html"
+)
 
 
 class FakeDate(date):
@@ -43,6 +48,26 @@ def html():
 @pytest.fixture(scope="module")
 def records(html):
     return colon.parse_page(html)
+
+
+@pytest.fixture(scope="module")
+def december_html():
+    return DECEMBER_FIXTURE.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def december_records(december_html):
+    return colon.parse_page(december_html)
+
+
+@pytest.fixture
+def freeze_today(monkeypatch):
+    """Re-freeze colon's today (the autouse fixture pins the class)."""
+
+    def _freeze(value):
+        monkeypatch.setattr(FakeDate, "_today", value)
+
+    return _freeze
 
 
 class FakeResponse:
@@ -196,20 +221,86 @@ class TestParsePage:
         assert record["price_lines"] == ["Entrada general: $7000"]
         assert record["description"] == ""
 
-    def test_no_month_header_leaves_month_empty(self):
+    def test_headerless_page_raises_instead_of_emitting_monthless_records(self):
+        # No month anywhere on the page: no reasonable inference exists, so the
+        # parser fails visibly instead of returning records normalize() drops.
         page = _lines("Sábado 3 a las 20 hs", "OBRA SIN MES")
-        assert colon.parse_page(page) == [
-            {
-                "source": "colon",
-                "title": "OBRA SIN MES",
-                "day": 3,
-                "month": None,
-                "time": "20:00",
-                "price_lines": [],
-                "description": "",
-                "raw_url": colon.LIST_URL,
-            }
+
+        with pytest.raises(ValueError, match="month"):
+            colon.parse_page(page)
+
+    def test_record_before_the_only_month_header_inherits_that_month(self):
+        # A page with a single month cannot belong to any other one.
+        page = _lines("Sábado 3 a las 20 hs", "OBRA SIN MES", "DICIEMBRE")
+
+        assert [record["month"] for record in colon.parse_page(page)] == [12]
+
+
+class TestDecemberPage:
+    """The 2026-11-30 page: the month header is bare text inside a div.
+
+    The October page wrapped ``OCTUBRE`` in its own ``<p>``; when the December
+    program went up, ``DICIEMBRE`` became bare text of a wrapper ``<div>``, so
+    it never reached a program line and all 13 records kept ``month: None``.
+    """
+
+    def test_every_record_gets_the_december_month(self, december_records):
+        assert len(december_records) == 13
+        assert {record["month"] for record in december_records} == {12}
+        assert [record["day"] for record in december_records] == [
+            3,
+            4,
+            5,
+            9,
+            10,
+            12,
+            13,
+            15,
+            18,
+            19,
+            22,
+            26,
+            27,
         ]
+
+    def test_first_record_keeps_its_title_time_prices_and_description(
+        self, december_records
+    ):
+        assert december_records[0] == {
+            "source": "colon",
+            "title": "GALA DE BALLET - FRAGMENTOS DE OBRAS DE REPERTORIO.",
+            "day": 3,
+            "month": 12,
+            "time": "21:00",
+            "price_lines": [
+                "Entrada General: $15000 Jubilados, Residentes y Estudiantes: $11000"
+            ],
+            "description": (
+                "“Napoli”, “Silvya” y “El despertar de Flore”- Variaciones Solistas "
+                "como Kitri, Swanilda, Corsario y Tchaikovsky pas de deux."
+            ),
+            "raw_url": colon.LIST_URL,
+        }
+
+    def test_second_column_inherits_the_single_month_header(self, december_records):
+        # DICIEMBRE appears once, at the top of the first column.
+        last = december_records[-1]
+        assert (last["day"], last["month"], last["time"]) == (27, 12, "21:00")
+        assert last["title"] == "OPUS XV BIG BAND… JAZZ"
+
+    def test_the_page_normalizes_to_december_2026_events(
+        self, december_records, freeze_today
+    ):
+        freeze_today(date(2026, 11, 30))
+
+        events = colon.normalize(december_records)
+
+        assert len(events) == 13
+        assert [event.date_start for event in events] == [
+            f"2026-12-{day:02d}"
+            for day in [3, 4, 5, 9, 10, 12, 13, 15, 18, 19, 22, 26, 27]
+        ]
+        assert all(event.occurrences == [event.date_start] for event in events)
 
 
 class TestParsePrice:
@@ -400,8 +491,17 @@ class TestNormalize:
         assert event.source_event_id.startswith("2027-01-05-")
 
     def test_records_without_a_resolvable_date_are_skipped(self):
-        assert colon.normalize([_record(month=None)]) == []
-        assert colon.normalize([_record(month=2, day=31)]) == []
+        events = colon.normalize([_record(month=10, day=5), _record(month=2, day=31)])
+
+        assert [event.date_start for event in events] == ["2026-10-05"]
+
+    def test_raising_when_no_record_has_a_resolvable_date(self):
+        # 0 events must never come back silently: the run has to fail loudly.
+        with pytest.raises(ValueError, match="resolvable date"):
+            colon.normalize([_record(month=None)])
+
+        with pytest.raises(ValueError, match="resolvable date"):
+            colon.normalize([_record(month=2, day=31)])
 
     def test_every_fixture_record_normalizes_in_document_order(self, records):
         events = colon.normalize(records)

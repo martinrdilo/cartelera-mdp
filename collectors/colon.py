@@ -6,6 +6,11 @@ collector reads those lines in document order, tracks the month header
 (OCTUBRE) across both columns, and turns every "<weekday> <day> a las <time>
 hs" line into one raw record with its title, description lines and price
 lines. Raw records stay JSON-ready so they can be stored as evidence.
+
+The month header is not a line: in the October 2026 page it was its own
+``<p>`` ("OCTUBRE"), but in the December 2026 page it is bare text inside a
+wrapper ``<div>``, so both shapes are read. A page whose dated lines have no
+month anywhere raises instead of emitting records ``normalize()`` would drop.
 """
 
 import hashlib
@@ -13,7 +18,7 @@ import re
 from datetime import date
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment, NavigableString
 
 from lib.schema import Event
 
@@ -48,6 +53,7 @@ _DATE_RE = re.compile(
 )
 _PRICE_HINT_RE = re.compile(r"entrada|localidad|\$|gratuit|libre", re.IGNORECASE)
 _PRICE_AMOUNT_RE = re.compile(r"\$\s*([\d.,]+)")
+_LINE_BLOCK_TAGS = ("p", "div")
 
 
 def _fetch_page():
@@ -60,31 +66,81 @@ def _fetch_page():
     return response.text
 
 
+def _clean_line(text):
+    return " ".join(text.split())
+
+
+def _column_lines(node):
+    """Yield the visible lines of one program column, in document order.
+
+    Drupal wraps the whole column in nested ``<p>``/``<div>`` containers, so a
+    line is either an innermost block (a ``<p>`` read as a whole, its inline
+    tags joined by spaces) or the bare text that sits directly inside a
+    wrapper ``<div>`` -- the shape the month header takes since the December
+    2026 page (``<div>DICIEMBRE<br/><br/><p>...</p></div>``).
+    """
+    for child in node.children:
+        if isinstance(child, Comment):
+            continue
+        if isinstance(child, NavigableString):
+            text = _clean_line(str(child))
+            if text:
+                yield text
+            continue
+        name = getattr(child, "name", None)
+        if name is None or name == "br":
+            continue
+        if child.find(_LINE_BLOCK_TAGS) is None:
+            # Innermost block: the whole element is one visible line.
+            text = _clean_line(child.get_text(" "))
+            if text:
+                yield text
+            continue
+        if name in _LINE_BLOCK_TAGS:
+            yield from _column_lines(child)
+            continue
+        # An inline element that still wraps blocks (rare): keep its text.
+        text = _clean_line(child.get_text(" "))
+        if text:
+            yield text
+
+
 def _program_lines(html):
     """Return the visible program lines of both columns, in document order."""
     soup = BeautifulSoup(html, "html.parser")
     lines = []
     for column in soup.select("div.well.span5"):
-        for paragraph in column.find_all("p"):
-            # The outer <p> wraps a <div> with the whole column; only the
-            # innermost <p> elements are actual lines.
-            if paragraph.find("p") is not None or paragraph.find("div") is not None:
-                continue
-            text = " ".join(paragraph.get_text(" ").split())
-            if text:
-                lines.append(text)
+        lines.extend(_column_lines(column))
     return lines
+
+
+def _fill_missing_month(records, page_months):
+    """Give monthless records the page month when the page shows only one.
+
+    The header appears once, at the top of the first column; a record that
+    precedes it still belongs to that month. With several months on the page
+    there is nothing reliable to infer from, so those records stay monthless
+    and ``normalize()`` reports the loss instead of dropping them silently.
+    """
+    if len(page_months) != 1:
+        return
+    only_month = next(iter(page_months))
+    for record in records:
+        if record["month"] is None:
+            record["month"] = only_month
 
 
 def parse_page(html):
     """Parse the monthly program page into JSON-ready raw records (pure)."""
     records = []
     month = None
+    page_months = set()
     current = None
     for line in _program_lines(html):
         month_number = _MONTHS.get(line.upper())
         if month_number is not None:
             month = month_number
+            page_months.add(month_number)
             continue
         match = _DATE_RE.match(line)
         if match:
@@ -110,6 +166,15 @@ def parse_page(html):
             current["price_lines"].append(line)
         else:
             current["description_lines"].append(line)
+
+    _fill_missing_month(records, page_months)
+    monthless = [record for record in records if record["month"] is None]
+    if records and len(monthless) == len(records):
+        raise ValueError(
+            "colon: the program page has dated lines but no month header "
+            f"(first: day {records[0]['day']} {records[0]['title']!r}); "
+            "refusing to emit records without a month"
+        )
 
     return [
         {
@@ -229,5 +294,13 @@ def normalize(records):
                 city=CITY,
                 raw_url=LIST_URL,
             )
+        )
+    if records and not events:
+        # 0 events out of a non-empty page is the silent-loss bug: the raw
+        # records exist but nothing resolved, so fail loudly instead.
+        raise ValueError(
+            f"colon: none of the {len(records)} raw records has a resolvable "
+            f"date (first: month={records[0]['month']!r} "
+            f"day={records[0]['day']!r}); the parser must resolve the month"
         )
     return events
