@@ -43,9 +43,9 @@ def test_snapshot_totals_and_same_source_clusters():
     # The snapshot grows with every wave; assert internal consistency plus the
     # wave-3 sources' counts instead of pinning historical totals.
     assert len(normalized) > 0
-    # Raw records can outnumber events: a collector may return a record that
-    # carries no usable date. Counts must agree with the per-source breakdown.
-    assert last["totals"]["raw"] >= len(normalized)
+    # Raw records and events need not match either way: a collector can return
+    # a record with no usable date, and a stale source contributes its previous
+    # events without a fresh raw record. Counts must agree with the breakdown.
     assert last["totals"]["raw"] == sum(entry["raw"] for entry in last["sources"].values())
     assert last["totals"]["normalized"] == len(normalized)
     assert last["totals"]["normalized"] == sum(

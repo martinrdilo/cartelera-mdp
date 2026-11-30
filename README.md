@@ -27,7 +27,7 @@ Pipeline local que extrae eventos musicales reales de Mar del Plata desde 16 fue
 
 ## Corrida diaria
 
-`scripts/daily.sh` corre el pipeline desde la raíz del repo y agrega la salida a `logs/daily.log` (crea `logs/` si falta). Sale con el código del pipeline: `0` cuando escribió el snapshot —aunque alguna fuente haya usado sus datos previos (`[stale]` en el log, `stale_sources` en `data/last_run.json`)— y `1` cuando no hay nada publicable o cuando un `normalize()` falla, porque eso es un bug de parser y no una caída de red. La evidencia de cada fuente caída queda en `data/raw/<fuente>.error.json`.
+`scripts/daily.sh` corre el pipeline desde la raíz del repo y agrega la salida a `logs/daily.log` (crea `logs/` si falta). Sale con el código del pipeline: `0` cuando escribió el snapshot —aunque alguna fuente haya usado sus datos previos (`[stale]` en el log, `stale_sources` en `data/last_run.json`)— y `1` cuando no hay nada publicable o cuando un `normalize()` falla, porque eso es un bug de parser y no una caída de red. La evidencia de cada fuente caída queda en `data/raw/<fuente>.error.json`. Si el run no tiene los crudos previos (el directorio `data/raw/` no se versiona, así que un checkout de CI arranca vacío), la fuente atrasada conserva los eventos que ya publicó el snapshot `data/events_normalized.json`.
 
 El schedule no se instala solo; ejemplos:
 

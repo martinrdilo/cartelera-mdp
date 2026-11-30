@@ -37,6 +37,7 @@ from collectors import (
     venti,
 )
 from lib.dedupe import cluster_events
+from lib.schema import Event
 from lib.venues import resolve, resolve_event
 
 ROOT = Path(__file__).resolve().parent
@@ -162,19 +163,48 @@ def _previous_records(raw_dir, sources):
     return records, missing
 
 
-def _recover_sources(modules, raw_by_module, errors, raw_dir):
-    """Fall back to the last good raw data of every source whose collector failed.
+def _previous_events(data_dir, sources):
+    """Load the events an earlier run published for `sources`.
 
-    A collection failure is an outage, not a parser bug, so the previous
-    records of a failed source keep flowing through normalize(). Returns the
-    recovered raw data, `stale` (source -> collection error) and `failed`, the
-    sources with no previous data (also source -> error).
+    The raw dumps live in a gitignored directory, so a CI checkout starts with
+    no previous records at all: the only previous data it carries is the
+    committed snapshot. Reading it back keeps a source that is unreachable from
+    the runner (a blocked IP, a closed API) inside the published agenda.
+    """
+    try:
+        payload = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(payload, list):
+        return []
+    known = set(sources)
+    events = []
+    for entry in payload:
+        if not isinstance(entry, dict) or entry.get("source") not in known:
+            continue
+        try:
+            events.append(Event(**entry))
+        except TypeError:  # a snapshot from an older shape: skip that row
+            continue
+    return events
+
+
+def _recover_sources(modules, raw_by_module, errors, raw_dir, data_dir):
+    """Keep a failed source's last good data flowing instead of dropping it.
+
+    A collection failure is an outage, not a parser bug. The previous raw dump
+    is normalized again when it exists; a CI checkout carries none (the raw
+    directory is gitignored), so the events the committed snapshot already
+    published are reused instead. Returns the recovered raw data, the events
+    recovered straight from the snapshot, and `stale`/`failed`, both mapping a
+    source to its collection error.
     """
     if not errors:
-        return raw_by_module, {}, {}
+        return raw_by_module, {}, {}, {}
 
     modules_by_name = dict(modules)
     recovered = dict(raw_by_module)
+    events_by_module = {}
     stale = {}
     failed = {}
     for name, exc in errors.items():
@@ -182,12 +212,17 @@ def _recover_sources(modules, raw_by_module, errors, raw_dir):
         records, missing = _previous_records(raw_dir, sources)
         if records:
             recovered[name] = records
+        else:
+            events = _previous_events(data_dir, sources)
+            if events:
+                events_by_module[name] = events
+                missing = []
         for source in sources:
-            if source in missing:
-                failed[source] = exc
-            else:
+            if records or name in events_by_module:
                 stale[source] = exc
-    return recovered, stale, failed
+            else:
+                failed[source] = exc
+    return recovered, events_by_module, stale, failed
 
 
 def _materialise_venues(events):
@@ -232,13 +267,14 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     raw_dir = data_dir / "raw"
 
     raw_by_module, collect_errors = _collect_all(modules)
-    raw_by_module, stale, failed = _recover_sources(
-        modules, raw_by_module, collect_errors, raw_dir
+    raw_by_module, events_by_module, stale, failed = _recover_sources(
+        modules, raw_by_module, collect_errors, raw_dir, data_dir
     )
     normalized_by_module, normalize_errors = _normalize_all(
         [(name, module) for name, module in modules if name in raw_by_module],
         raw_by_module,
     )
+    normalized_by_module.update(events_by_module)
     failed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     raw_records = [record for records in raw_by_module.values() for record in records]
     events = [event for module_events in normalized_by_module.values() for event in module_events]

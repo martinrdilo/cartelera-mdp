@@ -328,3 +328,36 @@ class TestCollectConcurrency:
 
         assert list(raw) == ["good"]
         assert set(errors) == {"bad"}
+
+
+def test_a_failed_source_keeps_its_events_from_the_committed_snapshot(tmp_path, capsys):
+    # In CI the raw dumps are gitignored, so the previous records never exist:
+    # the fallback has to read the events the snapshot already published.
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "events_normalized.json").write_text(
+        json.dumps(
+            [
+                _event(
+                    source="bad",
+                    event_id="kept-1",
+                    title="Kept from the snapshot",
+                    day="2026-11-14",
+                ).to_dict()
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    exit_code = run_pipeline.run(
+        modules=(("good", GoodCollector), ("down", FailingCollector)),
+        data_dir=data_dir,
+    )
+
+    assert exit_code == 0
+    events = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    titles = sorted(event["title"] for event in events)
+    assert titles == ["Dante Spinetta", "Kept from the snapshot"]
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert "bad" in last_run["stale_sources"]
+    assert "using previous data" in capsys.readouterr().err
