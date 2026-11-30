@@ -495,6 +495,18 @@ class TestNormalize:
 
         assert [event.date_start for event in events] == ["2026-10-05"]
 
+    def test_dropped_records_are_reported_on_stderr(self, capsys):
+        # A partial loss keeps the run green, so it must at least be visible.
+        colon.normalize([_record(month=10, day=5), _record(month=None, day=7), _record(month=2, day=31)])
+
+        err = capsys.readouterr().err
+        assert "[colon] dropped 2 of 3 records without a resolvable date" in err
+
+    def test_nothing_is_reported_when_every_record_resolves(self, capsys):
+        colon.normalize([_record(month=10, day=5)])
+
+        assert capsys.readouterr().err == ""
+
     def test_raising_when_no_record_has_a_resolvable_date(self):
         # 0 events must never come back silently: the run has to fail loudly.
         with pytest.raises(ValueError, match="resolvable date"):

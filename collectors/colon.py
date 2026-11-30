@@ -15,6 +15,7 @@ month anywhere raises instead of emitting records ``normalize()`` would drop.
 
 import hashlib
 import re
+import sys
 from datetime import date
 
 import requests
@@ -253,9 +254,11 @@ def collect():
 def normalize(records):
     events = []
     today = date.today()
+    dropped = 0
     for record in records:
         resolved = _resolve_date(record["month"], record["day"], today)
         if resolved is None:
+            dropped += 1
             continue
         iso = resolved.isoformat()
         price_lines = record.get("price_lines") or []
@@ -294,6 +297,11 @@ def normalize(records):
                 city=CITY,
                 raw_url=LIST_URL,
             )
+        )
+    if dropped and events:
+        print(
+            f"[colon] dropped {dropped} of {len(records)} records without a resolvable date",
+            file=sys.stderr,
         )
     if records and not events:
         # 0 events out of a non-empty page is the silent-loss bug: the raw

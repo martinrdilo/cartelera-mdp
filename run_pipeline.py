@@ -274,7 +274,7 @@ def _previous_counts(data_dir):
             source: int(entry["normalized"])
             for source, entry in previous["sources"].items()
         }
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
         return {}
 
 

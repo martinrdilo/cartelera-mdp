@@ -433,6 +433,19 @@ def test_a_source_that_shrinks_to_under_half_is_flagged_without_failing_the_run(
     assert "[warn] good: 1 events, down from 10" in capsys.readouterr().err
 
 
+def test_an_unreadable_previous_last_run_never_aborts_the_run(tmp_path):
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    # json.loads turns 1e999 into inf, and int(inf) overflows.
+    (data_dir / "last_run.json").write_text(
+        '{"sources": {"good": {"normalized": 1e999}}}', encoding="utf-8"
+    )
+
+    assert run_pipeline.run(modules=(("good", GoodCollector),), data_dir=data_dir) == 0
+    last_run = json.loads((data_dir / "last_run.json").read_text(encoding="utf-8"))
+    assert last_run["shrunk_sources"] == {}
+
+
 def test_a_known_source_that_disappears_counts_as_shrunk_to_zero(tmp_path):
     class EmptyCollector:
         SOURCE = "quiet"
