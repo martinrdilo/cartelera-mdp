@@ -37,6 +37,7 @@ from collectors import (
     venti,
 )
 from lib.dedupe import cluster_events
+from lib.schema import Event
 from lib.venues import resolve, resolve_event
 
 ROOT = Path(__file__).resolve().parent
@@ -162,19 +163,49 @@ def _previous_records(raw_dir, sources):
     return records, missing
 
 
-def _recover_sources(modules, raw_by_module, errors, raw_dir):
-    """Fall back to the last good raw data of every source whose collector failed.
+def _previous_events(data_dir, sources):
+    """Load the events an earlier run published for `sources`.
 
-    A collection failure is an outage, not a parser bug, so the previous
-    records of a failed source keep flowing through normalize(). Returns the
-    recovered raw data, `stale` (source -> collection error) and `failed`, the
-    sources with no previous data (also source -> error).
+    The raw dumps live in a gitignored directory, so a CI checkout starts with
+    no previous records at all: the only previous data it carries is the
+    committed snapshot. Reading it back keeps a source that is unreachable from
+    the runner (a blocked IP, a closed API) inside the published agenda.
+    """
+    try:
+        payload = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(payload, list):
+        return []
+    known = set(sources)
+    events = []
+    for entry in payload:
+        if not isinstance(entry, dict) or entry.get("source") not in known:
+            continue
+        try:
+            events.append(Event(**entry))
+        except TypeError:  # a snapshot from an older shape: skip that row
+            continue
+    return events
+
+
+def _recover_sources(modules, raw_by_module, errors, raw_dir, data_dir):
+    """Keep a failed source's last good data flowing instead of dropping it.
+
+    A collection failure is an outage, not a parser bug. The previous raw dump
+    is normalized again when it exists; a CI checkout carries none (the raw
+    directory is gitignored), so the events the committed snapshot already
+    published are reused instead. Both decisions are per source, because one
+    module can publish several. Returns the recovered raw data, the events
+    recovered straight from the snapshot, and `stale`/`failed`, both mapping a
+    source to its collection error.
     """
     if not errors:
-        return raw_by_module, {}, {}
+        return raw_by_module, {}, {}, {}
 
     modules_by_name = dict(modules)
     recovered = dict(raw_by_module)
+    events_by_module = {}
     stale = {}
     failed = {}
     for name, exc in errors.items():
@@ -183,11 +214,16 @@ def _recover_sources(modules, raw_by_module, errors, raw_dir):
         if records:
             recovered[name] = records
         for source in sources:
-            if source in missing:
-                failed[source] = exc
-            else:
+            if source not in missing:
                 stale[source] = exc
-    return recovered, stale, failed
+                continue
+            events = _previous_events(data_dir, (source,))
+            if events:
+                events_by_module.setdefault(name, []).extend(events)
+                stale[source] = exc
+            else:
+                failed[source] = exc
+    return recovered, events_by_module, stale, failed
 
 
 def _materialise_venues(events):
@@ -232,13 +268,19 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     raw_dir = data_dir / "raw"
 
     raw_by_module, collect_errors = _collect_all(modules)
-    raw_by_module, stale, failed = _recover_sources(
-        modules, raw_by_module, collect_errors, raw_dir
+    fresh_modules = dict(raw_by_module)
+    raw_by_module, events_by_module, stale, failed = _recover_sources(
+        modules, raw_by_module, collect_errors, raw_dir, data_dir
     )
     normalized_by_module, normalize_errors = _normalize_all(
         [(name, module) for name, module in modules if name in raw_by_module],
         raw_by_module,
     )
+    for name, recovered_events in events_by_module.items():
+        # Extend, never replace: a module can publish several sources and one
+        # of them may come from its previous raw dump while another only has
+        # the events the snapshot already carried.
+        normalized_by_module.setdefault(name, []).extend(recovered_events)
     failed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     raw_records = [record for records in raw_by_module.values() for record in records]
     events = [event for module_events in normalized_by_module.values() for event in module_events]
@@ -246,9 +288,6 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     if normalize_errors:
         # A raising normalize() is a parser bug, not an outage: abort.
         return _abort({**failed, **stale, **normalize_errors}, raw_dir, failed_at)
-    if failed and not raw_records:
-        # Total outage: no fresh data and no previous data to fall back to.
-        return _abort(failed, raw_dir, failed_at)
     if not events:
         # The guard reads the normalized events, not the raw records: a source
         # can return records that carry no usable date, and a silent breakage
@@ -334,6 +373,11 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     )
     print(f"venues resolved: {venue_stats['resolved']}/{len(events)}")
     print(f"duration: {duration}s")
+    if not fresh_modules:
+        # Every collector failed: this run published the last good data, a
+        # degraded success rather than a failed run. The outage stays visible
+        # in the log and in last_run.json's stale_sources.
+        print("[stale] every source: published the last good data", file=sys.stderr)
     for cluster in clusters:
         title = cluster["events"][0]["title"]
         sources = sorted({event["source"] for event in cluster["events"]})
