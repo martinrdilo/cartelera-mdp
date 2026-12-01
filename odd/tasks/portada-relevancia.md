@@ -16,7 +16,7 @@ Rama: `feat/portada-relevancia` (desde `main` cb302b6) · Runner: `.venv/bin/pyt
 ## Tasks
 
 - T1 — Tiers de sala, `relevance()`, Destacados por relevancia y `editorial.json`. `S1 S2 S3 S4` · hecho · 4c49c9e
-- T2 — Fila "Grandes shows de la temporada" con filtro `big` en cliente, sin fila Gratis, encabezado y docs. `S5 S6 S7` · pendiente
+- T2 — Fila "Grandes shows de la temporada" con filtro `big` en cliente, sin fila Gratis, encabezado y docs. `S5 S6 S7` · hecho (sin commit)
 
 ## Log
 
@@ -24,3 +24,5 @@ Rama: `feat/portada-relevancia` (desde `main` cb302b6) · Runner: `.venv/bin/pyt
 - L2 (2026-11-30): propuesta del agente (tiers de sala, puntaje de relevancia, editorial.json, Gratis como chip). Respuesta: "dale, hacelo." Se toman las recomendaciones del agente en las tres decisiones abiertas. No se reintroduce "Este finde"/"Esta semana" por la decisión previa de agenda-liviana S1.
 - L3: T1 = 4c49c9e (468 líneas, ~84 son el JSON de salas: pasa el corte de ~400). Destacados con el snapshot del 30/11: Luciano Pereyra, Cruzando el Charco (Arena), Iván Noble, Skay, Liliana Felipe, Banda Sinfónica, Dennis Chambers, Perfume Casino. Corte del slice: T1 solo; T2 en commit aparte.
 - L4: decisión de T2: `hide` saca el evento de las filas, pero "Ver todos" de Grandes puede mostrarlo en la agenda (hide no toca la agenda, S4). Es la única excepción a "Ver todos = lo que muestra la fila".
+- L5 (2026-11-30, T2): "Grandes shows de la temporada" reemplaza al riel de Verano. `is_big(event, cutoffs)` = afiche + link de entradas + pago + (sala grande o `relevance` ≥ `BIG_RELEVANCE` = 40); candidatos posteriores al finde, ordenados por relevancia (desempate fecha, hora, título), tope 12 y subtítulo con el total de candidatos y el mes del primero. "Ver todos" pide `big` + `from:<primera fecha de todos los candidatos>` (no solo de las 12 tarjetas) y cada fila de la agenda publica `data-big`. Se va la fila Gratis (sigue como chip) y el ancla "Verano" pasa a "Grandes"; el filtro `flyer`, que solo alimentaba Verano, se elimina de filas, `filter.js` y `app.js`. `hide` saca al evento de ambos rieles (L4). Build con `--today 2026-11-30`: el encabezado queda Agenda/Salas/Grandes y se renderiza solo Grandes (62 shows · desde Diciembre 2026 · entradas a la venta; primeras tarjetas Solomun, Camelphat, Volkoder & Son of Son, Argy, Seru Girán por Lebón y Aznar, No Te Va Gustar, Miss Monique at Mute). 1014 tests en verde.
+- L6 (2026-11-30, revisión del padre): con el snapshot real, Mute Club ocupaba 7 de 12 tarjetas de Grandes. Se agrega `spread_by_venue` (máximo 2 por sala en la primera pasada, relleno después) con su test. Fila resultante: Solomun, Camelphat, Seru Girán, No Te Va Gustar, The Police Men, Ian Lucas, Loco Dice, Los Abuelos de la Nada, Flor Bertotti… Verificado en el navegador: "Ver todos" deja 62 eventos ("Desde el 7/12 · Grandes shows"), nav Agenda/Salas/Grandes. Suite: 1015 passed.

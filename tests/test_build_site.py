@@ -1387,11 +1387,11 @@ class TestRedesignMarkup:
 
     def test_events_without_poster_get_a_typographic_thumb(self, tmp_path):
         # S3: the fallback tile spells the event title, not its initials.
-        _, html, _, _, _ = self.build(tmp_path)
+        _, html, _, _, payload = self.build(tmp_path)
         assert "row__thumb--type" in html
         assert "feature__fallback" in html or "feature__poster" in html
         assert "data-initials" not in html
-        titles = re.findall(r'data-flyer="0"[^>]*data-title="([^"]*)"', html)
+        titles = [event["title"] for event in payload["events"] if not event["image_url"]]
         assert titles, "the snapshot should have events without a flyer"
         tiles = re.findall(
             r'class="row__thumb row__thumb--type t\d" aria-hidden="true"><b>([^<]*)</b>', html
@@ -1467,13 +1467,15 @@ class TestRedesignMarkup:
         assert re.findall(r'href="([^"]+)"', nav) == [
             "#agenda",
             "#sala-trigger",
-            "#r-gratis",
-            "#r-verano",
+            "#r-grandes",
         ]
-        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Salas", "Gratis", "Verano"]
-        # Agenda and Salas already resolve; Gratis/Verano wait for the rails (T4).
+        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Salas", "Grandes"]
+        # Agenda and Salas already resolve; Grandes waits for its rail (T4).
         assert 'id="agenda"' in html
         assert 'id="sala-trigger"' in html
+        assert 'id="r-grandes"' in html
+        # S6: Gratis is an agenda chip, never a header anchor.
+        assert 'href="#r-gratis"' not in nav
         assert 'id="search"' in header
         assert 'placeholder="Banda, sala o dirección"' in header
         assert re.search(r'<kbd[^>]*aria-hidden="true">/</kbd>', header)
@@ -2269,6 +2271,27 @@ def rail_event(day, index=1, today=RAIL_TODAY, **overrides):
     return build_site.merge_members([make_member("articket", **fields)], empty_index(), today)
 
 
+RAIL_VENUES = [{"id": "arena", "name": "Arena", "aliases": ["Arena"], "tier": "grande"}]
+
+
+def grandes_event(day, index=1, **overrides):
+    """One paid show with a poster and a ticket in a big venue."""
+    fields = dict(
+        source_event_id=f"articket-{day}-{index}",
+        title=f"Grande {day} {index}",
+        venue_name="Arena",
+        venue_raw="Arena",
+        occurrences=[day],
+        date_start=day,
+        image_url=f"https://x/{day}-{index}.jpg",
+        ticket_url=f"https://x/{day}-{index}",
+    )
+    fields.update(overrides)
+    return build_site.merge_members(
+        [make_member("articket", **fields)], build_site.venue_index(RAIL_VENUES), RAIL_TODAY
+    )
+
+
 class TestMarDeNocheT3:
     """S4: one featured event at a time, with a flyer and a blurred backdrop."""
 
@@ -2453,77 +2476,41 @@ class TestMarDeNocheT4:
             [later_session], date(2026, 12, 1), date(2026, 12, 1)
         ) == [later_session]
 
-    def test_only_three_intent_rails_are_built(self):
+    def test_only_two_intent_rails_are_built(self):
         # S1: "Este finde" repeated the agenda's default view and the venue
-        # rail was arbitrary; both are gone.
+        # rail was arbitrary; both are gone. S6: Gratis left the portada.
         tonight = [rail_event("2026-11-28", index) for index in range(1, 4)]
         free = [rail_event("2026-12-02", index, is_free=True) for index in range(4, 7)]
-        summer = [
-            rail_event("2026-12-05", index, image_url="https://x/p.jpg", ticket_url="https://x/t")
-            for index in range(7, 10)
+        season = [
+            grandes_event(day, index)
+            for index, day in enumerate(("2026-12-12", "2026-12-19", "2026-12-26"), start=7)
         ]
-        rails = build_site.select_rails(tonight + free + summer, self.TODAY)
-        assert [rail["id"] for rail in rails] == ["r-noche", "r-gratis", "r-verano"]
-        assert not hasattr(build_site, "_finde_rail")
-        assert not hasattr(build_site, "_sala_rail")
-
-    def test_gratis_keeps_only_free_events(self):
-        free = [rail_event("2026-12-02", index, is_free=True) for index in range(1, 4)]
-        paid = [rail_event("2026-12-02", index) for index in range(4, 6)]
-        gratis = self.rail(build_site.select_rails(free + paid, self.TODAY), "r-gratis")
-        assert len(gratis["events"]) == 3
-        assert all(event["is_free"] for event in gratis["events"])
-        assert gratis["filter"] == {"free": True}
-
-    def test_verano_needs_a_flyer_and_a_ticket_after_the_window(self):
-        flyer = "https://x/p.jpg"
-        ticket = "https://x/t"
-        events = [
-            rail_event("2026-12-05", 1, image_url=flyer, ticket_url=ticket),
-            rail_event("2026-12-05", 2, image_url=flyer, ticket_url=ticket),
-            rail_event("2026-12-05", 3, image_url=flyer, ticket_url=ticket),
-            rail_event("2026-12-20", 4, image_url=flyer, ticket_url=ticket),
-            rail_event("2026-12-05", 5),  # no flyer, no ticket
-            rail_event("2026-12-05", 6, image_url=flyer),  # flyer, no ticket
-            rail_event("2026-11-29", 7, image_url=flyer, ticket_url=ticket),  # inside the window
-        ]
-        verano = self.rail(build_site.select_rails(events, self.TODAY), "r-verano")
-        assert [event["dates"][0] for event in verano["events"]] == [
-            "2026-12-05",
-            "2026-12-05",
-            "2026-12-05",
-            "2026-12-20",
-        ]
-        assert verano["filter"] == {
-            "view": "from:2026-12-05",
-            "ticket": True,
-            "flyer": True,
-        }
-        assert verano["title"] == "Grandes shows de verano"
-        html = build_site.render_rail(verano)
-        assert 'data-rail-view="from:2026-12-05"' in html
-        assert 'data-rail-ticket="1"' in html
-        assert 'data-rail-flyer="1"' in html
+        rails = build_site.select_rails(tonight + free + season, self.TODAY)
+        assert [rail["id"] for rail in rails] == ["r-noche", "r-grandes"]
+        for name in ("_finde_rail", "_sala_rail", "_gratis_rail", "_verano_rail"):
+            assert not hasattr(build_site, name)
 
     def test_a_rail_with_fewer_than_three_events_is_hidden(self):
-        events = [rail_event("2026-12-20", index, is_free=True) for index in range(1, 3)]
+        events = [rail_event("2026-11-28", index) for index in range(1, 3)]
         assert build_site.select_rails(events, self.TODAY) == []
         assert build_site.render_rails([]) == ""
 
     def test_a_rail_is_capped_at_twelve_cards(self):
-        events = [rail_event("2026-12-20", index, is_free=True) for index in range(1, 16)]
-        gratis = self.rail(build_site.select_rails(events, self.TODAY), "r-gratis")
-        assert len(gratis["events"]) == build_site.RAIL_LIMIT == 12
-        html = build_site.render_rail(gratis)
+        events = [rail_event("2026-11-28", index) for index in range(1, 16)]
+        noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
+        assert len(noche["events"]) == build_site.RAIL_LIMIT == 12
+        html = build_site.render_rail(noche)
         assert html.count('class="rail-card"') == 12
 
     def test_rails_use_the_header_anchor_ids(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        for rail_id in ("r-noche", "r-gratis", "r-verano"):
+        for rail_id in ("r-noche", "r-grandes"):
             assert f'id="{rail_id}"' in html
-        assert 'id="r-finde"' not in html
-        assert 'id="r-sala"' not in html
-        assert 'href="#r-gratis"' in html and 'href="#r-verano"' in html
+        for gone in ("r-finde", "r-sala", "r-gratis", "r-verano"):
+            assert f'id="{gone}"' not in html
+        assert 'href="#r-grandes"' in html
+        # S6: the Gratis anchor and the Verano rail are gone.
+        assert 'href="#r-gratis"' not in html and 'href="#r-verano"' not in html
         # The header's Salas link and the intro shortcuts are not rails.
         assert 'href="#sala-trigger" data-sala-link' in html
         assert 'data-shortcut="weekend"' in html
@@ -2540,8 +2527,8 @@ class TestMarDeNocheT4:
 
     def test_rail_header_has_title_subtitle_ver_todos_and_arrows(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        rail = self.rail_html(html, "r-gratis")
-        assert '<h2 id="r-gratis-h">Gratis</h2>' in rail
+        rail = self.rail_html(html, "r-noche")
+        assert '<h2 id="r-noche-h">Esta noche</h2>' in rail
         assert 'class="rail__sub"' in rail
         assert 'class="rail__all" href="#agenda"' in rail
         assert 'data-dir="prev"' in rail and 'data-dir="next"' in rail
@@ -2551,7 +2538,7 @@ class TestMarDeNocheT4:
 
     def test_rail_cards_show_a_poster_and_the_meta(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        rail = self.rail_html(html, "r-gratis")
+        rail = self.rail_html(html, "r-noche")
         cards = rail.split('<article class="rail-card"')[1:]
         assert 3 <= len(cards) <= build_site.RAIL_LIMIT
         for card in cards:
@@ -2561,15 +2548,14 @@ class TestMarDeNocheT4:
             assert 'class="rail-card__venue"' in card
             assert 'class="rail-card__price' in card
             assert "loading=\"lazy\"" in card or "rail-card__poster--type" in card
-        assert 'class="rail-card__price rail-card__price--free">Gratis<' in rail
 
-    def test_verano_cards_come_by_date_with_flyer_and_ticket(self, tmp_path):
+    def test_grandes_cards_all_carry_a_poster_and_a_ticket(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        rail = self.rail_html(html, "r-verano")
+        rail = self.rail_html(html, "r-grandes")
+        assert '<h2 id="r-grandes-h">Grandes shows de la temporada</h2>' in rail
+        assert "entradas a la venta" in rail
         cards = rail.split('<article class="rail-card"')[1:]
         assert cards
-        dates = re.findall(r'data-date="(\d{4}-\d{2}-\d{2})"', rail)
-        assert dates == sorted(dates)
         for card in cards:
             assert 'data-outbound="ticket"' in card
             assert 'class="slide__bg"' not in card
@@ -2578,9 +2564,13 @@ class TestMarDeNocheT4:
 
     def test_ver_todos_maps_to_the_agenda_filter(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        assert 'data-rail-free="1"' in html
+        assert 'data-rail-big="1"' in html
+        assert re.search(r'data-rail-view="from:\d{4}-\d{2}-\d{2}"', html)
         assert re.search(r'data-rail-view="\d{4}-\d{2}-\d{2}"', html)
         assert 'data-rail-view="weekend"' not in html
+        # No rail stands for a free, ticketed or venue filter any more.
+        assert 'data-rail-free="1"' not in html
+        assert 'data-rail-ticket="1"' not in html
         assert "data-rail-venue=" not in html
 
     def test_rails_stay_visible_when_a_filter_or_search_is_active(self, tmp_path):
@@ -2616,7 +2606,7 @@ class TestMarDeNocheT4:
 
     def test_ver_todos_is_an_anchor_without_javascript(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        for rail_id in ("r-noche", "r-gratis"):
+        for rail_id in ("r-noche", "r-grandes"):
             rail = self.rail_html(html, rail_id)
             assert '<a class="rail__all" href="#agenda"' in rail
 
@@ -2641,8 +2631,9 @@ class TestMarDeNocheT7:
     F1 header anchors follow the rails that render (and now stay plain links,
     because nothing hides a rail); F2 one live region, silent on load; F3 a
     truthful persistence comment; F4 no unused `today` in the hero/rail
-    renderers; F5 the Verano "Ver todos" asks for a flyer like the rail; F6
-    the rail arrows recover after a resize (the rails never leave the flow).
+    renderers; F5 the Grandes "Ver todos" asks for exactly the rows its rail
+    shows; F6 the rail arrows recover after a resize (the rails never leave
+    the flow).
     """
 
     TODAY = date(2026, 11, 28)
@@ -2664,15 +2655,15 @@ class TestMarDeNocheT7:
     # F1 -------------------------------------------------------------------
 
     def test_header_offers_only_the_rails_that_render(self):
-        both = self.nav(build_site.render_header([{"id": "r-gratis"}, {"id": "r-verano"}]))
-        assert 'href="#r-gratis"' in both and 'href="#r-verano"' in both
+        with_grandes = self.nav(build_site.render_header([{"id": "r-noche"}, {"id": "r-grandes"}]))
+        assert 'href="#r-grandes"' in with_grandes
+        assert re.findall(r'>([^<>]+)</a>', with_grandes) == ["Agenda", "Salas", "Grandes"]
         # An absent rail leaves no anchor behind.
-        without_gratis = self.nav(build_site.render_header([{"id": "r-verano"}]))
-        assert 'href="#r-gratis"' not in without_gratis
-        assert 'href="#r-verano"' in without_gratis
-        without_verano = self.nav(build_site.render_header([{"id": "r-gratis"}]))
-        assert 'href="#r-verano"' not in without_verano
-        assert 'href="#r-gratis"' in without_verano
+        without_grandes = self.nav(build_site.render_header([{"id": "r-noche"}]))
+        assert 'href="#r-grandes"' not in without_grandes
+        # S6: Gratis lives in the agenda chips; it never returns to the header.
+        assert 'href="#r-gratis"' not in with_grandes
+        assert 'href="#r-verano"' not in with_grandes
         bare = self.nav(build_site.render_header([]))
         assert re.findall(r'href="([^"]+)"', bare) == ["#agenda", "#sala-trigger"]
 
@@ -2683,13 +2674,13 @@ class TestMarDeNocheT7:
     def test_rail_anchors_are_plain_links_now_that_the_rails_never_hide(self, tmp_path):
         _, html, _, app_js, _ = self.build(tmp_path)
         nav = self.nav(html)
-        assert re.findall(r'<a href="#r-(gratis|verano)"[^>]*>', nav) == ["gratis", "verano"]
+        assert re.findall(r'<a href="#r-([a-z]+)"[^>]*>', nav) == ["grandes"]
         # Nothing hides the rail, so the anchor has nothing to clear first.
         assert "data-rail-link" not in html
         assert 'querySelectorAll("[data-rail-link]")' not in app_js
-        # The rail sections keep the ids the header points at, and the plain
-        # anchors still jump without JavaScript.
-        assert 'id="r-gratis"' in html and 'id="r-verano"' in html
+        # The rail section keeps the id the header points at, and the plain
+        # anchor still jumps without JavaScript.
+        assert 'id="r-grandes"' in html
 
     # F2 -------------------------------------------------------------------
 
@@ -2729,35 +2720,34 @@ class TestMarDeNocheT7:
 
     # F5 -------------------------------------------------------------------
 
-    def test_every_agenda_row_publishes_its_flyer_state(self, tmp_path):
-        _, html, _, _, payload = self.build(tmp_path)
-        has_flyer = {event["id"]: bool(event["image_url"]) for event in payload["events"]}
+    def test_every_agenda_row_publishes_its_big_flag(self, tmp_path):
+        _, html, _, _, _ = self.build(tmp_path)
+        events, _, _ = build_site.collect_site_events(DATA_DIR, self.TODAY)
+        cutoffs = build_site.price_cutoffs(events)
+        is_big = {event["slug"]: build_site.is_big(event, cutoffs) for event in events}
         rows = re.findall(r'<article class="row" data-row data-id="([^"]+)"([^>]*)>', html)
         assert rows
         for event_id, attrs in rows:
-            flag = re.search(r'data-flyer="([01])"', attrs)
-            assert flag, f"row {event_id} has no flyer flag"
-            assert flag.group(1) == ("1" if has_flyer[event_id] else "0")
-        assert any(has_flyer.values()) and not all(has_flyer.values())
+            flag = re.search(r'data-big="([01])"', attrs)
+            assert flag, f"row {event_id} has no big flag"
+            assert flag.group(1) == ("1" if is_big[event_id] else "0")
+        assert any(is_big.values()) and not all(is_big.values())
 
-    def test_verano_ver_todos_asks_for_flyer_ticket_and_first_date(self):
-        flyer, ticket = "https://x/p.jpg", "https://x/t"
+    def test_grandes_ver_todos_asks_for_big_from_the_first_date(self):
         events = [
-            rail_event("2026-12-05", index, image_url=flyer, ticket_url=ticket)
-            for index in range(1, 4)
+            grandes_event(day, index)
+            for index, day in enumerate(("2026-12-05", "2026-12-12", "2026-12-19"), start=1)
         ]
-        verano = next(
-            rail for rail in build_site.select_rails(events, self.TODAY) if rail["id"] == "r-verano"
+        grandes = next(
+            rail for rail in build_site.select_rails(events, self.TODAY) if rail["id"] == "r-grandes"
         )
-        assert verano["filter"] == {
-            "view": "from:2026-12-05",
-            "ticket": True,
-            "flyer": True,
-        }
-        html = build_site.render_rail(verano)
+        assert grandes["filter"] == {"view": "from:2026-12-05", "big": True}
+        html = build_site.render_rail(grandes)
         assert 'data-rail-view="from:2026-12-05"' in html
-        assert 'data-rail-ticket="1"' in html
-        assert 'data-rail-flyer="1"' in html
+        assert 'data-rail-big="1"' in html
+        # The flyer and ticket conditions the Verano rail asked for are gone.
+        assert 'data-rail-flyer="1"' not in html
+        assert 'data-rail-ticket="1"' not in html
 
 
 class TestAgendaLiviana:

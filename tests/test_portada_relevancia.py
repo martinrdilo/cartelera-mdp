@@ -100,6 +100,134 @@ def poster(venue, day="2026-12-04", index=1, **overrides):
     return event(venue, day, index, **overrides)
 
 
+class TestBigShowPredicate:
+    """S5: the gate the "Grandes shows" rail and the agenda row share."""
+
+    CUTOFFS = TestRelevance.CUTOFFS
+
+    def test_the_threshold_is_a_named_constant(self):
+        assert build_site.BIG_RELEVANCE == 40
+
+    def test_a_big_venue_paid_show_with_a_flyer_and_a_ticket_is_big(self):
+        assert build_site.is_big(poster("Arena"), self.CUTOFFS) is True
+
+    def test_a_small_venue_show_reaches_big_through_relevance(self):
+        # +24 for five extra sources and +20 for the p90 price: 44.
+        crowded = poster(
+            "Bar",
+            sources=("articket", "venti", "passline", "ticketek", "municipal"),
+            price_min=70000.0,
+        )
+        assert build_site.relevance(crowded, self.CUTOFFS) == 44
+        assert build_site.is_big(crowded, self.CUTOFFS) is True
+
+    def test_a_show_one_point_below_the_threshold_is_not_big(self):
+        almost = poster(
+            "Bar",
+            sources=("articket", "venti", "passline", "ticketek", "municipal"),
+            price_min=40000.0,
+        )
+        assert build_site.relevance(almost, self.CUTOFFS) == 36
+        assert build_site.is_big(almost, self.CUTOFFS) is False
+
+    def test_a_free_show_is_never_big(self):
+        assert build_site.is_big(poster("Arena", is_free=True), self.CUTOFFS) is False
+
+    def test_a_show_without_a_flyer_is_never_big(self):
+        assert build_site.is_big(poster("Arena", image_url=None), self.CUTOFFS) is False
+
+    def test_a_show_without_a_ticket_link_is_never_big(self):
+        assert build_site.is_big(poster("Arena", ticket_url=None), self.CUTOFFS) is False
+
+
+class TestGrandesRail:
+    """S5/S6: "Grandes shows de la temporada" replaces the Verano rail."""
+
+    def rail(self, events, editorial=None):
+        rails = build_site.select_rails(events, TODAY, editorial=editorial)
+        return next((rail for rail in rails if rail["id"] == "r-grandes"), None)
+
+    def test_the_rail_is_the_season_after_this_weekend(self):
+        # The weekend window for TODAY is Thu 3..Sun 6 December.
+        weekend = poster("Arena", "2026-12-05", 1)
+        season = [
+            poster("Arena", day, index)
+            for index, day in enumerate(("2026-12-12", "2026-12-19", "2026-12-26"), start=2)
+        ]
+        rail = self.rail([weekend] + season)
+        assert rail["title"] == "Grandes shows de la temporada"
+        shown = [event["slug"] for event in rail["events"]]
+        assert weekend["slug"] not in shown
+        assert shown == [event["slug"] for event in season]
+
+    def test_one_venue_takes_at_most_two_cards_before_the_rest(self):
+        arena = [poster("Arena", f"2026-12-{10 + i}", i, price_min=70000.0) for i in range(5)]
+        # media 15 + one extra source 8 + p90 price 20 = 43: big, but below the arena's 60.
+        teatro = [
+            poster("Teatro", f"2026-12-{20 + i}", 10 + i, sources=("articket", "venti"), price_min=70000.0)
+            for i in range(3)
+        ]
+        shown = [event["slug"] for event in self.rail(arena + teatro)["events"]]
+        assert shown == (
+            [event["slug"] for event in arena[:2]]
+            + [event["slug"] for event in teatro[:2]]
+            + [event["slug"] for event in arena[2:]]
+            + [event["slug"] for event in teatro[2:]]
+        )
+
+    def test_the_rail_sorts_by_relevance_not_by_date(self):
+        soon = poster("Arena", "2026-12-12", 1)  # a grande venue: 40
+        far = poster("Arena", "2027-01-20", 2, price_min=70000.0)  # +20: 60
+        middle = poster("Arena", "2026-12-26", 3)  # a grande venue: 40
+        rail = self.rail([soon, far, middle])
+        assert [event["slug"] for event in rail["events"]] == [
+            far["slug"],
+            soon["slug"],
+            middle["slug"],
+        ]
+
+    def test_a_hidden_show_leaves_both_rails(self):
+        tonight = [event("Bar", "2026-11-30", index) for index in range(1, 5)]
+        season = [
+            poster("Arena", day, index)
+            for index, day in enumerate(
+                ("2026-12-12", "2026-12-19", "2026-12-26", "2027-01-02"), start=5
+            )
+        ]
+        hidden = [tonight[0]["slug"], season[0]["slug"]]
+        rails = build_site.select_rails(
+            tonight + season, TODAY, editorial={"pin": [], "hide": hidden}
+        )
+        assert [rail["id"] for rail in rails] == ["r-noche", "r-grandes"]
+        for rail in rails:
+            assert not {event["slug"] for event in rail["events"]} & set(hidden)
+
+    def test_ver_todos_asks_for_big_shows_from_the_first_candidate(self):
+        late = [
+            poster("Arena", "2027-01-10", index, price_min=70000.0) for index in range(1, 13)
+        ]
+        early = poster("Arena", "2026-12-10", 99)  # the 13th candidate
+        rail = self.rail(late + [early])
+        assert len(rail["events"]) == build_site.RAIL_LIMIT == 12
+        assert early["slug"] not in [event["slug"] for event in rail["events"]]
+        # The date comes from every candidate, not only from the capped cards.
+        assert rail["filter"] == {"view": "from:2026-12-10", "big": True}
+        assert rail["subtitle"] == "13 shows · desde Diciembre 2026 · entradas a la venta"
+        html = build_site.render_rail(rail)
+        assert 'data-rail-view="from:2026-12-10"' in html
+        assert 'data-rail-big="1"' in html
+        assert 'data-rail-flyer="1"' not in html
+
+    def test_a_thin_grande_rail_is_not_rendered(self):
+        two = [poster("Arena", "2026-12-12", 1), poster("Arena", "2026-12-13", 2)]
+        assert self.rail(two) is None
+
+    def test_free_shows_alone_never_make_a_rail(self):
+        # S6: Gratis left the portada; its events are still in the agenda.
+        free = [event("Bar", "2026-12-12", index, is_free=True) for index in range(1, 4)]
+        assert self.rail(free) is None
+
+
 class TestFeaturedByRelevance:
     def test_a_bigger_later_show_beats_a_smaller_sooner_one(self):
         small = poster("Bar", "2026-12-01")

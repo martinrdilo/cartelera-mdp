@@ -87,7 +87,7 @@
     ticket: storedTicketOnly(),
     venue: null,
     query: "",
-    flyer: false,
+    big: false,
   };
   var autoSwitched = false;
 
@@ -116,15 +116,16 @@
     return filterReady ? Filter.inView(row, view, data.windows) : true;
   }
 
-  /* What narrows the agenda: the chips, the sala and the query. The day or
-     month view is a position in the agenda, not a filter. */
+  /* What narrows the agenda: the chips, the sala, the query and the big
+     condition a rail may have applied. The day or month view is a position
+     in the agenda, not a filter. */
   function activeFilters() {
     return (
       state.free ||
       state.ticket ||
       Boolean(state.venue) ||
       Boolean(state.query) ||
-      state.flyer
+      state.big
     );
   }
 
@@ -143,11 +144,13 @@
     );
   }
 
-  /* The flyer condition only ever comes from the Verano rail, whose cards all
-     carry a poster. Any direct control drops it, so a stale flyer filter can
-     never keep an event hidden without a visible chip to turn it off. */
-  function clearFlyer() {
-    state.flyer = false;
+  /* The big condition only ever comes from the Grandes rail, whose cards are
+     all big shows. Any direct control drops it, so a stale big filter can
+     never keep an event hidden without a visible chip to turn it off. Like
+     the flyer condition it replaces, it is not one of the chips counted in
+     the mobile badge. */
+  function clearBig() {
+    state.big = false;
   }
 
   function motionBehavior() {
@@ -340,6 +343,7 @@
     var parts = [viewSummary()];
     if (state.free) parts.push("Gratis");
     if (state.ticket) parts.push("Con entrada online");
+    if (state.big) parts.push("Grandes shows");
     if (state.venue) parts.push(venueLabel());
     return parts.join(" · ");
   }
@@ -510,7 +514,7 @@
     state.venue = null;
     state.query = "";
     state.view = defaultView;
-    clearFlyer();
+    clearBig();
     searchInputs.forEach(function (input) {
       input.value = "";
     });
@@ -525,7 +529,7 @@
     button.addEventListener("click", function () {
       var view = button.dataset.view;
       state.view = state.view === view && view !== "all" ? "all" : view;
-      clearFlyer();
+      clearBig();
       render("view");
       scrollToAgenda();
     });
@@ -535,7 +539,7 @@
     option.addEventListener("click", function () {
       var view = "month:" + option.dataset.month;
       state.view = state.view === view ? "all" : view;
-      clearFlyer();
+      clearBig();
       closePop(monthPop);
       render("month");
       scrollToAgenda();
@@ -546,7 +550,7 @@
   if (freeButton) {
     freeButton.addEventListener("click", function () {
       state.free = !state.free;
-      clearFlyer();
+      clearBig();
       render("free");
       scrollToAgenda();
     });
@@ -556,7 +560,7 @@
     ticketButton.addEventListener("click", function () {
       state.ticket = !state.ticket;
       persistTicketOnly(state.ticket);
-      clearFlyer();
+      clearBig();
       render("ticket");
       scrollToAgenda();
     });
@@ -566,7 +570,7 @@
     option.addEventListener("click", function () {
       var venue = option.dataset.venue || null;
       state.venue = state.venue === venue ? null : venue;
-      clearFlyer();
+      clearBig();
       closePop(salaPop);
       render("venue");
       scrollToAgenda();
@@ -602,7 +606,7 @@
       state.ticket = false;
       persistTicketOnly(false);
       state.venue = null;
-      state.flyer = false;
+      state.big = false;
       state.query = "";
       state.view = kind === "weekend" ? "weekend" : kind === "next-weekend" ? "next-weekend" : "all";
       searchInputs.forEach(function (input) {
@@ -636,7 +640,7 @@
   if (sheetFree) {
     sheetFree.addEventListener("click", function () {
       state.free = !state.free;
-      clearFlyer();
+      clearBig();
       render("sheet-free");
     });
   }
@@ -644,14 +648,14 @@
     sheetTicket.addEventListener("click", function () {
       state.ticket = !state.ticket;
       persistTicketOnly(state.ticket);
-      clearFlyer();
+      clearBig();
       render("sheet-ticket");
     });
   }
   if (sheetSala) {
     sheetSala.addEventListener("change", function () {
       state.venue = sheetSala.value || null;
-      clearFlyer();
+      clearBig();
       render("sheet-venue");
     });
   }
@@ -675,7 +679,7 @@
     searchInputs.forEach(function (input) {
       if (input.value !== raw) input.value = raw;
     });
-    clearFlyer();
+    clearBig();
     render("search");
     /* The first character of a search is an applied control, so it lands on
        the agenda; the rest of the word only narrows it in place. */
@@ -819,7 +823,7 @@
       state.view = link.dataset.railView || "all";
       state.free = link.dataset.railFree === "1";
       state.ticket = link.dataset.railTicket === "1";
-      state.flyer = link.dataset.railFlyer === "1";
+      state.big = link.dataset.railBig === "1";
       state.venue = link.dataset.railVenue || null;
       state.query = "";
       searchInputs.forEach(function (input) {
@@ -844,7 +848,7 @@
       persistTicketOnly(false);
       state.venue = null;
       state.query = "";
-      state.flyer = false;
+      state.big = false;
       state.view = "all";
       searchInputs.forEach(function (input) {
         input.value = "";

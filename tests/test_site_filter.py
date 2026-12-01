@@ -123,40 +123,36 @@ class TestExistingFilters:
         assert filtered(ROWS, query="zzz") == [False, False, False]
 
 
-FLYER_TICKET = {
+BIG_SHOW = {
+    "big": "1",
     "ticket": "1",
     "free": "0",
-    "flyer": "1",
-    "venue": "club-tri",
-    "search": "gran show club tri",
+    "venue": "arena",
+    "search": "luciano pereyra arena",
     "date": "2026-12-05",
     "inWeekend": "0",
 }
-BARE_TICKET = {
+SMALL_SHOW = {
+    "big": "0",
     "ticket": "1",
     "free": "0",
-    "flyer": "0",
     "venue": "bendu",
-    "search": "sin afiche bendu",
+    "search": "dillom bendu",
     "date": "2026-12-05",
     "inWeekend": "0",
 }
 
 
-class TestFlyerFilter:
-    """R3-002: the Verano rail only shows shows that have a flyer, so its
-    "Ver todos" asks the agenda for exactly the same thing."""
+class TestBigFilter:
+    """S5: the Grandes rail only lists big shows, so its "Ver todos" asks the
+    agenda for exactly the same set."""
 
-    def test_a_flyer_condition_keeps_only_rows_with_a_poster(self):
-        assert filtered([FLYER_TICKET, BARE_TICKET], flyer=True) == [True, False]
+    def test_a_big_condition_keeps_only_big_rows(self):
+        assert filtered([BIG_SHOW, SMALL_SHOW], big=True) == [True, False]
 
-    def test_flyer_and_ticket_together_match_the_rail(self):
-        # TICKET predates the flyer flag: no poster attribute means no flyer.
-        assert filtered([FLYER_TICKET, BARE_TICKET, TICKET], flyer=True, ticket=True) == [
-            True,
-            False,
-            False,
-        ]
+    def test_a_row_without_the_flag_is_never_big(self):
+        # TICKET predates the big flag: no attribute means not big.
+        assert filtered([SMALL_SHOW, TICKET], big=True) == [False, False]
 
 
 class TestDayTabs:
@@ -303,16 +299,17 @@ const PAYLOAD = {
   events: [],
 };
 
-/* Three rows, one per day group, with the dataset build_site.render_row emits. */
+/* One row per day group, with the dataset build_site.render_row emits. */
 const FIXTURE_ROWS = [
-  { key: "ticket", dataset: { row: "", id: "rock-en-el-tri", date: "2026-11-21", inWeekend: "1", free: "0", venue: "club-tri", ticket: "1", flyer: "1", search: "rock en el tri club tri" } },
-  { key: "free", dataset: { row: "", id: "coro-mardelcanto", date: "2026-11-22", inWeekend: "1", free: "1", venue: "teatro-colon", ticket: "0", flyer: "0", search: "coro mardelcanto teatro colon" } },
-  { key: "plain", dataset: { row: "", id: "dillom-bendu", date: "2026-11-25", inWeekend: "0", free: "0", venue: "bendu", ticket: "0", flyer: "0", search: "dillom bendu" } },
+  { key: "ticket", dataset: { row: "", id: "rock-en-el-tri", date: "2026-11-21", inWeekend: "1", free: "0", venue: "club-tri", ticket: "1", search: "rock en el tri club tri" } },
+  { key: "free", dataset: { row: "", id: "coro-mardelcanto", date: "2026-11-22", inWeekend: "1", free: "1", venue: "teatro-colon", ticket: "0", big: "0", search: "coro mardelcanto teatro colon" } },
+  { key: "plain", dataset: { row: "", id: "dillom-bendu", date: "2026-11-25", inWeekend: "0", free: "0", venue: "bendu", ticket: "0", big: "0", search: "dillom bendu" } },
 ];
-const BARE_ROW = { key: "bare", dataset: { row: "", id: "sin-afiche", date: "2026-11-21", inWeekend: "1", free: "0", venue: "bendu", ticket: "1", flyer: "0", search: "sin afiche bendu" } };
-/* The flyer suite adds a ticketed show without a poster, the case the Verano
-   rail excludes and the plain ticket filter used to keep. */
-if (flags.indexOf("flyer") !== -1) FIXTURE_ROWS.push(BARE_ROW);
+/* The big suite adds one show the Grandes rail would list and a ticketed show
+   from a later date it leaves out: the date alone is not the condition. */
+const BIG_ROW = { key: "big", dataset: { row: "", id: "luciano-pereyra", date: "2026-11-26", inWeekend: "0", free: "0", venue: "arena", ticket: "1", big: "1", search: "luciano pereyra arena" } };
+const LATE_ROW = { key: "late", dataset: { row: "", id: "no-tan-grande", date: "2026-11-27", inWeekend: "0", free: "0", venue: "bendu", ticket: "1", big: "0", search: "no tan grande bendu" } };
+if (flags.indexOf("big") !== -1) FIXTURE_ROWS.push(BIG_ROW, LATE_ROW);
 
 const documentStub = makeElement("#document");
 documentStub.documentElement = makeElement("html", {}, { lang: "es" });
@@ -467,7 +464,7 @@ const railPrev = makeElement("button", {}, { "data-dir": "prev" });
 const railNext = makeElement("button", {}, { "data-dir": "next" });
 let railTrack = null;
 if (flags.indexOf("rails") !== -1) {
-  const rail = makeElement("section", { rail: "" }, { id: "r-gratis" });
+  const rail = makeElement("section", { rail: "" }, { id: "r-grandes" });
   railTrack = makeElement("div", {}, {});
   railTrack.clientWidth = 300;
   railTrack.scrollWidth = 1200;
@@ -532,10 +529,10 @@ const railVenueLink = makeElement("a", { railAll: "", railVenue: "club-tri" }, {
 const railDayLink = makeElement("a", { railAll: "", railView: "2026-11-22" }, { href: "#agenda" });
 const railMissingLink = makeElement("a", { railAll: "", railView: "2026-11-25" }, { href: "#agenda" });
 const railFromLink = makeElement("a", { railAll: "", railView: "from:2026-11-21", railTicket: "1" }, { href: "#agenda" });
-const railFlyerLink = makeElement("a", { railAll: "", railView: "from:2026-11-21", railTicket: "1", railFlyer: "1" }, { href: "#agenda" });
-documentStub.queries["[data-rail-all]"] = [railFreeLink, railVenueLink, railDayLink, railMissingLink, railFromLink, railFlyerLink];
+const railBigLink = makeElement("a", { railAll: "", railView: "from:2026-11-26", railBig: "1" }, { href: "#agenda" });
+documentStub.queries["[data-rail-all]"] = [railFreeLink, railVenueLink, railDayLink, railMissingLink, railFromLink, railBigLink];
 
-/* The header's Gratis/Verano anchors are plain links: nothing hides a rail. */
+/* The header's Grandes anchor is a plain link: nothing hides a rail. */
 
 /* Day nav: the page marks the weekend tab active when the snapshot has a weekend. */
 const badges = {};
@@ -628,7 +625,7 @@ function clickTarget(name) {
   if (name === "rail-day") return railDayLink;
   if (name === "rail-missing") return railMissingLink;
   if (name === "rail-from") return railFromLink;
-  if (name === "rail-flyer") return railFlyerLink;
+  if (name === "rail-big") return railBigLink;
   if (name === "clear") return clearButton;
   if (name === "month-trigger") return monthTrigger;
   if (name === "month-2026-11") return monthOptions[0];
@@ -812,7 +809,7 @@ function thumbState() {
 """
 
 
-def run_app(with_filter, clicks=(), flyer=False, rails=False, carousel=False, reduce_motion=False, thumbs=False):
+def run_app(with_filter, clicks=(), big=False, rails=False, carousel=False, reduce_motion=False, thumbs=False):
     """Run `app.js` under Node; return the page state it leaves behind.
 
     `clicks` holds click targets or step dicts (search, agenda-search,
@@ -821,7 +818,7 @@ def run_app(with_filter, clicks=(), flyer=False, rails=False, carousel=False, re
     """
     mode = "with-filter" if with_filter else "without-filter"
     for flag, enabled in (
-        ("flyer", flyer),
+        ("big", big),
         ("rails", rails),
         ("carousel", carousel),
         ("reduce", reduce_motion),
@@ -964,7 +961,7 @@ class TestPageWithTheFilterModule:
         page = run_app(with_filter=True, clicks=["rail-venue", "rail-free"])
         assert page["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
 
-    def test_ver_todos_verano_shows_ticketed_shows_from_its_first_date(self):
+    def test_ver_todos_with_a_ticket_condition_hides_unticketed_rows(self):
         page = run_app(with_filter=True, clicks=["2026-11-22", "rail-from"])
         assert [click["error"] for click in page["clicks"]] == [None, None]
         # The earlier day tab no longer narrows it, and only ticketed rows stay.
@@ -1172,56 +1169,63 @@ class TestAgendaFilterControls:
         assert page["clear_hidden"] is False
 
 
-class TestFlyerFilteredAgenda:
-    """R3-002: "Ver todos" of Verano must show exactly what the rail shows.
+class TestBigFilteredAgenda:
+    """S5: "Ver todos" of Grandes must show exactly what the rail shows.
 
-    The rail picks shows with a flyer and a ticket; the agenda now carries the
-    flyer flag, so the link can ask for both and leave nothing out.
+    The rail lists big shows; the agenda row now publishes its big flag, so
+    the link can ask for that condition and leave nothing out.
     """
 
-    def test_ver_todos_verano_hides_a_ticketed_show_without_a_flyer(self):
-        page = run_app(with_filter=True, flyer=True, clicks=["rail-flyer"])
+    def test_ver_todos_grandes_shows_only_big_rows_from_its_date(self):
+        page = run_app(with_filter=True, big=True, clicks=["rail-big"])
         assert page["init_error"] is None
         assert [click["error"] for click in page["clicks"]] == [None]
         assert page["rows_hidden"] == {
-            "ticket": False,
+            "ticket": True,
             "free": True,
             "plain": True,
-            "bare": True,
+            "big": False,
+            "late": True,
         }
         assert page["count"] == "1 evento"
+        assert page["summary"] == "Desde el 26/11 · Grandes shows"
+        # Like the flyer condition it replaces, it is not a visible chip.
+        assert page["sheet"]["badge_hidden"] is True
+        assert page["clear_hidden"] is False
         assert page["sections_hidden"] == {"featured": False, "rails": False}
 
-    def test_clearing_the_filters_brings_the_flyer_less_show_back(self):
-        filtered = run_app(with_filter=True, flyer=True, clicks=["rail-flyer"])
-        assert filtered["rows_hidden"]["bare"] is True
-        page = run_app(with_filter=True, flyer=True, clicks=["rail-flyer", "clear"])
+    def test_clearing_the_filters_brings_every_row_back(self):
+        filtered = run_app(with_filter=True, big=True, clicks=["rail-big"])
+        assert filtered["rows_hidden"]["late"] is True
+        page = run_app(with_filter=True, big=True, clicks=["rail-big", "clear"])
         assert [click["error"] for click in page["clicks"]] == [None, None]
         assert page["rows_hidden"] == {
             "ticket": False,
             "free": False,
             "plain": False,
-            "bare": False,
+            "big": False,
+            "late": False,
         }
-        # Limpiar filtros returns to the page's default view (the weekend),
-        # not to a filtered day the visitor may have chosen on the way.
+        # Limpiar filtros returns to the page's default view (the weekend).
         assert page["groups_hidden"]["2026-11-25"] is True
-        assert page["count"] == "3 eventos"
+        assert page["count"] == "2 eventos"
+        assert page["summary"] == "Este finde"
         assert page["sections_hidden"] == {"featured": False, "rails": False}
 
-    def test_a_direct_filter_drops_the_flyer_condition(self):
+    def test_a_direct_filter_drops_the_big_condition(self):
         # Toggling the ticket chip after "Ver todos" must not leave an
-        # invisible flyer filter behind.
-        filtered = run_app(with_filter=True, flyer=True, clicks=["rail-flyer"])
-        assert filtered["rows_hidden"]["bare"] is True
-        page = run_app(with_filter=True, flyer=True, clicks=["rail-flyer", "ticket"])
+        # invisible big filter behind.
+        filtered = run_app(with_filter=True, big=True, clicks=["rail-big"])
+        assert filtered["rows_hidden"]["big"] is False
+        page = run_app(with_filter=True, big=True, clicks=["rail-big", "ticket"])
         assert page["rows_hidden"] == {
             "ticket": False,
-            "free": False,
-            "plain": False,
-            "bare": False,
+            "free": True,
+            "plain": True,
+            "big": False,
+            "late": False,
         }
-        assert page["sections_hidden"] == {"featured": False, "rails": False}
+        assert page["summary"] == "Desde el 26/11 · Con entrada online"
 
 
 class TestFeaturedLiveRegion:

@@ -125,6 +125,9 @@ MONTH_NAV_LIMIT = 6
 RAIL_LIMIT = 12
 RAIL_MIN_EVENTS = 3
 
+# "Grandes shows": a big venue, or a show relevant enough to stand with them.
+BIG_RELEVANCE = 40
+
 
 # ---------------------------------------------------------------------------
 # Dates and windows
@@ -1023,8 +1026,9 @@ SEARCH_ICON = (
 def render_header(rails: list[dict]) -> str:
     """Sticky header: wave brand, section anchors and the search box.
 
-    Gratis and Verano only appear when their rail rendered: an anchor to a
-    section that is not on the page is a dead link.
+    Grandes only appears when its rail rendered: an anchor to a section that
+    is not on the page is a dead link. Gratis lives in the agenda chips (S6),
+    never here.
     """
     wave = (
         '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
@@ -1041,11 +1045,9 @@ def render_header(rails: list[dict]) -> str:
         # jumps to the trigger for keyboard and screen readers.
         '<a href="#sala-trigger" data-sala-link>Salas</a>',
     ]
-    if "r-gratis" in rail_ids:
+    if "r-grandes" in rail_ids:
         # Plain anchors: the rails never hide, so there is nothing to clear.
-        nav_links.append('<a href="#r-gratis">Gratis</a>')
-    if "r-verano" in rail_ids:
-        nav_links.append('<a href="#r-verano">Verano</a>')
+        nav_links.append('<a href="#r-grandes">Grandes</a>')
     return (
         '<header class="topbar">'
         '<div class="topbar__in">'
@@ -1431,6 +1433,25 @@ def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
     return score
 
 
+def is_big(event: dict, cutoffs: tuple[float, ...]) -> bool:
+    """Whether a show earns the "Grandes shows" rail.
+
+    A big venue, or a relevance of at least `BIG_RELEVANCE`; and always a paid
+    show with a poster and a purchase link, because the rail is the visual,
+    ticketed strip of the season. `cutoffs` must be the catalog-wide price
+    percentiles so the agenda row and the rail agree on the same event.
+    """
+    return bool(
+        event.get("image_url")
+        and event.get("ticket_url")
+        and not event["is_free"]
+        and (
+            event.get("venue_tier") == "grande"
+            or relevance(event, cutoffs) >= BIG_RELEVANCE
+        )
+    )
+
+
 EMPTY_EDITORIAL = {"pin": [], "hide": []}
 
 
@@ -1677,67 +1698,82 @@ def _noche_rail(events: list[dict], today: date) -> dict | None:
     }
 
 
-def _gratis_rail(events: list[dict]) -> dict | None:
-    """Every upcoming event with no entrance fee."""
-    free = sorted(
-        (event for event in events if event["is_free"]),
-        key=lambda event: (
-            primary_date(event),
-            event.get("time") or "99:99",
-            event["title"].casefold(),
-        ),
-    )
-    if not free:
-        return None
-    return {
-        "id": "r-gratis",
-        "title": "Gratis",
-        "subtitle": f"{plural(len(free), 'evento', 'eventos')} con entrada libre",
-        "events": free[:RAIL_LIMIT],
-        "filter": {"free": True},
-    }
+# One venue with a long season (a beach club's summer residency) must not
+# fill the whole strip: the first pass keeps at most this many cards per
+# venue, and a second pass fills the strip when the catalog is thin.
+RAIL_PER_VENUE = 2
 
 
-def _verano_rail(events: list[dict], today: date) -> dict | None:
+def spread_by_venue(ranked: list[dict], limit: int, per_venue: int = RAIL_PER_VENUE) -> list[dict]:
+    """The first `limit` of `ranked`, at most `per_venue` per venue when it can."""
+    chosen: list[dict] = []
+    overflow: list[dict] = []
+    counts: dict[str, int] = {}
+    for event in ranked:
+        if counts.get(event["venue_id"], 0) < per_venue:
+            counts[event["venue_id"]] = counts.get(event["venue_id"], 0) + 1
+            chosen.append(event)
+        else:
+            overflow.append(event)
+        if len(chosen) == limit:
+            return chosen
+    return (chosen + overflow)[:limit]
+
+
+def _grandes_rail(
+    events: list[dict], today: date, cutoffs: tuple[float, ...], hidden: set[str]
+) -> dict | None:
+    """S5: the season's big shows, the ones worth planning around.
+
+    Every candidate starts after this weekend, is paid and carries a poster and
+    a ticket link (`is_big`), and was not hidden in the editorial file. Cards go
+    by relevance, not by date: the strip is a ranking of the season, with at
+    most two cards per venue while other venues have big shows.
+    """
     _start, end = weekend_window(today)
     candidates = sorted(
         (
             event
             for event in events
             if primary_date(event) > end.isoformat()
-            and event.get("image_url")
-            and event.get("ticket_url")
+            and event["slug"] not in hidden
+            and is_big(event, cutoffs)
         ),
-        key=lambda event: (
-            primary_date(event),
-            event.get("time") or "99:99",
-            event["title"].casefold(),
-        ),
+        key=_relevance_key(cutoffs),
     )
     if not candidates:
         return None
-    first = date.fromisoformat(primary_date(candidates[0]))
+    first = min(primary_date(event) for event in candidates)
     return {
-        "id": "r-verano",
-        "title": "Grandes shows de verano",
+        "id": "r-grandes",
+        "title": "Grandes shows de la temporada",
         "subtitle": (
-            f"{plural(len(candidates), 'show', 'shows')} · {format_month_year(first)} · "
-            "entradas a la venta"
+            f"{plural(len(candidates), 'show', 'shows')} · "
+            f"desde {format_month_year(date.fromisoformat(first))} · entradas a la venta"
         ),
-        "events": candidates[:RAIL_LIMIT],
-        # "Ver todos" must show exactly what the rail shows: ticketed shows
-        # with a flyer from the rail's first date on. The agenda row publishes
-        # its flyer state so the client can ask for it.
-        "filter": {"view": f"from:{first.isoformat()}", "ticket": True, "flyer": True},
+        "events": spread_by_venue(candidates, RAIL_LIMIT),
+        # "Ver todos" must show exactly what the rail stands for: every big
+        # show from the first candidate's date on. The date comes from the
+        # whole candidate set, not only from the capped cards, and the agenda
+        # row publishes its big state so the client can ask for it.
+        "filter": {"view": f"from:{first}", "big": True},
     }
 
 
-def select_rails(events: list[dict], today: date) -> list[dict]:
-    """The intent rails, in display order, without the thin ones."""
+def select_rails(
+    events: list[dict], today: date, editorial: dict | None = None
+) -> list[dict]:
+    """The intent rails, in display order, without the thin ones.
+
+    `hide` slugs leave both rails while the agenda still lists them (S4). The
+    price cutoffs are catalog-wide so a rail and the agenda rows agree on
+    which shows are big.
+    """
+    hidden = set((editorial or EMPTY_EDITORIAL).get("hide") or [])
+    visible = [event for event in events if event["slug"] not in hidden]
     rails = [
-        _noche_rail(events, today),
-        _gratis_rail(events),
-        _verano_rail(events, today),
+        _noche_rail(visible, today),
+        _grandes_rail(events, today, price_cutoffs(events), hidden),
     ]
     return [rail for rail in rails if rail and len(rail["events"]) >= RAIL_MIN_EVENTS]
 
@@ -1811,8 +1847,8 @@ def render_rail(rail: dict) -> str:
             attrs += ' data-rail-free="1"'
         if filter_state.get("ticket"):
             attrs += ' data-rail-ticket="1"'
-        if filter_state.get("flyer"):
-            attrs += ' data-rail-flyer="1"'
+        if filter_state.get("big"):
+            attrs += ' data-rail-big="1"'
         if filter_state.get("venue"):
             attrs += f' data-rail-venue="{esc(filter_state["venue"])}"'
         more = f'<a class="rail__all" href="#agenda"{attrs}>Ver todos {RAIL_ARROW_NEXT}</a>'
@@ -1938,7 +1974,7 @@ def render_row_details(event: dict) -> str:
     )
 
 
-def render_row(event: dict, today: date) -> str:
+def render_row(event: dict, today: date, big: bool = False) -> str:
     slug = esc(event["slug"])
     primary = primary_date(event)
     price = price_parts(event)
@@ -1983,7 +2019,7 @@ def render_row(event: dict, today: date) -> str:
         f'data-in-weekend="{1 if in_weekend(primary, today) else 0}" '
         f'data-free="{1 if event["is_free"] else 0}" data-venue="{esc(event["venue_id"])}" '
         f'data-ticket="{1 if event.get("ticket_url") else 0}" '
-        f'data-flyer="{1 if event.get("image_url") else 0}" '
+        f'data-big="{1 if big else 0}" '
         f'data-search="{esc(search_blob(event))}" data-thumb-variant="{thumb_variant(event["venue_id"])}" '
         f'data-title="{esc(event["display_title"])}" data-venue-name="{esc(event["venue_name"])}" '
         f'data-when="{esc(format_when(event["dates"], event["time"]))}" '
@@ -2012,6 +2048,7 @@ def render_agenda(
     today: date,
     default_view: str,
     bar: str = "",
+    big_slugs: frozenset[str] = frozenset(),
 ) -> str:
     """The full day-by-day agenda: heading, sticky filter bar, day blocks."""
     blocks = []
@@ -2019,7 +2056,9 @@ def render_agenda(
         weekend = in_weekend(iso, today)
         hidden = "" if default_view in {"weekend", "all"} and (default_view == "all" or weekend) else " hidden"
         parsed = date.fromisoformat(iso)
-        rows = "\n".join(render_row(event, today) for event in day_events)
+        rows = "\n".join(
+            render_row(event, today, big=event["slug"] in big_slugs) for event in day_events
+        )
         blocks.append(
             f'<section class="daygroup" data-date="{iso}" data-in-weekend="{1 if weekend else 0}"'
             f'{hidden} aria-label="{esc(format_day_long(iso))}">'
@@ -2149,7 +2188,9 @@ def render_index(
     weekend = [event for event in events if matches_window(event["dates"], "weekend", today)]
     has_weekend = bool(weekend)
     default_view = "weekend" if has_weekend else "all"
-    rails_list = select_rails(events, today)
+    cutoffs = price_cutoffs(events)
+    big_slugs = frozenset(event["slug"] for event in events if is_big(event, cutoffs))
+    rails_list = select_rails(events, today, editorial=editorial)
     featured = render_featured(pick_featured(events, today, editorial=editorial))
     rails = render_rails(rails_list)
     venue_options_html = venue_options(events, registry)
@@ -2197,7 +2238,7 @@ def render_index(
 {render_intro(events, today, venue_count)}
 {featured}
 {rails}
-{render_agenda(groups, today, default_view, agenda_bar)}
+{render_agenda(groups, today, default_view, agenda_bar, big_slugs)}
 {filter_sheet}
 {empty_html}
 {render_footer(last_run)}
