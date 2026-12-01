@@ -1393,10 +1393,10 @@ def render_filter_sheet(events: list[dict], venues: list[tuple[str, str, int]]) 
 VENUE_TIER_POINTS = {"grande": 40, "media": 15}
 SOURCE_POINTS = 8
 SOURCE_POINTS_CAP = 24
-# (points, percentile) bands: an expensive ticket stands in for a big
-# production. Cutoffs come from the catalog itself, so inflation never
-# turns every show into a "big" one.
-PRICE_BANDS = ((20, 0.90), (12, 0.75), (5, 0.50))
+# (points, percentile) bands, lowest first: an expensive ticket stands in for
+# a big production. Cutoffs come from the catalog itself, so inflation never
+# turns every show into a "big" one. The highest band a price reaches wins.
+PRICE_BANDS = ((5, 0.50), (12, 0.75), (20, 0.90))
 MULTI_DATE_POINTS = 8
 
 
@@ -1410,7 +1410,7 @@ def price_cutoffs(events: list[dict]) -> tuple[float, ...]:
         return (float("inf"),) * len(PRICE_BANDS)
     return tuple(
         prices[min(int(len(prices) * share), len(prices) - 1)]
-        for _points, share in reversed(PRICE_BANDS)
+        for _points, share in PRICE_BANDS
     )
 
 
@@ -1424,10 +1424,11 @@ def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
     extra_sources = max(len(event.get("sources") or []) - 1, 0)
     score += min(extra_sources * SOURCE_POINTS, SOURCE_POINTS_CAP)
     price = event.get("price_min") or 0
-    for (points, _share), cutoff in zip(PRICE_BANDS, reversed(cutoffs)):
+    price_points = 0
+    for (points, _share), cutoff in zip(PRICE_BANDS, cutoffs):
         if price >= cutoff:
-            score += points
-            break
+            price_points = points
+    score += price_points
     if len(event["dates"]) > 1:
         score += MULTI_DATE_POINTS
     return score

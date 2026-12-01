@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 
 import build_site
@@ -278,6 +279,43 @@ class TestEditorial:
             json.dumps({"pin": ["a"], "hide": ["b", "c"]}), encoding="utf-8"
         )
         assert build_site.load_editorial(tmp_path) == {"pin": ["a"], "hide": ["b", "c"]}
+
+    def build_with(self, tmp_path, editorial):
+        data = tmp_path / "data"
+        data.mkdir()
+        for name in ("events_normalized.json", "events_deduped.json", "venues.json", "last_run.json"):
+            (data / name).write_bytes((DATA_DIR / name).read_bytes())
+        (data / "editorial.json").write_text(json.dumps(editorial), encoding="utf-8")
+        stats = build_site.build(data_dir=data, out_dir=tmp_path / "site", today=TODAY)
+        return stats, (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
+
+    def test_pin_and_hide_reach_the_rendered_page(self, tmp_path):
+        _stats, html = self.build_with(tmp_path, {"pin": [], "hide": []})
+        featured = html[html.index("data-featured"):html.index('class="rail"')]
+        rail = html[html.index('id="r-grandes"'):html.index('id="agenda"')]
+        hidden = re.search(r'data-event-id="([^"]+)"', featured).group(1)
+        hidden_card = re.search(r'data-rail-card data-id="([^"]+)"', rail).group(1)
+        events, _registry, _run = build_site.collect_site_events(DATA_DIR, TODAY)
+        top_before = html[: html.index('id="agenda"')]
+        pinned = next(
+            event["slug"]
+            for event in events
+            if not event.get("image_url") and event["slug"] not in top_before
+        )
+
+        # A pinned event leads even without a flyer; hidden events leave the
+        # hero and the rails but keep their agenda row.
+        again = tmp_path / "again"
+        again.mkdir()
+        stats, html = self.build_with(again, {"pin": [pinned], "hide": [hidden, hidden_card]})
+        top = html[: html.index('id="agenda"')]
+        agenda = html[html.index('id="agenda"'):]
+        assert stats["editorial_unmatched"] == []
+        assert 'aria-label="1 de 8"' in top and f'data-event-id="{pinned}"' in top
+        assert top.index(f'data-event-id="{pinned}"') < top.index('aria-label="2 de 8"')
+        assert f'data-event-id="{hidden}"' not in top and f'data-id="{hidden}"' not in top
+        assert f'data-id="{hidden_card}"' not in top
+        assert f'data-id="{hidden}"' in agenda and f'data-id="{hidden_card}"' in agenda
 
     def test_the_build_reports_slugs_that_match_no_event(self, tmp_path):
         data = tmp_path / "data"
