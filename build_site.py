@@ -639,6 +639,9 @@ def merge_members(
         "title": pick_field(members, "title") or venue_name,
         "venue_id": venue_id,
         "venue_name": venue_name,
+        # Unknown and untiered venues count as small: only a curated tier
+        # makes a venue big.
+        "venue_tier": (resolved or {}).get("tier") or "chica",
         "address": venue_address(resolved, members),
         "dates": dates,
         "time": pick_field(members, "time"),
@@ -883,11 +886,6 @@ def primary_date(event: dict) -> str:
 
 def in_weekend(iso: str, today: date) -> bool:
     start, end = weekend_window(today)
-    return start <= date.fromisoformat(iso) <= end
-
-
-def in_next_weekend(iso: str, today: date) -> bool:
-    start, end = next_weekend_window(today)
     return start <= date.fromisoformat(iso) <= end
 
 
@@ -1390,85 +1388,119 @@ def render_filter_sheet(events: list[dict], venues: list[tuple[str, str, int]]) 
     )
 
 
-def featured_score(event: dict, today: date) -> int | None:
-    """Editorial score for the featured strip; None when out of the horizon.
+VENUE_TIER_POINTS = {"grande": 40, "media": 15}
+SOURCE_POINTS = 8
+SOURCE_POINTS_CAP = 24
+# (points, percentile) bands: an expensive ticket stands in for a big
+# production. Cutoffs come from the catalog itself, so inflation never
+# turns every show into a "big" one.
+PRICE_BANDS = ((20, 0.90), (12, 0.75), (5, 0.50))
+MULTI_DATE_POINTS = 8
 
-    Posters and a direct ticket link are the strongest signals (the strip is
-    visual), price bands stand in for production size (big tours cost more),
-    and weekend/prime-time dates weigh more than weekday or late-night slots.
+
+def price_cutoffs(events: list[dict]) -> tuple[float, ...]:
+    """Catalog price percentiles (p50, p75, p90) over paid events.
+
+    Without any priced event the cutoffs are infinite: no price band matches.
     """
-    primary = date.fromisoformat(primary_date(event))
-    days = (primary - today).days
-    if days > FEATURED_HORIZON_DAYS:
-        return None
-    score = 0
-    if event.get("image_url"):
-        score += 40
-    if event.get("ticket_url"):
-        score += 25
-    price = event.get("price_min")
-    if price:
-        score += min(int(price // 4000), 25)
+    prices = sorted(event["price_min"] for event in events if event.get("price_min"))
+    if not prices:
+        return (float("inf"),) * len(PRICE_BANDS)
+    return tuple(
+        prices[min(int(len(prices) * share), len(prices) - 1)]
+        for _points, share in reversed(PRICE_BANDS)
+    )
+
+
+def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
+    """How big an event is: venue size, cross-listing, price and run length.
+
+    Flyer and ticket link are eligibility gates elsewhere, never points: almost
+    every event has a flyer, so they would not tell one show from another.
+    """
+    score = VENUE_TIER_POINTS.get(event.get("venue_tier") or "chica", 0)
+    extra_sources = max(len(event.get("sources") or []) - 1, 0)
+    score += min(extra_sources * SOURCE_POINTS, SOURCE_POINTS_CAP)
+    price = event.get("price_min") or 0
+    for (points, _share), cutoff in zip(PRICE_BANDS, reversed(cutoffs)):
+        if price >= cutoff:
+            score += points
+            break
     if len(event["dates"]) > 1:
-        score += 10
-    if in_weekend(primary_date(event), today):
-        score += 18
-    elif in_next_weekend(primary_date(event), today):
-        score += 14
-    elif days <= 3:
-        score += 12
-    elif days <= 7:
-        score += 8
-    else:
-        score += 4
-    time_value = event.get("time") or ""
-    if "20:00" <= time_value <= "22:59":
-        score += 8
-    elif "18:00" <= time_value < "20:00":
-        score += 3
-    elif time_value >= "23:00" or (time_value and time_value < "18:00"):
-        score -= 6
+        score += MULTI_DATE_POINTS
     return score
 
 
-def pick_featured(events: list[dict], today: date, limit: int = FEATURED_LIMIT) -> list[dict]:
-    """Up to `limit` featured events, best first.
+EMPTY_EDITORIAL = {"pin": [], "hide": []}
 
-    Sorted by score, then date, time and title; the first pass keeps one event
-    per venue, and a second pass fills the strip when the catalog is thin.
-    """
-    ranked: list[tuple[int, dict]] = []
-    for event in events:
-        score = featured_score(event, today)
-        if score is None:
-            continue
-        ranked.append((score, event))
-    ranked.sort(
-        key=lambda row: (
-            -row[0],
-            primary_date(row[1]),
-            row[1].get("time") or "99:99",
-            row[1]["title"].casefold(),
-        )
+
+def load_editorial(data_dir: Path) -> dict:
+    """Manual overrides from data/editorial.json: slugs to pin or hide."""
+    path = data_dir / "editorial.json"
+    if not path.exists():
+        return {"pin": [], "hide": []}
+    raw = load_json(path)
+    return {key: [str(slug) for slug in raw.get(key) or []] for key in ("pin", "hide")}
+
+
+def _relevance_key(cutoffs: tuple[float, ...]):
+    return lambda event: (
+        -relevance(event, cutoffs),
+        primary_date(event),
+        event.get("time") or "99:99",
+        event["title"].casefold(),
     )
-    chosen: list[dict] = []
-    chosen_slugs: set[str] = set()
-    seen_venues: set[str] = set()
-    for _score, event in ranked:
+
+
+def pick_featured(
+    events: list[dict],
+    today: date,
+    limit: int = FEATURED_LIMIT,
+    editorial: dict | None = None,
+) -> list[dict]:
+    """Up to `limit` featured events, most relevant first.
+
+    Pinned events lead in editorial order, whatever their date; hidden events
+    never appear. The rest must start within the horizon and carry a flyer
+    (the strip is visual); they are ranked by relevance, then date, time and
+    title. The first pass keeps one event per venue, and a second pass fills
+    the strip when the catalog is thin.
+    """
+    editorial = editorial or EMPTY_EDITORIAL
+    hidden = set(editorial.get("hide") or [])
+    by_slug = {event["slug"]: event for event in events}
+    chosen = [by_slug[slug] for slug in editorial.get("pin") or [] if slug in by_slug and slug not in hidden]
+    chosen = chosen[:limit]
+    chosen_slugs = {event["slug"] for event in chosen}
+    seen_venues = {event["venue_id"] for event in chosen}
+    cutoffs = price_cutoffs(events)
+    horizon = (today + timedelta(days=FEATURED_HORIZON_DAYS)).isoformat()
+    ranked = sorted(
+        (
+            event
+            for event in events
+            if event.get("image_url")
+            and primary_date(event) <= horizon
+            and event["slug"] not in hidden
+            and event["slug"] not in chosen_slugs
+        ),
+        key=_relevance_key(cutoffs),
+    )
+    for event in ranked:
+        if len(chosen) == limit:
+            return chosen
         if event["venue_id"] in seen_venues:
             continue
         chosen.append(event)
         chosen_slugs.add(event["slug"])
         seen_venues.add(event["venue_id"])
+    for event in ranked:
         if len(chosen) == limit:
-            return chosen
-    for _score, event in ranked:
+            break
         if event["slug"] in chosen_slugs:
             continue
         chosen.append(event)
         chosen_slugs.add(event["slug"])
-        if len(chosen) == limit:
-            break
     return chosen
 
 
@@ -2110,6 +2142,7 @@ def render_index(
     last_run: dict,
     today: date,
     registry: list[dict] | None = None,
+    editorial: dict | None = None,
 ) -> str:
     groups = group_by_date(events)
     start, end = weekend_window(today)
@@ -2117,7 +2150,7 @@ def render_index(
     has_weekend = bool(weekend)
     default_view = "weekend" if has_weekend else "all"
     rails_list = select_rails(events, today)
-    featured = render_featured(pick_featured(events, today))
+    featured = render_featured(pick_featured(events, today, editorial=editorial))
     rails = render_rails(rails_list)
     venue_options_html = venue_options(events, registry)
     venue_count = len(venue_options_html) if registry is not None else None
@@ -2186,12 +2219,15 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
     """Generate the static site; returns a small stats summary."""
     today = today or today_in_art()
     events, registry, last_run = collect_site_events(data_dir, today)
+    editorial = load_editorial(data_dir)
+    slugs = {event["slug"] for event in events}
+    unmatched = [slug for key in ("pin", "hide") for slug in editorial[key] if slug not in slugs]
     weekend_count = sum(1 for event in events if matches_window(event["dates"], "weekend", today))
 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "assets").mkdir(exist_ok=True)
     (out_dir / "index.html").write_text(
-        render_index(events, last_run, today, registry=registry), encoding="utf-8"
+        render_index(events, last_run, today, registry=registry, editorial=editorial), encoding="utf-8"
     )
     shutil.copyfile(ASSETS_SRC / "style.css", out_dir / "assets" / "style.css")
     shutil.copyfile(ASSETS_SRC / "filter.js", out_dir / "assets" / "filter.js")
@@ -2203,6 +2239,9 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
         "upcoming": len(events),
         "weekend": weekend_count,
         "venues": len(venue_options(events, registry)),
+        # Editorial slugs go stale when an event passes or its title changes:
+        # the summary names them so they can be cleaned up.
+        "editorial_unmatched": unmatched,
         "files": ["index.html", "assets/style.css", "assets/filter.js", "assets/app.js", "favicon.svg"],
     }
 
@@ -2219,6 +2258,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"upcoming events: {stats['upcoming']}")
     print(f"weekend events: {stats['weekend']}")
     print(f"venues: {stats['venues']}")
+    for slug in stats["editorial_unmatched"]:
+        print(f"editorial: no event matches {slug}")
     for name in stats["files"]:
         print(f"  wrote {Path(args.out) / name}")
     return 0

@@ -1646,7 +1646,14 @@ class TestRedesignMarkup:
     def test_featured_keeps_one_event_per_venue_when_it_can(self):
         events = [
             build_site.merge_members(
-                [make_member("articket", source_event_id=f"articket-{index}", venue_name=venue)],
+                [
+                    make_member(
+                        "articket",
+                        source_event_id=f"articket-{index}",
+                        venue_name=venue,
+                        image_url=f"https://x/{index}.jpg",
+                    )
+                ],
                 empty_index(),
                 SNAPSHOT_TODAY,
             )
@@ -1667,7 +1674,14 @@ class TestRedesignMarkup:
 
     def test_featured_ignores_events_outside_the_horizon(self):
         near = build_site.merge_members(
-            [make_member("articket", occurrences=["2026-10-18"], date_start="2026-10-18")],
+            [
+                make_member(
+                    "articket",
+                    occurrences=["2026-10-18"],
+                    date_start="2026-10-18",
+                    image_url="https://x/near.jpg",
+                )
+            ],
             empty_index(),
             SNAPSHOT_TODAY,
         )
@@ -1678,6 +1692,7 @@ class TestRedesignMarkup:
                     source_event_id="articket-far",
                     occurrences=["2026-12-18"],
                     date_start="2026-12-18",
+                    image_url="https://x/far.jpg",
                 )
             ],
             empty_index(),

@@ -9,7 +9,8 @@
         "Teatro Club El Tri",
         "El Tri"
       ],
-      "address": "20 de Septiembre 2650"
+      "address": "20 de Septiembre 2650",
+      "tier": "media"
     },
     {
       "id": "vorterix",
@@ -20,7 +21,8 @@
         "Teatro Vorterix",
         "Teatro Vorterix Mar del Plata"
       ],
-      "address": "Diag. Pueyrredón 3338"
+      "address": "Diag. Pueyrredón 3338",
+      "tier": "grande"
     },
     {
       "id": "brew-house",
@@ -32,7 +34,8 @@
         "Ciudad Cultural Brewhouse Puerto",
         "Brewhouse Puerto"
       ],
-      "address": "Diag. Garibaldi 4830"
+      "address": "Diag. Garibaldi 4830",
+      "tier": "media"
     },
     {
       "id": "teatro-municipal-colon",
@@ -43,7 +46,8 @@
         "Teatro Colón",
         "Teatro Colon"
       ],
-      "address": "H. Yrigoyen 1665"
+      "address": "H. Yrigoyen 1665",
+      "tier": "grande"
     },
     {
       "id": "arena-mar-del-plata",
@@ -54,7 +58,8 @@
         "Arena MDP",
         "Sala AMP de Arena Mardel"
       ],
-      "address": "Av. Luro 4220"
+      "address": "Av. Luro 4220",
+      "tier": "grande"
     },
     {
       "id": "abbey-road",
@@ -79,7 +84,8 @@
         "Teatro Roxy - Radio City",
         "RADIO CITY / ROXY / MELANY"
       ],
-      "address": "San Luis 1752"
+      "address": "San Luis 1752",
+      "tier": "grande"
     },
     {
       "id": "villa-victoria-ocampo",
@@ -89,7 +95,8 @@
         "Villa Victoria Ocampo",
         "Centro Cultural Victoria Ocampo"
       ],
-      "address": "Matheu 1851"
+      "address": "Matheu 1851",
+      "tier": "media"
     },
     {
       "id": "bendu",
@@ -98,7 +105,8 @@
         "Bendu",
         "Bendu Arena"
       ],
-      "address": "Av. de los Trabajadores 150"
+      "address": "Av. de los Trabajadores 150",
+      "tier": "media"
     },
     {
       "id": "wolfgang-teatro-bar",
@@ -148,7 +156,8 @@
         "Polideportivo Mar del Plata",
         "POLIDEPORTIVO"
       ],
-      "address": "Av. Juan B. Justo 3600"
+      "address": "Av. Juan B. Justo 3600",
+      "tier": "grande"
     },
     {
       "id": "club-39",
@@ -181,7 +190,8 @@
         "Sheraton Mar del Plata Hotel",
         "Hotel Sheraton"
       ],
-      "address": "Alem 4221"
+      "address": "Alem 4221",
+      "tier": "media"
     },
     {
       "id": "teatro-auditorium",
@@ -200,7 +210,8 @@
         "Sala Café Teatral Emilio Alfaro",
         "Foyer"
       ],
-      "address": "Bv. Marítimo Patricio Peralta Ramos 2282"
+      "address": "Bv. Marítimo Patricio Peralta Ramos 2282",
+      "tier": "grande"
     },
     {
       "id": "teatro-enrique-carreras",
@@ -209,7 +220,8 @@
         "Teatro Enrique Carreras",
         "Teatro Carreras"
       ],
-      "address": "Entre Ríos 1824"
+      "address": "Entre Ríos 1824",
+      "tier": "media"
     },
     {
       "id": "capilla-divino-maestro",
@@ -225,7 +237,8 @@
       "aliases": [
         "Teatro Tronador"
       ],
-      "address": "Santiago del Estero 1746"
+      "address": "Santiago del Estero 1746",
+      "tier": "grande"
     },
     {
       "id": "casa-de-madera",
@@ -266,7 +279,8 @@
       "aliases": [
         "NH Gran Hotel Provincial",
         "Gran Hotel Provincial"
-      ]
+      ],
+      "tier": "media"
     },
     {
       "id": "ccave",
@@ -283,7 +297,8 @@
       "name": "Teatro San Martin",
       "aliases": [
         "Teatro San Martin"
-      ]
+      ],
+      "tier": "media"
     },
     {
       "id": "plaza-de-la-musica",
@@ -291,7 +306,8 @@
       "aliases": [
         "PLAZA DE LA MÚSICA",
         "Plaza de la Música"
-      ]
+      ],
+      "tier": "grande"
     },
     {
       "id": "lo-de-julio",
@@ -314,7 +330,8 @@
         "Alfar",
         "Playas Alfar - Balneario 6 - Mute"
       ],
-      "address": "Ruta 11, Alfar"
+      "address": "Ruta 11, Alfar",
+      "tier": "grande"
     },
     {
       "id": "the-county-music",
@@ -352,7 +369,8 @@
         "Casino Central Mar del Plata",
         "Casino Central de Mar del Plata",
         "Casino Central"
-      ]
+      ],
+      "tier": "media"
     },
     {
       "id": "el-calamar-loco-pg",
@@ -371,14 +389,16 @@
         "Sala Jorge Laureti - Puerto",
         "Sala Jorge Laureti",
         "Teatro Auditorium - Sala Jorge Laureti"
-      ]
+      ],
+      "tier": "media"
     },
     {
       "id": "mole-club",
       "name": "Mole Club",
       "aliases": [
         "Mole Club"
-      ]
+      ],
+      "tier": "media"
     },
     {
       "id": "cuatro-elementos",
@@ -441,7 +461,8 @@
         "Centro Cultural Paseo Aldrey",
         "Paseo Aldrey"
       ],
-      "address": "Sarmiento 2601"
+      "address": "Sarmiento 2601",
+      "tier": "media"
     },
     {
       "id": "retro-feria-mdq",
@@ -603,7 +624,8 @@
         "Estelares La Perla | Cervecería Bar",
         "Estelares La Perla"
       ],
-      "address": "Av. Libertad 3175"
+      "address": "Av. Libertad 3175",
+      "tier": "media"
     },
     {
       "id": "heller-cerveza",
@@ -637,7 +659,8 @@
         "Dickens",
         "Dickens Pub"
       ],
-      "address": "Diagonal Pueyrredón 3017"
+      "address": "Diagonal Pueyrredón 3017",
+      "tier": "media"
     },
     {
       "id": "hotel-bermudas",
@@ -700,7 +723,8 @@
         "La Normandina Destino Arena",
         "La normandinda salon de eventos"
       ],
-      "address": "Victoria Ocampo"
+      "address": "Victoria Ocampo",
+      "tier": "grande"
     },
     {
       "id": "teatro-el-telon",
@@ -709,7 +733,8 @@
         "Teatro El Telón",
         "Teatro El Telon"
       ],
-      "address": ""
+      "address": "",
+      "tier": "media"
     },
     {
       "id": "teatro-victoria",
@@ -718,7 +743,8 @@
         "Teatro Victoria",
         "TEATRO VICTORIA"
       ],
-      "address": ""
+      "address": "",
+      "tier": "media"
     },
     {
       "id": "la-carpa",
@@ -728,7 +754,8 @@
         "La Carpa Mar del Plata",
         "Playas Alfar - Balneario 10 - La Carpa"
       ],
-      "address": ""
+      "address": "",
+      "tier": "media"
     },
     {
       "id": "umano",
@@ -737,7 +764,8 @@
         "UMANO",
         "UMN"
       ],
-      "address": "Av. de los Trabajadores 6230"
+      "address": "Av. de los Trabajadores 6230",
+      "tier": "media"
     },
     {
       "id": "la-caseta",
