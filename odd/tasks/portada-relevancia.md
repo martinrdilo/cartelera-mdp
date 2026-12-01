@@ -16,7 +16,7 @@ Rama: `feat/portada-relevancia` (desde `main` cb302b6) · Runner: `.venv/bin/pyt
 ## Tasks
 
 - T1 — Tiers de sala, `relevance()`, Destacados por relevancia y `editorial.json`. `S1 S2 S3 S4` · hecho · 4c49c9e
-- T2 — Fila "Grandes shows de la temporada" con filtro `big` en cliente, sin fila Gratis, encabezado y docs. `S5 S6 S7` · hecho (sin commit)
+- T2 — Fila "Grandes shows de la temporada" con filtro `big` en cliente, sin fila Gratis, encabezado y docs. `S5 S6 S7` · hecho · b7220b7
 
 ## Log
 
