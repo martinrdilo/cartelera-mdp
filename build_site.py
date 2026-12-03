@@ -791,8 +791,24 @@ def annotate_runs(events: list[dict]) -> None:
         event["run_dates"] = sorted(runs[show_key(event)])
 
 
+def run_dates(event: dict) -> list[str]:
+    """The dates of the event's whole run, or its own when not annotated."""
+    return event.get("run_dates") or event["dates"]
+
+
 def one_per_show(events: list[dict], taken: set | None = None) -> list[dict]:
-    """The first row of each show, in the given order (S1)."""
+    """One row per show (S1), at the show's first place in `events`.
+
+    The row standing for the show is its next function among `events`, never
+    the one that ranked best: a later function can rank higher (more sources,
+    another price), and the card must still show the next date.
+    """
+    next_function: dict[tuple[str, str], dict] = {}
+    for event in events:
+        key = show_key(event)
+        current = next_function.get(key)
+        if current is None or primary_date(event) < primary_date(current):
+            next_function[key] = event
     seen = set(taken or ())
     kept: list[dict] = []
     for event in events:
@@ -800,14 +816,14 @@ def one_per_show(events: list[dict], taken: set | None = None) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
-        kept.append(event)
+        kept.append(next_function[key])
     return kept
 
 
 def later_dates(event: dict) -> int:
     """How many dates of the show's run come after the card's date."""
     primary = primary_date(event)
-    return sum(1 for day in event.get("run_dates") or event["dates"] if day > primary)
+    return sum(1 for day in run_dates(event) if day > primary)
 
 
 def more_dates_label(event: dict) -> str | None:
@@ -1476,7 +1492,7 @@ def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
         if price >= cutoff:
             price_points = points
     score += price_points
-    if len(event.get("run_dates") or event["dates"]) > 1:
+    if len(run_dates(event)) > 1:
         score += MULTI_DATE_POINTS
     return score
 
@@ -1544,7 +1560,7 @@ def pick_featured(
     seen_venues = {event["venue_id"] for event in chosen}
     cutoffs = price_cutoffs(events)
     horizon = (today + timedelta(days=FEATURED_HORIZON_DAYS)).isoformat()
-    # One card per show: the earliest eligible function stands for the run.
+    # One card per show, ranked by its best function, showing its next one.
     ranked = one_per_show(
         sorted(
             (

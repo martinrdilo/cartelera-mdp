@@ -50,6 +50,24 @@ class TestOneCardPerShow:
         assert names.count("Ellas Son Tango.") == 1
         assert rail["subtitle"].startswith("4 shows")
 
+    def test_the_card_is_the_next_function_even_when_a_later_one_ranks_higher(self):
+        items = catalog(
+            performance("2026-12-09", venue="Arena"),
+            performance("2026-12-11", venue="Arena", price_min=90000.0),
+            *(event("Arena", "2026-12-1" + str(i), i, image_url=f"https://x/{i}.jpg",
+                    ticket_url=f"https://x/t{i}", price_min=1000.0) for i in range(2, 5)),
+        )
+        rail = build_site._grandes_rail(items, TODAY, build_site.price_cutoffs(items), set())
+        card = next(item for item in rail["events"] if item["display_title"] == "Ellas Son Tango.")
+        assert rail["events"][0] is card
+        assert card["dates"] == ["2026-12-09"]
+        assert "+1 fecha" in build_site.render_rail_card(card)
+
+    def test_featured_card_is_the_next_function(self):
+        items = catalog(performance("2026-12-02"), performance("2026-12-04", price_min=90000.0))
+        featured = build_site.pick_featured(items, TODAY)
+        assert [item["dates"] for item in featured] == [["2026-12-02"]]
+
     def test_the_same_title_in_another_venue_is_another_show(self):
         items = catalog(performance("2026-12-02"), performance("2026-12-04", venue="Pub"))
         featured = build_site.pick_featured(items, TODAY)
