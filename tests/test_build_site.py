@@ -1591,8 +1591,8 @@ class TestRedesignMarkup:
             r'<article class="slide"[^>]*data-feature="1"[^>]*data-venue-name="([^"]+)"',
             html,
         )
-        assert len(venue_names) == build_site.FEATURED_LIMIT == 8
-        assert len(set(venue_names)) == 8
+        assert len(venue_names) == build_site.FEATURED_LIMIT == 12
+        assert len(set(venue_names)) == 12
         # One slide at a time: the old three-card pages are gone.
         assert "featured__page" not in html
         assert 'id="featured-prev"' in html and 'id="featured-next"' in html
@@ -2312,11 +2312,11 @@ class TestMarDeNocheT3:
         _, html, _, app_js, payload = self.build(tmp_path)
         hero = self.hero(html)
         slides = re.findall(r'<article class="slide" data-slide data-feature="1"', hero)
-        assert len(slides) == build_site.FEATURED_LIMIT == 8
+        assert len(slides) == build_site.FEATURED_LIMIT == 12
         # Same selection rule and data as before: every featured slug is a real event.
         ids = re.findall(r'data-slide data-feature="1"[^>]*data-event-id="([^"]+)"', hero)
         known = {event["id"] for event in payload["events"]}
-        assert len(ids) == 8 and set(ids) <= known
+        assert len(ids) == 12 and set(ids) <= known
         assert "featured__page" not in hero
         assert 'id="featured-title">Destacados<' in hero
 
@@ -2324,12 +2324,12 @@ class TestMarDeNocheT3:
         _, html, _, _, _ = self.build(tmp_path)
         hero = self.hero(html)
         for position in range(1, 9):
-            assert f"Destacado · {position} de 8" in hero
+            assert f"Destacado · {position} de 12" in hero
 
     def test_hero_has_dots_arrows_and_a_live_position(self, tmp_path):
         _, html, _, app_js, _ = self.build(tmp_path)
         hero = self.hero(html)
-        assert hero.count('class="dots__dot"') == 8
+        assert hero.count('class="dots__dot"') == 12
         assert 'aria-current="true"' in hero
         assert 'aria-label="Destacado 1:' in hero
         assert 'id="featured-prev"' in hero and 'id="featured-next"' in hero
@@ -2349,7 +2349,7 @@ class TestMarDeNocheT3:
     def test_only_the_first_slide_starts_visible(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
         hero = self.hero(html)
-        assert len(re.findall(r'<article class="slide"[^>]* hidden>', hero)) == 7
+        assert len(re.findall(r'<article class="slide"[^>]* hidden>', hero)) == 11
 
     def test_hero_poster_is_a_4_by_5_flyer_with_a_blurred_backdrop(self, tmp_path):
         _, html, css, _, _ = self.build(tmp_path)
@@ -2358,7 +2358,7 @@ class TestMarDeNocheT3:
         assert "aspect-ratio: 4 / 5" in poster
         assert "transform: rotate(-1.2deg)" in poster
         backs = re.findall(r'<div class="slide__back slide__back--t\d" aria-hidden="true">', hero)
-        assert len(backs) == 8
+        assert len(backs) == 12
         image = re.search(r'<img class="slide__bg" src="([^"]+)"', hero)
         assert image, "the blurred backdrop is derived from the poster"
         assert f'<img src="{image.group(1)}" alt="" loading="lazy"' in hero
@@ -2389,7 +2389,7 @@ class TestMarDeNocheT3:
             hero,
         )
         assert cta, "the coral CTA is the existing outbound ticket link"
-        assert hero.count("js-share") == 8
+        assert hero.count("js-share") == 12
         assert "Compartir" in hero
 
     def test_hero_meta_lists_the_date_time_venue_and_seller(self):

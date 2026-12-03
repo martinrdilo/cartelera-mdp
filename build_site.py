@@ -112,7 +112,7 @@ MAX_CARD_DATES = 3
 
 # Featured board: a small, deterministic editorial selection. Candidates must
 # start within this horizon; one card per venue keeps the strip varied.
-FEATURED_LIMIT = 8
+FEATURED_LIMIT = 12
 FEATURED_HORIZON_DAYS = 10
 
 # The agenda's "Mes ▾" menu lists only the first months with events: past a
@@ -123,6 +123,8 @@ MONTH_NAV_LIMIT = 6
 # never turns into a second agenda, and a rail thinner than a row of cards is
 # not worth the space.
 RAIL_LIMIT = 12
+# The season's big shows are a ranking worth browsing: four screens of cards.
+GRANDES_LIMIT = 24
 RAIL_MIN_EVENTS = 3
 
 # "Grandes shows": a big venue, or a show relevant enough to stand with them.
@@ -1752,7 +1754,7 @@ def _grandes_rail(
             f"{plural(len(candidates), 'show', 'shows')} · "
             f"desde {format_month_year(date.fromisoformat(first))} · entradas a la venta"
         ),
-        "events": spread_by_venue(candidates, RAIL_LIMIT),
+        "events": spread_by_venue(candidates, GRANDES_LIMIT),
         # "Ver todos" must show exactly what the rail stands for: every big
         # show from the first candidate's date on. The date comes from the
         # whole candidate set, not only from the capped cards, and the agenda

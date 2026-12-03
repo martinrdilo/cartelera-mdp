@@ -205,15 +205,15 @@ class TestGrandesRail:
 
     def test_ver_todos_asks_for_big_shows_from_the_first_candidate(self):
         late = [
-            poster("Arena", "2027-01-10", index, price_min=70000.0) for index in range(1, 13)
+            poster("Arena", "2027-01-10", index, price_min=70000.0) for index in range(1, 25)
         ]
-        early = poster("Arena", "2026-12-10", 99)  # the 13th candidate
+        early = poster("Arena", "2026-12-10", 99)  # the 25th candidate
         rail = self.rail(late + [early])
-        assert len(rail["events"]) == build_site.RAIL_LIMIT == 12
+        assert len(rail["events"]) == build_site.GRANDES_LIMIT == 24
         assert early["slug"] not in [event["slug"] for event in rail["events"]]
         # The date comes from every candidate, not only from the capped cards.
         assert rail["filter"] == {"view": "from:2026-12-10", "big": True}
-        assert rail["subtitle"] == "13 shows · desde Diciembre 2026 · entradas a la venta"
+        assert rail["subtitle"] == "25 shows · desde Diciembre 2026 · entradas a la venta"
         html = build_site.render_rail(rail)
         assert 'data-rail-view="from:2026-12-10"' in html
         assert 'data-rail-big="1"' in html
@@ -311,8 +311,8 @@ class TestEditorial:
         top = html[: html.index('id="agenda"')]
         agenda = html[html.index('id="agenda"'):]
         assert stats["editorial_unmatched"] == []
-        assert 'aria-label="1 de 8"' in top and f'data-event-id="{pinned}"' in top
-        assert top.index(f'data-event-id="{pinned}"') < top.index('aria-label="2 de 8"')
+        assert 'aria-label="1 de 12"' in top and f'data-event-id="{pinned}"' in top
+        assert top.index(f'data-event-id="{pinned}"') < top.index('aria-label="2 de 12"')
         assert f'data-event-id="{hidden}"' not in top and f'data-id="{hidden}"' not in top
         assert f'data-id="{hidden_card}"' not in top
         assert f'data-id="{hidden}"' in agenda and f'data-id="{hidden_card}"' in agenda
