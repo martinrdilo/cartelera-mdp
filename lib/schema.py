@@ -44,6 +44,11 @@ class Event:
     city: str = "Mar del Plata"
     raw_url: str | None = None
     collected_at: str = field(default_factory=_collected_at)
+    # Raw category text the source published (the Cual Pinta chip, the
+    # Ticketek node's parent, the municipal agenda section). Free text on
+    # purpose: build_site maps it to the five site types, so a collector never
+    # guesses one. Appended last so the existing field order stays untouched.
+    category: str | None = None
 
     def to_dict(self):
         return asdict(self)

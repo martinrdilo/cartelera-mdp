@@ -29,7 +29,7 @@ _REQUIRED_STR = {"source", "source_event_id", "title", "city"}
 # Fields the schema gained after the first snapshots were written. A row from
 # before the field existed is still valid: absence is not an error, but a
 # present value is type-checked like any other nullable string.
-_OPTIONAL_FIELDS = {"venue_url"}
+_OPTIONAL_FIELDS = {"venue_url", "category"}
 _NULLABLE_STR = {
     "venue_name",
     "venue_raw",
@@ -44,6 +44,7 @@ _NULLABLE_STR = {
     "raw_url",
     "collected_at",
     "venue_url",
+    "category",
 }
 _BOOL_FIELDS = {"recurrence_unknown", "multi_date_incomplete"}
 _DATE_FIELDS = ("date_start", "date_end")

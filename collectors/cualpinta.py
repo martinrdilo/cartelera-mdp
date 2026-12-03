@@ -357,6 +357,7 @@ def normalize(records):
                 image_url=_text(record.get("image_url")),
                 city="Mar del Plata",
                 raw_url=detail_url,
+                category=_text(record.get("category")),
             )
         )
     return events

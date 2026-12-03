@@ -1,6 +1,7 @@
 {
   "title": "Dillom",
   "showcode": "DILLOM27MDQ",
+  "category": {"parent": "Musica", "childs": ""},
   "google_structured_data": [
     {
       "@context": "http://schema.org",

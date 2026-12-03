@@ -211,6 +211,22 @@ class TestNormalize:
         )
         assert dillom.city == "Mar del Plata"
 
+    def test_dillom_category_parent_is_kept(self, ticketek_offline):
+        events = ticketek.normalize(ticketek.collect())
+        dillom = next(event for event in events if event.source_event_id == "DILLOM27MDQ")
+        assert dillom.category == "Musica"
+
+    def test_a_theatre_node_keeps_its_parent_category(self, ticketek_offline):
+        events = ticketek.normalize(ticketek.collect())
+        hairspray = next(event for event in events if event.source_event_id == "HAIRS26TT")
+        assert hairspray.category == "Teatro"
+
+    def test_a_node_without_category_normalizes_to_none(self, ticketek_offline):
+        del ticketek_offline["nodes"]["dillom--bendu-arena"]["category"]
+        events = ticketek.normalize(ticketek.collect())
+        dillom = next(event for event in events if event.source_event_id == "DILLOM27MDQ")
+        assert dillom.category is None
+
     def test_abel_two_structured_dates_become_two_occurrences(self, ticketek_offline):
         ticketek_offline["search"] = search_payload(with_abel=True)
         events = ticketek.normalize(ticketek.collect())

@@ -515,6 +515,17 @@ class TestNormalize:
     def test_empty_input_returns_no_events(self):
         assert cualpinta.normalize([]) == []
 
+    def test_the_category_chip_travels_with_the_event(self):
+        event = cualpinta.normalize([_record()])[0]
+
+        assert event.category == "Recital"
+
+    def test_an_old_record_without_category_normalizes_to_none(self):
+        record = _record()
+        del record["category"]
+
+        assert cualpinta.normalize([record])[0].category is None
+
 
 def test_blocked_categories_cover_the_product_exclusions():
     for category in (

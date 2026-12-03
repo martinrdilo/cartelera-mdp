@@ -1,6 +1,7 @@
 {
   "title": "HAIRSPRAY",
   "showcode": "HAIRS26TT",
+  "category": {"parent": "Teatro", "childs": "32"},
   "google_structured_data": [
     {
       "@context": "http://schema.org",
