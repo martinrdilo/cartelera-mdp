@@ -768,7 +768,52 @@ def collect_site_events(data_dir: Path, today: date) -> tuple[list[dict], list[d
         seen[base] = count + 1
         if count:
             event["slug"] = f"{base}-{count + 1}"
+    annotate_runs(events)
     return events, registry, last_run
+
+
+def show_key(event: dict) -> tuple[str, str]:
+    """One show = one venue and one visible title, whatever its dates."""
+    return event["venue_id"], _duplicate_title_key(event)
+
+
+def annotate_runs(events: list[dict]) -> None:
+    """Give every row the dates of its whole run in `run_dates`.
+
+    Some sources publish each function of a show as its own event, so one
+    show becomes several rows that share no date. The agenda keeps each
+    function on its day; the run lets relevance and the cards see the show.
+    """
+    runs: dict[tuple[str, str], set[str]] = {}
+    for event in events:
+        runs.setdefault(show_key(event), set()).update(event["dates"])
+    for event in events:
+        event["run_dates"] = sorted(runs[show_key(event)])
+
+
+def one_per_show(events: list[dict], taken: set | None = None) -> list[dict]:
+    """The first row of each show, in the given order (S1)."""
+    seen = set(taken or ())
+    kept: list[dict] = []
+    for event in events:
+        key = show_key(event)
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(event)
+    return kept
+
+
+def later_dates(event: dict) -> int:
+    """How many dates of the show's run come after the card's date."""
+    primary = primary_date(event)
+    return sum(1 for day in event.get("run_dates") or event["dates"] if day > primary)
+
+
+def more_dates_label(event: dict) -> str | None:
+    """"+N fechas" for a card whose show plays again later, else None."""
+    extra = later_dates(event)
+    return f"+{plural(extra, 'fecha', 'fechas')}" if extra else None
 
 
 
@@ -1431,7 +1476,7 @@ def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
         if price >= cutoff:
             price_points = points
     score += price_points
-    if len(event["dates"]) > 1:
+    if len(event.get("run_dates") or event["dates"]) > 1:
         score += MULTI_DATE_POINTS
     return score
 
@@ -1499,16 +1544,20 @@ def pick_featured(
     seen_venues = {event["venue_id"] for event in chosen}
     cutoffs = price_cutoffs(events)
     horizon = (today + timedelta(days=FEATURED_HORIZON_DAYS)).isoformat()
-    ranked = sorted(
-        (
-            event
-            for event in events
-            if event.get("image_url")
-            and primary_date(event) <= horizon
-            and event["slug"] not in hidden
-            and event["slug"] not in chosen_slugs
+    # One card per show: the earliest eligible function stands for the run.
+    ranked = one_per_show(
+        sorted(
+            (
+                event
+                for event in events
+                if event.get("image_url")
+                and primary_date(event) <= horizon
+                and event["slug"] not in hidden
+                and event["slug"] not in chosen_slugs
+            ),
+            key=_relevance_key(cutoffs),
         ),
-        key=_relevance_key(cutoffs),
+        taken={show_key(event) for event in chosen},
     )
     for event in ranked:
         if len(chosen) == limit:
@@ -1550,6 +1599,9 @@ def render_featured_slide(event: dict, position: int = 1, total: int = 1) -> str
     meta = [f"<li><b>{esc(format_day_long(primary_date(event)))}</b></li>"]
     if event.get("time"):
         meta.append(f"<li>{esc(event['time'])}</li>")
+    more = more_dates_label(event)
+    if more:
+        meta.append(f"<li>{esc(more)}</li>")
     meta.append(f"<li>{esc(event['venue_name'])}</li>")
     sale = sale_label(event)
     if sale:
@@ -1734,15 +1786,17 @@ def _grandes_rail(
     most two cards per venue while other venues have big shows.
     """
     _start, end = weekend_window(today)
-    candidates = sorted(
-        (
-            event
-            for event in events
-            if primary_date(event) > end.isoformat()
-            and event["slug"] not in hidden
-            and is_big(event, cutoffs)
-        ),
-        key=_relevance_key(cutoffs),
+    candidates = one_per_show(
+        sorted(
+            (
+                event
+                for event in events
+                if primary_date(event) > end.isoformat()
+                and event["slug"] not in hidden
+                and is_big(event, cutoffs)
+            ),
+            key=_relevance_key(cutoffs),
+        )
     )
     if not candidates:
         return None
@@ -1788,6 +1842,9 @@ def render_rail_card(event: dict) -> str:
     when = f"{WEEKDAY_ABBR[parsed.weekday()]} {parsed.day}"
     if event.get("time"):
         when += f" · {event['time']}"
+    more = more_dates_label(event)
+    if more:
+        when += f" · {more}"
     if event["is_free"]:
         price_html = '<span class="rail-card__price rail-card__price--free">Gratis</span>'
     else:
