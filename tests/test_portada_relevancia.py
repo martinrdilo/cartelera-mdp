@@ -121,7 +121,7 @@ class TestBigShowPredicate:
             occurrences=["2026-12-04", "2026-12-05"],
             date_end="2026-12-05",
         )
-        # 24 sources + 10 p90 price + 8 two functions.
+        # 24 source points (four extra sources, at the cap) + 10 p90 price + 8 two functions.
         assert build_site.relevance(crowded, self.CUTOFFS) == 42
         assert build_site.is_big(crowded, self.CUTOFFS) is True
 

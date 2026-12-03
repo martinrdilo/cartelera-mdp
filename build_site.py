@@ -1469,8 +1469,8 @@ MULTI_DATE_POINTS = 8
 # accent- and case-insensitive.
 MINOR_PENALTY = 30
 MINOR_KEYWORDS_RE = re.compile(
-    r"\b(?:tributos?|tribute|homenajes?|covers?|candlelight|taller(?:es)?|workshops?"
-    r"|masterclass|seminarios?|cursos?|karaoke|open mic)\b"
+    r"\b(?:tributos?|tributes?|homenajes?|covers?|candlelight|taller(?:es)?|workshops?"
+    r"|masterclass(?:es)?|seminarios?|cursos?|karaoke|open mics?)\b"
 )
 # A run this long in a small venue is a weekly residency, not a season.
 RESIDENCY_DATES = 4
@@ -1514,6 +1514,7 @@ def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
             price_points = points
     score += price_points
     if is_minor(event):
+        # The penalty replaces the run bonus: a residency's many dates add nothing.
         return score - MINOR_PENALTY
     if len(run_dates(event)) > 1:
         score += MULTI_DATE_POINTS

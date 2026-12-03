@@ -127,7 +127,7 @@ class TestMinorShows:
     def score(self, item):
         return build_site.relevance(item, self.CUTOFFS)
 
-    def test_a_tribute_loses_the_minor_penalty(self):
+    def test_a_tribute_gets_the_minor_penalty(self):
         assert self.score(event("Arena", title="Tributo a Soda Stereo")) == 40 - 30
 
     def test_every_minor_keyword_counts(self):
@@ -144,6 +144,10 @@ class TestMinorShows:
             "Karaoke en la terraza",
             "Open mic de humor",
             "Tributos del rock",
+            "Tributes of the 80s",
+            "Masterclasses de piano",
+            "Open mics de humor",
+            "Talleres de verano",
         ):
             assert build_site.is_minor(event(title=title)), title
 
