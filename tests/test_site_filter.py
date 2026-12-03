@@ -123,6 +123,59 @@ class TestExistingFilters:
         assert filtered(ROWS, query="zzz") == [False, False, False]
 
 
+MUSIC_ROW = {
+    "ticket": "1",
+    "free": "0",
+    "venue": "club-tri",
+    "search": "rock en el tri club tri",
+    "date": "2026-11-21",
+    "inWeekend": "1",
+    "type": "musica",
+}
+THEATRE_ROW = {
+    "ticket": "0",
+    "free": "0",
+    "venue": "teatro-colon",
+    "search": "obra de teatro colon",
+    "date": "2026-11-22",
+    "inWeekend": "1",
+    "type": "teatro",
+}
+UNTYPED_ROW = {
+    "ticket": "0",
+    "free": "0",
+    "venue": "bendu",
+    "search": "dillom bendu",
+    "date": "2026-11-25",
+    "inWeekend": "0",
+}
+
+
+class TestTypeFilter:
+    """S4/L6: the «Tipo» picker keeps one show type and hides untyped rows."""
+
+    def test_no_type_selected_keeps_every_row(self):
+        assert filtered([MUSIC_ROW, THEATRE_ROW, UNTYPED_ROW]) == [True, True, True]
+
+    def test_a_selected_type_keeps_only_matching_rows(self):
+        assert filtered([MUSIC_ROW, THEATRE_ROW, UNTYPED_ROW], type="musica") == [
+            True,
+            False,
+            False,
+        ]
+        assert filtered([MUSIC_ROW, THEATRE_ROW, UNTYPED_ROW], type="teatro") == [
+            False,
+            True,
+            False,
+        ]
+
+    def test_a_row_without_a_type_is_hidden_when_a_type_is_set(self):
+        assert filtered([UNTYPED_ROW], type="musica") == [False]
+
+    def test_a_type_with_no_matching_row_leaves_nothing(self):
+        assert filtered([MUSIC_ROW, THEATRE_ROW], type="infantil") == [False, False]
+
+
 BIG_SHOW = {
     "big": "1",
     "ticket": "1",
@@ -301,8 +354,8 @@ const PAYLOAD = {
 
 /* One row per day group, with the dataset build_site.render_row emits. */
 const FIXTURE_ROWS = [
-  { key: "ticket", dataset: { row: "", id: "rock-en-el-tri", date: "2026-11-21", inWeekend: "1", free: "0", venue: "club-tri", ticket: "1", search: "rock en el tri club tri" } },
-  { key: "free", dataset: { row: "", id: "coro-mardelcanto", date: "2026-11-22", inWeekend: "1", free: "1", venue: "teatro-colon", ticket: "0", big: "0", search: "coro mardelcanto teatro colon" } },
+  { key: "ticket", dataset: { row: "", id: "rock-en-el-tri", date: "2026-11-21", inWeekend: "1", free: "0", venue: "club-tri", ticket: "1", type: "musica", search: "rock en el tri club tri" } },
+  { key: "free", dataset: { row: "", id: "coro-mardelcanto", date: "2026-11-22", inWeekend: "1", free: "1", venue: "teatro-colon", ticket: "0", big: "0", type: "teatro", search: "coro mardelcanto teatro colon" } },
   { key: "plain", dataset: { row: "", id: "dillom-bendu", date: "2026-11-25", inWeekend: "0", free: "0", venue: "bendu", ticket: "0", big: "0", search: "dillom bendu" } },
 ];
 /* The big suite adds one show the Grandes rail would list and a ticketed show
@@ -415,7 +468,30 @@ const salaOptions = [
   makeElement("button", { venue: "club-tri", search: "club tri", label: "Club TRI" }),
   makeElement("button", { venue: "bendu", search: "bendu", label: "Bendu" }),
 ];
-documentStub.queries[".sala-option"] = salaOptions;
+documentStub.queries[".sala-option[data-venue]"] = salaOptions;
+
+/* S4/L6: the «Tipo» picker shares the sala option look but not its dataset:
+   one option per show type present in the agenda. */
+const typeLabel = makeElement("span");
+typeLabel.textContent = "Tipo: todos";
+const typeTrigger = makeElement("button", {}, {
+  id: "type-trigger",
+  "aria-controls": "type-pop",
+  "aria-expanded": "false",
+  "aria-pressed": "false",
+});
+typeTrigger.key = "type-trigger";
+typeTrigger.appendChild(typeLabel);
+nodes["type-trigger"] = typeTrigger;
+nodes["type-label"] = typeLabel;
+const typePop = makeElement("div", {}, { id: "type-pop" });
+typePop.hidden = true;
+nodes["type-pop"] = typePop;
+const typeOptions = [
+  makeElement("button", { type: "musica", label: "Música" }),
+  makeElement("button", { type: "teatro", label: "Teatro" }),
+];
+documentStub.queries[".sala-option[data-type]"] = typeOptions;
 
 /* S4: the intro shortcuts land on the agenda already filtered. */
 const shortcutWeekend = makeElement("a", { shortcut: "weekend" }, { href: "#agenda" });
@@ -446,6 +522,8 @@ const sheetTicket = makeElement("button", {}, { id: "sheet-ticket" });
 nodes["sheet-ticket"] = sheetTicket;
 const sheetSala = makeElement("select", {}, { id: "sheet-sala" });
 nodes["sheet-sala"] = sheetSala;
+const sheetType = makeElement("select", {}, { id: "sheet-type" });
+nodes["sheet-type"] = sheetType;
 const sheetApply = makeElement("button", {}, { id: "sheet-apply" });
 sheetApply.textContent = "Ver 3 eventos";
 nodes["sheet-apply"] = sheetApply;
@@ -634,6 +712,9 @@ function clickTarget(name) {
   if (name === "sala-link") return salaLink;
   if (name === "sala-club-tri") return salaOptions[0];
   if (name === "sala-bendu") return salaOptions[1];
+  if (name === "type-trigger") return typeTrigger;
+  if (name === "type-musica") return typeOptions[0];
+  if (name === "type-teatro") return typeOptions[1];
   if (name === "shortcut-weekend") return shortcutWeekend;
   if (name === "shortcut-next") return shortcutNext;
   if (name === "shortcut-free") return shortcutFree;
@@ -694,6 +775,9 @@ function runStep(step) {
     } else if (step.action === "sheet-venue") {
       sheetSala.value = step.value;
       fire(sheetSala, "change");
+    } else if (step.action === "sheet-type") {
+      sheetType.value = step.value;
+      fire(sheetType, "change");
     } else if (step.action === "key") {
       (documentStub.listeners.keydown || []).forEach(function (handler) {
         handler({ key: step.key, target: {} });
@@ -763,6 +847,13 @@ process.stdout.write(JSON.stringify({
     options_hidden: salaOptions.map(function (option) { return option.hidden; }),
     empty_hidden: venueEmpty.hidden,
   },
+  type: {
+    label: typeLabel.textContent,
+    pressed: typeTrigger.attributes["aria-pressed"],
+    expanded: typeTrigger.attributes["aria-expanded"],
+    hidden: typePop.hidden,
+    options: typeOptions.map(function (option) { return option.attributes["aria-pressed"]; }),
+  },
   sheet: {
     hidden: sheet.hidden,
     scrim_hidden: sheetScrim.hidden,
@@ -773,6 +864,7 @@ process.stdout.write(JSON.stringify({
     free_pressed: sheetFree.attributes["aria-pressed"],
     ticket_pressed: sheetTicket.attributes["aria-pressed"],
     venue: sheetSala.value,
+    type: sheetType.value,
   },
   scrolls: scrolls,
   focused: focused,
@@ -1167,6 +1259,78 @@ class TestAgendaFilterControls:
     def test_clear_filters_appears_as_soon_as_a_day_tab_changes(self):
         page = run_app(with_filter=True, clicks=["2026-11-21"])
         assert page["clear_hidden"] is False
+
+
+class TestTypeFilterControls:
+    """S4/L6: the «Tipo» picker narrows the agenda, in the bar and the sheet."""
+
+    def test_choosing_a_type_filters_the_agenda_and_labels_the_trigger(self):
+        page = run_app(with_filter=True, clicks=["type-trigger", "type-musica"])
+        assert page["init_error"] is None
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["type"] == {
+            "label": "Tipo: Música",
+            "pressed": "true",
+            "expanded": "false",
+            "hidden": True,
+            "options": ["true", "false"],
+        }
+        assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
+        assert page["count"] == "1 evento"
+        assert page["summary"] == "Este finde · Música"
+        assert page["scrolls"][-1] == {"behavior": "smooth", "block": "start"}
+        assert page["focused"][-1] == "type-trigger"
+
+    def test_a_row_without_a_type_is_hidden_when_a_type_is_set(self):
+        page = run_app(with_filter=True, clicks=["type-teatro"])
+        assert page["init_error"] is None
+        assert page["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
+
+    def test_choosing_the_same_type_again_clears_it(self):
+        page = run_app(with_filter=True, clicks=["type-musica", "type-musica"])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["type"]["label"] == "Tipo: todos"
+        assert page["type"]["pressed"] == "false"
+        assert page["rows_hidden"] == {"ticket": False, "free": False, "plain": False}
+
+    def test_clear_filters_resets_the_type(self):
+        page = run_app(with_filter=True, clicks=["type-musica", "clear"])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["type"]["label"] == "Tipo: todos"
+        assert page["type"]["options"] == ["false", "false"]
+        assert page["rows_hidden"] == {"ticket": False, "free": False, "plain": False}
+        assert page["count"] == "2 eventos"
+
+    def test_the_phone_sheet_select_syncs_the_type(self):
+        page = run_app(
+            with_filter=True,
+            clicks=["mobile-filters", {"action": "sheet-type", "value": "musica"}],
+        )
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["type"]["label"] == "Tipo: Música"
+        assert page["sheet"]["type"] == "musica"
+        assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
+        assert page["sheet"]["badge"] == "1"
+        assert page["sheet"]["badge_hidden"] is False
+        assert page["sheet"]["hidden"] is False
+
+    def test_a_type_and_a_sala_filter_together(self):
+        # PRESERVE: choosing a sala still filters by venue with the type on.
+        page = run_app(
+            with_filter=True, clicks=["type-musica", "sala-trigger", "sala-club-tri"]
+        )
+        assert all(click["error"] is None for click in page["clicks"])
+        assert page["type"]["label"] == "Tipo: Música"
+        assert page["sala"]["label"] == "Sala: Club TRI"
+        assert page["rows_hidden"] == {"ticket": False, "free": True, "plain": True}
+        assert page["summary"] == "Este finde · Música · Club TRI"
+
+    def test_ver_todos_gratis_replaces_an_earlier_type(self):
+        page = run_app(with_filter=True, clicks=["type-musica", "rail-free"])
+        assert [click["error"] for click in page["clicks"]] == [None, None]
+        assert page["type"]["label"] == "Tipo: todos"
+        assert page["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
+        assert page["summary"] == "Toda la agenda · Gratis"
 
 
 class TestBigFilteredAgenda:

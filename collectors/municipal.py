@@ -266,6 +266,7 @@ def normalize(records):
                 venue_url=record.get("venue_url"),
                 city="Mar del Plata",
                 raw_url=record["raw_url"],
+                category=record.get("category"),
             )
         )
     return events

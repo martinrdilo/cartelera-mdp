@@ -151,6 +151,19 @@ class TestNormalizeOccurrences:
         assert event.recurrence_unknown is False
 
 
+class TestCategory:
+    """L6: the source section travels with the Event as raw text."""
+
+    @pytest.mark.parametrize("category", ("musica", "festivales", "cena_show_pena"))
+    def test_normalize_keeps_the_source_category(self, category):
+        assert normalize([make_record(category=category)])[0].category == category
+
+    def test_an_old_record_without_category_normalizes_to_none(self):
+        record = make_record()
+        del record["category"]
+        assert normalize([record])[0].category is None
+
+
 class TestVenueSite:
     """S6: the venue's own site is the only page a municipal event offers."""
 

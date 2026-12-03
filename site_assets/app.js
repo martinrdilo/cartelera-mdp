@@ -55,8 +55,13 @@
   var salaLabel = document.getElementById("sala-label");
   var salaPop = document.getElementById("sala-pop");
   var salaSearch = document.getElementById("sala-search");
-  var salaOptions = slice(document.querySelectorAll(".sala-option"));
+  var salaOptions = slice(document.querySelectorAll(".sala-option[data-venue]"));
   var venueEmpty = document.getElementById("venue-empty");
+  var typeTrigger = document.getElementById("type-trigger");
+  var typeLabel = document.getElementById("type-label");
+  var typePop = document.getElementById("type-pop");
+  /* The type picker reuses the sala option look, not its data-venue rows. */
+  var typeOptions = slice(document.querySelectorAll(".sala-option[data-type]"));
   var shortcuts = slice(document.querySelectorAll("[data-shortcut]"));
   var mobileFilters = document.getElementById("mobile-filters");
   var mobileBadge = document.getElementById("mobile-filter-count");
@@ -66,12 +71,13 @@
   var sheetFree = document.getElementById("sheet-free");
   var sheetTicket = document.getElementById("sheet-ticket");
   var sheetSala = document.getElementById("sheet-sala");
+  var sheetType = document.getElementById("sheet-type");
   var sheetApply = document.getElementById("sheet-apply");
   var sheetClear = document.getElementById("sheet-clear");
   var agendaSection = document.getElementById("agenda");
   var agendaBar = document.getElementById("agenda-bar");
   var searchInputs = [searchInput, agendaSearch].filter(Boolean);
-  var pops = [monthPop, salaPop].filter(Boolean);
+  var pops = [monthPop, salaPop, typePop].filter(Boolean);
   var popPairs = [];
   var reduceMotion =
     window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
@@ -86,6 +92,7 @@
     free: false,
     ticket: storedTicketOnly(),
     venue: null,
+    type: null,
     query: "",
     big: false,
   };
@@ -116,14 +123,15 @@
     return filterReady ? Filter.inView(row, view, data.windows) : true;
   }
 
-  /* What narrows the agenda: the chips, the sala, the query and the big
-     condition a rail may have applied. The day or month view is a position
-     in the agenda, not a filter. */
+  /* What narrows the agenda: the chips, the sala, the show type, the query
+     and the big condition a rail may have applied. The day or month view is a
+     position in the agenda, not a filter. */
   function activeFilters() {
     return (
       state.free ||
       state.ticket ||
       Boolean(state.venue) ||
+      Boolean(state.type) ||
       Boolean(state.query) ||
       state.big
     );
@@ -140,7 +148,8 @@
     return (
       (state.free ? 1 : 0) +
       (state.ticket ? 1 : 0) +
-      (state.venue ? 1 : 0)
+      (state.venue ? 1 : 0) +
+      (state.type ? 1 : 0)
     );
   }
 
@@ -231,6 +240,8 @@
   }
 
   bindPop(monthTrigger, monthPop);
+  /* The type picker has no search box, so it opens like the month menu. */
+  bindPop(typeTrigger, typePop);
   if (salaTrigger && salaPop) {
     popPairs.push({ trigger: salaTrigger, pop: salaPop });
     salaTrigger.addEventListener("click", function (event) {
@@ -326,6 +337,14 @@
     return label || state.venue || "";
   }
 
+  function typeName() {
+    var label = "";
+    typeOptions.forEach(function (option) {
+      if (option.dataset.type === state.type) label = optionLabel(option);
+    });
+    return label || state.type || "";
+  }
+
   function shortDate(iso) {
     return parseInt(iso.slice(8, 10), 10) + "/" + parseInt(iso.slice(5, 7), 10);
   }
@@ -344,6 +363,7 @@
     if (state.free) parts.push("Gratis");
     if (state.ticket) parts.push("Con entrada online");
     if (state.big) parts.push("Grandes shows");
+    if (state.type) parts.push(typeName());
     if (state.venue) parts.push(venueLabel());
     return parts.join(" · ");
   }
@@ -372,6 +392,7 @@
       sheetTicket.classList.toggle("is-on", state.ticket);
     }
     if (sheetSala) sheetSala.value = state.venue || "";
+    if (sheetType) sheetType.value = state.type || "";
     if (sheetApply) {
       var total = sheetMatches();
       sheetApply.textContent = "Ver " + total + (total === 1 ? " evento" : " eventos");
@@ -412,6 +433,18 @@
     }
     salaOptions.forEach(function (option) {
       var on = option.dataset.venue === state.venue;
+      option.classList.toggle("is-on", on);
+      option.setAttribute("aria-pressed", String(on));
+    });
+    if (typeTrigger) {
+      typeTrigger.classList.toggle("is-on", Boolean(state.type));
+      typeTrigger.setAttribute("aria-pressed", String(Boolean(state.type)));
+    }
+    if (typeLabel) {
+      typeLabel.textContent = state.type ? "Tipo: " + typeName() : "Tipo: todos";
+    }
+    typeOptions.forEach(function (option) {
+      var on = option.dataset.type === state.type;
       option.classList.toggle("is-on", on);
       option.setAttribute("aria-pressed", String(on));
     });
@@ -466,6 +499,7 @@
       free: state.free,
       ticket: state.ticket,
       venue: state.venue,
+      type: state.type,
       query: state.query,
       visible: visible
     });
@@ -512,6 +546,7 @@
     state.ticket = false;
     persistTicketOnly(false);
     state.venue = null;
+    state.type = null;
     state.query = "";
     state.view = defaultView;
     clearBig();
@@ -578,6 +613,18 @@
     });
   });
 
+  typeOptions.forEach(function (option) {
+    option.addEventListener("click", function () {
+      var kind = option.dataset.type || null;
+      state.type = state.type === kind ? null : kind;
+      clearBig();
+      closePop(typePop);
+      render("type");
+      scrollToAgenda();
+      focusTrigger(typeTrigger);
+    });
+  });
+
   if (salaSearch) salaSearch.addEventListener("input", applySalaVisibility);
 
   /* The header's "Salas" anchor opens the same picker: the dropdown on a
@@ -606,6 +653,7 @@
       state.ticket = false;
       persistTicketOnly(false);
       state.venue = null;
+      state.type = null;
       state.big = false;
       state.query = "";
       state.view = kind === "weekend" ? "weekend" : kind === "next-weekend" ? "next-weekend" : "all";
@@ -657,6 +705,13 @@
       state.venue = sheetSala.value || null;
       clearBig();
       render("sheet-venue");
+    });
+  }
+  if (sheetType) {
+    sheetType.addEventListener("change", function () {
+      state.type = sheetType.value || null;
+      clearBig();
+      render("sheet-type");
     });
   }
   if (sheetApply) {
@@ -825,6 +880,7 @@
       state.ticket = link.dataset.railTicket === "1";
       state.big = link.dataset.railBig === "1";
       state.venue = link.dataset.railVenue || null;
+      state.type = null; /* No rail stands for a type: "Ver todos" clears it. */
       state.query = "";
       searchInputs.forEach(function (input) {
         input.value = "";
@@ -847,6 +903,7 @@
       state.ticket = false;
       persistTicketOnly(false);
       state.venue = null;
+      state.type = null;
       state.query = "";
       state.big = false;
       state.view = "all";

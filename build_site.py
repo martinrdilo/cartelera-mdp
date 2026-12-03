@@ -609,6 +609,80 @@ def _duplicate_title_key(event: dict) -> str:
     return normalize_key(title).replace(" ", "")
 
 
+# ---------------------------------------------------------------------------
+# Show type (S4/L6): one of five site types, or none when the data can't say.
+# ---------------------------------------------------------------------------
+
+TYPE_LABELS = (
+    ("musica", "Música"),
+    ("teatro", "Teatro"),
+    ("humor", "Humor"),
+    ("danza", "Danza"),
+    ("infantil", "Infantil"),
+)
+# Title keywords, checked in this order: the most specific family wins
+# ("obra para niños" is infantil, not teatro). Whole words over normalize_key,
+# so "Improvisación" is not humor and "Familiaridad" is not infantil.
+TYPE_KEYWORDS = (
+    (
+        "infantil",
+        re.compile(
+            r"\b(?:infantil|ninos|ninas|chicos|peques|familia|familiar|titeres|papa noel)\b"
+        ),
+    ),
+    ("humor", re.compile(r"\b(?:stand up|standup|humor|humorista|comedia|impro)\b")),
+    ("danza", re.compile(r"\b(?:danza|ballet|baile)\b")),
+    (
+        "teatro",
+        re.compile(r"\b(?:obra|teatro|musical|monologo|unipersonal)\b"),
+    ),
+)
+# Raw source category (L6): Ticketek's category.parent, the municipal agenda
+# section and the Cual Pinta chip. Text outside this map means no type; a
+# category is never a guess. Keys are normalize_key() of the source text.
+CATEGORY_TYPES = {
+    "musica": "musica",
+    "festivales": "musica",
+    "recital": "musica",
+    "sesion de dj": "musica",
+    "concierto clasico": "musica",
+    "rave": "musica",
+    "teatro": "teatro",
+}
+
+
+def show_type(event: dict) -> str | None:
+    """One of `TYPE_LABELS`' ids for the event, or None when it can't be told.
+
+    L6 order: the title first (it names the show itself), then the raw source
+    category, then no type at all. The agenda hides untyped rows only when a
+    visitor picks a type, so the fallback never invents a classification.
+    """
+    titles = f"{event.get('display_title') or ''} {event.get('title') or ''}"
+    key = normalize_key(titles)
+    for kind, pattern in TYPE_KEYWORDS:
+        if pattern.search(key):
+            return kind
+    return CATEGORY_TYPES.get(normalize_key(event.get("category")))
+
+
+def type_options(events: list[dict]) -> list[tuple[str, str, int]]:
+    """Catalog types with their event count, in the fixed L6 label order.
+
+    A type with no events is left out: the picker never offers a dead end.
+    """
+    counts: dict[str, int] = {}
+    for event in events:
+        kind = event.get("type")
+        if kind:
+            counts[kind] = counts.get(kind, 0) + 1
+    return [
+        (label, kind, counts[kind])
+        for kind, label in TYPE_LABELS
+        if counts.get(kind)
+    ]
+
+
 def merge_members(
     members: list[dict],
     index: dict[str, dict],
@@ -662,9 +736,11 @@ def merge_members(
         "sources": sorted({member.get("source", "") for member in members}),
         "source_name": (source_member or {}).get("source"),
         "source_url": source_url,
+        "category": pick_field(members, "category"),
     }
     event["price_label"] = price_label(event)
     event["display_title"] = choose_display_title(members, event["title"])
+    event["type"] = show_type(event)
     event["slug"] = f"{slugify(event['title'])}-{dates[0]}" if dates else slugify(event["title"])
     return event
 
@@ -692,10 +768,11 @@ def merge_site_duplicates(left: dict, right: dict) -> dict:
         for field in ("seller", "source_name", "source_url"):
             if not is_usable(merged.get(field)) and is_usable(right.get(field)):
                 merged[field] = right[field]
-    for field in ("time", "price_min", "price_text", "image_url", "address", "venue_url"):
+    for field in ("time", "price_min", "price_text", "image_url", "address", "venue_url", "category"):
         if not is_usable(merged.get(field)) and is_usable(right.get(field)):
             merged[field] = right[field]
     merged["price_label"] = price_label(merged)
+    merged["type"] = show_type(merged)
     merged["slug"] = f"{slugify(merged['title'])}-{merged['dates'][0]}"
     return merged
 
@@ -768,7 +845,68 @@ def collect_site_events(data_dir: Path, today: date) -> tuple[list[dict], list[d
         seen[base] = count + 1
         if count:
             event["slug"] = f"{base}-{count + 1}"
+    annotate_runs(events)
     return events, registry, last_run
+
+
+def show_key(event: dict) -> tuple[str, str]:
+    """One show = one venue and one visible title, whatever its dates."""
+    return event["venue_id"], _duplicate_title_key(event)
+
+
+def annotate_runs(events: list[dict]) -> None:
+    """Give every row the dates of its whole run in `run_dates`.
+
+    Some sources publish each function of a show as its own event, so one
+    show becomes several rows that share no date. The agenda keeps each
+    function on its day; the run lets relevance and the cards see the show.
+    """
+    runs: dict[tuple[str, str], set[str]] = {}
+    for event in events:
+        runs.setdefault(show_key(event), set()).update(event["dates"])
+    for event in events:
+        event["run_dates"] = sorted(runs[show_key(event)])
+
+
+def run_dates(event: dict) -> list[str]:
+    """The dates of the event's whole run, or its own when not annotated."""
+    return event.get("run_dates") or event["dates"]
+
+
+def one_per_show(events: list[dict], taken: set | None = None) -> list[dict]:
+    """One row per show (S1), at the show's first place in `events`.
+
+    The row standing for the show is its next function among `events`, never
+    the one that ranked best: a later function can rank higher (more sources,
+    another price), and the card must still show the next date.
+    """
+    next_function: dict[tuple[str, str], dict] = {}
+    for event in events:
+        key = show_key(event)
+        current = next_function.get(key)
+        if current is None or primary_date(event) < primary_date(current):
+            next_function[key] = event
+    seen = set(taken or ())
+    kept: list[dict] = []
+    for event in events:
+        key = show_key(event)
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(next_function[key])
+    return kept
+
+
+def later_dates(event: dict) -> int:
+    """How many dates of the show's run come after the card's date."""
+    primary = primary_date(event)
+    return sum(1 for day in run_dates(event) if day > primary)
+
+
+def more_dates_label(event: dict) -> str | None:
+    """"+N fechas" for a card whose show plays again later, else None."""
+    extra = later_dates(event)
+    return f"+{plural(extra, 'fecha', 'fechas')}" if extra else None
 
 
 
@@ -1286,6 +1424,40 @@ def render_sala_picker(venues: list[tuple[str, str, int]]) -> str:
     )
 
 
+def render_type_picker(types: list[tuple[str, str, int]]) -> str:
+    """The "Tipo: todos" dropdown: one of the five show types, or none.
+
+    One choice, like the sala picker, but the options are the types present in
+    the agenda with their counts: a type with no events never appears, so the
+    control can never lead to an empty agenda by itself. Picking the active
+    option again clears it.
+    """
+    if not types:
+        return ""
+    options = "".join(
+        f'<li><button type="button" class="sala-option" data-type="{esc(kind)}" '
+        f'data-label="{esc(label)}" aria-pressed="false">'
+        f'<span class="sala-option__name">{esc(label)}</span>'
+        f"<em>{count}</em></button></li>"
+        for label, kind, count in types
+    )
+    return (
+        '<span class="agenda-bar__wrap">'
+        '<button type="button" class="fchip fchip--sala" id="type-trigger" data-pop '
+        'aria-haspopup="true" aria-controls="type-pop" aria-expanded="false" aria-pressed="false">'
+        '<span id="type-label" data-type-label>Tipo: todos</span>'
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        '<path d="M6 9l6 6 6-6"/></svg>'
+        "</button>"
+        '<div class="agenda-bar__pop agenda-bar__pop--sala" id="type-pop" '
+        'role="group" aria-label="Filtrar por tipo" hidden>'
+        f'<ul class="agenda-bar__options">{options}</ul>'
+        '<p class="agenda-bar__foot">Los shows sin tipo no aparecen al elegir uno.</p>'
+        "</div>"
+        "</span>"
+    )
+
+
 def render_agenda_bar(
     events: list[dict],
     groups: list[tuple[str, list[dict]]],
@@ -1333,6 +1505,7 @@ def render_agenda_bar(
         '<button type="button" class="fchip fchip--ticket" id="filter-ticket" data-filter="ticket" '
         f'aria-pressed="false">Con entrada online <em>{with_ticket}</em></button>'
         f"{render_sala_picker(venues)}"
+        f"{render_type_picker(type_options(events))}"
         '<div class="agenda-bar__result">'
         '<p class="agenda-bar__count" aria-live="polite">'
         f'<b id="filter-count">{plural(initial_visible, "evento", "eventos")}</b>'
@@ -1365,6 +1538,20 @@ def render_filter_sheet(events: list[dict], venues: list[tuple[str, str, int]]) 
     options = ['<option value="">Todas las salas</option>']
     for name, venue_id, count in venues:
         options.append(f'<option value="{esc(venue_id)}">{esc(name)} ({count})</option>')
+    types = type_options(events)
+    type_select = ""
+    if types:
+        type_choices = ['<option value="">Todos los tipos</option>']
+        type_choices += [
+            f'<option value="{esc(kind)}">{esc(label)} ({count})</option>'
+            for label, kind, count in types
+        ]
+        type_select = (
+            '<label class="sheet__pick" for="sheet-type">'
+            "<span>Tipo</span>"
+            f'<select id="sheet-type">{"".join(type_choices)}</select>'
+            "</label>"
+        )
     return (
         '<div class="sheet-scrim" id="filter-sheet-scrim" hidden></div>'
         '<div class="sheet" id="filter-sheet" role="dialog" aria-modal="true" '
@@ -1386,6 +1573,7 @@ def render_filter_sheet(events: list[dict], venues: list[tuple[str, str, int]]) 
         '<span>Sala</span>'
         f'<select id="sheet-sala">{"".join(options)}</select>'
         "</label>"
+        f"{type_select}"
         f'<button type="button" class="sheet__apply" id="sheet-apply">'
         f'Ver {plural(len(events), "evento", "eventos")}</button>'
         "</div>"
@@ -1398,8 +1586,29 @@ SOURCE_POINTS_CAP = 24
 # (points, percentile) bands, lowest first: an expensive ticket stands in for
 # a big production. Cutoffs come from the catalog itself, so inflation never
 # turns every show into a "big" one. The highest band a price reaches wins.
-PRICE_BANDS = ((5, 0.50), (12, 0.75), (20, 0.90))
+# The bands stay small: a pricey dinner show or a DJ night is not a bigger
+# draw than a national band in the same venue.
+PRICE_BANDS = ((3, 0.50), (6, 0.75), (10, 0.90))
 MULTI_DATE_POINTS = 8
+
+# Minor shows (S3): tributes, workshops and residencies. They rank below the
+# rest and never count as big. Keywords match whole words of the title,
+# accent- and case-insensitive.
+MINOR_PENALTY = 30
+MINOR_KEYWORDS_RE = re.compile(
+    r"\b(?:tributos?|tributes?|homenajes?|covers?|candlelight|taller(?:es)?|workshops?"
+    r"|masterclass(?:es)?|seminarios?|cursos?|karaoke|open mics?)\b"
+)
+# A run this long in a small venue is a weekly residency, not a season.
+RESIDENCY_DATES = 4
+
+
+def is_minor(event: dict) -> bool:
+    """A tribute, workshop or residency: real, but not a show to feature."""
+    titles = f"{event.get('display_title') or ''} {event.get('title') or ''}"
+    if MINOR_KEYWORDS_RE.search(normalize_key(titles)):
+        return True
+    return (event.get("venue_tier") or "chica") == "chica" and len(run_dates(event)) >= RESIDENCY_DATES
 
 
 def price_cutoffs(events: list[dict]) -> tuple[float, ...]:
@@ -1431,7 +1640,10 @@ def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
         if price >= cutoff:
             price_points = points
     score += price_points
-    if len(event["dates"]) > 1:
+    if is_minor(event):
+        # The penalty replaces the run bonus: a residency's many dates add nothing.
+        return score - MINOR_PENALTY
+    if len(run_dates(event)) > 1:
         score += MULTI_DATE_POINTS
     return score
 
@@ -1448,6 +1660,7 @@ def is_big(event: dict, cutoffs: tuple[float, ...]) -> bool:
         event.get("image_url")
         and event.get("ticket_url")
         and not event["is_free"]
+        and not is_minor(event)
         and (
             event.get("venue_tier") == "grande"
             or relevance(event, cutoffs) >= BIG_RELEVANCE
@@ -1468,7 +1681,9 @@ def load_editorial(data_dir: Path) -> dict:
 
 
 def _relevance_key(cutoffs: tuple[float, ...]):
+    # Minor shows (S3) go after every other show, whatever their score.
     return lambda event: (
+        is_minor(event),
         -relevance(event, cutoffs),
         primary_date(event),
         event.get("time") or "99:99",
@@ -1499,16 +1714,20 @@ def pick_featured(
     seen_venues = {event["venue_id"] for event in chosen}
     cutoffs = price_cutoffs(events)
     horizon = (today + timedelta(days=FEATURED_HORIZON_DAYS)).isoformat()
-    ranked = sorted(
-        (
-            event
-            for event in events
-            if event.get("image_url")
-            and primary_date(event) <= horizon
-            and event["slug"] not in hidden
-            and event["slug"] not in chosen_slugs
+    # One card per show, ranked by its best function, showing its next one.
+    ranked = one_per_show(
+        sorted(
+            (
+                event
+                for event in events
+                if event.get("image_url")
+                and primary_date(event) <= horizon
+                and event["slug"] not in hidden
+                and event["slug"] not in chosen_slugs
+            ),
+            key=_relevance_key(cutoffs),
         ),
-        key=_relevance_key(cutoffs),
+        taken={show_key(event) for event in chosen},
     )
     for event in ranked:
         if len(chosen) == limit:
@@ -1550,6 +1769,9 @@ def render_featured_slide(event: dict, position: int = 1, total: int = 1) -> str
     meta = [f"<li><b>{esc(format_day_long(primary_date(event)))}</b></li>"]
     if event.get("time"):
         meta.append(f"<li>{esc(event['time'])}</li>")
+    more = more_dates_label(event)
+    if more:
+        meta.append(f"<li>{esc(more)}</li>")
     meta.append(f"<li>{esc(event['venue_name'])}</li>")
     sale = sale_label(event)
     if sale:
@@ -1734,15 +1956,17 @@ def _grandes_rail(
     most two cards per venue while other venues have big shows.
     """
     _start, end = weekend_window(today)
-    candidates = sorted(
-        (
-            event
-            for event in events
-            if primary_date(event) > end.isoformat()
-            and event["slug"] not in hidden
-            and is_big(event, cutoffs)
-        ),
-        key=_relevance_key(cutoffs),
+    candidates = one_per_show(
+        sorted(
+            (
+                event
+                for event in events
+                if primary_date(event) > end.isoformat()
+                and event["slug"] not in hidden
+                and is_big(event, cutoffs)
+            ),
+            key=_relevance_key(cutoffs),
+        )
     )
     if not candidates:
         return None
@@ -1788,6 +2012,9 @@ def render_rail_card(event: dict) -> str:
     when = f"{WEEKDAY_ABBR[parsed.weekday()]} {parsed.day}"
     if event.get("time"):
         when += f" · {event['time']}"
+    more = more_dates_label(event)
+    if more:
+        when += f" · {more}"
     if event["is_free"]:
         price_html = '<span class="rail-card__price rail-card__price--free">Gratis</span>'
     else:
@@ -2021,6 +2248,7 @@ def render_row(event: dict, today: date, big: bool = False) -> str:
         f'data-row data-id="{slug}" data-date="{primary}" '
         f'data-in-weekend="{1 if in_weekend(primary, today) else 0}" '
         f'data-free="{1 if event["is_free"] else 0}" data-venue="{esc(event["venue_id"])}" '
+        f'data-type="{esc(event.get("type") or "")}" '
         f'data-ticket="{1 if event.get("ticket_url") else 0}" '
         f'data-big="{1 if big else 0}" '
         f'data-search="{esc(search_blob(event))}" data-thumb-variant="{thumb_variant(event["venue_id"])}" '
@@ -2170,6 +2398,7 @@ def events_payload(events: list[dict], today: date) -> dict:
                 "dates": event["dates"],
                 "time": event["time"],
                 "is_free": event["is_free"],
+                "type": event.get("type"),
                 "price_label": event["price_label"],
                 "ticket_url": event["ticket_url"],
                 "image_url": event["image_url"],

@@ -213,6 +213,8 @@ def normalize(records):
         if image_url and image_url.startswith("//"):
             image_url = "https:" + image_url
         _, time_text = _parse_start(first.get("startDate"))
+        category = node.get("category") if isinstance(node.get("category"), dict) else {}
+        category_parent = (category.get("parent") or "").strip() or None
 
         events.append(
             Event(
@@ -234,6 +236,7 @@ def normalize(records):
                 image_url=image_url,
                 city=CITY,
                 raw_url=record.get("raw_url") or ticket_url,
+                category=category_parent,
             )
         )
     return events

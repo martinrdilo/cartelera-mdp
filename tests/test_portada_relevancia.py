@@ -71,9 +71,9 @@ class TestRelevance:
 
     def test_price_counts_by_catalog_percentile(self):
         assert self.score(event(price_min=19999.0)) == 0
-        assert self.score(event(price_min=20000.0)) == 5
-        assert self.score(event(price_min=40000.0)) == 12
-        assert self.score(event(price_min=70000.0)) == 20
+        assert self.score(event(price_min=20000.0)) == 3
+        assert self.score(event(price_min=40000.0)) == 6
+        assert self.score(event(price_min=70000.0)) == 10
 
     def test_more_than_one_date_adds_eight(self):
         item = event(occurrences=["2026-12-04", "2026-12-05"], date_end="2026-12-05")
@@ -118,17 +118,22 @@ class TestBigShowPredicate:
             "Bar",
             sources=("articket", "venti", "passline", "ticketek", "municipal"),
             price_min=70000.0,
+            occurrences=["2026-12-04", "2026-12-05"],
+            date_end="2026-12-05",
         )
-        assert build_site.relevance(crowded, self.CUTOFFS) == 44
+        # 24 source points (four extra sources, at the cap) + 10 p90 price + 8 two functions.
+        assert build_site.relevance(crowded, self.CUTOFFS) == 42
         assert build_site.is_big(crowded, self.CUTOFFS) is True
 
-    def test_a_show_one_point_below_the_threshold_is_not_big(self):
+    def test_a_show_below_the_threshold_is_not_big(self):
         almost = poster(
             "Bar",
             sources=("articket", "venti", "passline", "ticketek", "municipal"),
             price_min=40000.0,
+            occurrences=["2026-12-04", "2026-12-05"],
+            date_end="2026-12-05",
         )
-        assert build_site.relevance(almost, self.CUTOFFS) == 36
+        assert build_site.relevance(almost, self.CUTOFFS) == 38
         assert build_site.is_big(almost, self.CUTOFFS) is False
 
     def test_a_free_show_is_never_big(self):
@@ -163,9 +168,9 @@ class TestGrandesRail:
 
     def test_one_venue_takes_at_most_two_cards_before_the_rest(self):
         arena = [poster("Arena", f"2026-12-{10 + i}", i, price_min=70000.0) for i in range(5)]
-        # media 15 + one extra source 8 + p90 price 20 = 43: big, but below the arena's 60.
+        # media 15 + two extra sources 16 + p90 price 10 = 41: big, but below the arena's 50.
         teatro = [
-            poster("Teatro", f"2026-12-{20 + i}", 10 + i, sources=("articket", "venti"), price_min=70000.0)
+            poster("Teatro", f"2026-12-{20 + i}", 10 + i, sources=("articket", "venti", "passline"), price_min=70000.0)
             for i in range(3)
         ]
         shown = [event["slug"] for event in self.rail(arena + teatro)["events"]]

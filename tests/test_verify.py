@@ -91,6 +91,31 @@ def test_present_venue_url_is_still_type_checked():
     assert "schema.missing_field" not in refs(findings, "error")
 
 
+def test_row_without_the_optional_category_is_still_clean():
+    # T3: rows written before the field existed keep passing the schema check.
+    old_row = make_event()
+    assert "category" not in old_row
+    findings = snapshot.check_schema([old_row], known_sources={"ticketek"})
+    assert "schema.missing_field" not in refs(findings, "error")
+    assert refs(findings, "error") == []
+
+
+@pytest.mark.parametrize("value", ["musica", "Recital", None])
+def test_a_present_category_is_a_nullable_string(value):
+    findings = snapshot.check_schema(
+        [make_event(category=value)], known_sources={"ticketek"}
+    )
+    assert "schema.bad_type" not in refs(findings, "error")
+    assert refs(findings, "error") == []
+
+
+def test_a_non_string_category_is_flagged():
+    findings = snapshot.check_schema(
+        [make_event(category=7)], known_sources={"ticketek"}
+    )
+    assert "schema.bad_type" in refs(findings, "error")
+
+
 def test_schema_missing_field_and_bad_types_are_errors():
     missing = make_event()
     del missing["price_min"]
