@@ -609,6 +609,80 @@ def _duplicate_title_key(event: dict) -> str:
     return normalize_key(title).replace(" ", "")
 
 
+# ---------------------------------------------------------------------------
+# Show type (S4/L6): one of five site types, or none when the data can't say.
+# ---------------------------------------------------------------------------
+
+TYPE_LABELS = (
+    ("musica", "Música"),
+    ("teatro", "Teatro"),
+    ("humor", "Humor"),
+    ("danza", "Danza"),
+    ("infantil", "Infantil"),
+)
+# Title keywords, checked in this order: the most specific family wins
+# ("obra para niños" is infantil, not teatro). Whole words over normalize_key,
+# so "Improvisación" is not humor and "Familiaridad" is not infantil.
+TYPE_KEYWORDS = (
+    (
+        "infantil",
+        re.compile(
+            r"\b(?:infantil|ninos|ninas|chicos|peques|familia|familiar|titeres|papa noel)\b"
+        ),
+    ),
+    ("humor", re.compile(r"\b(?:stand up|standup|humor|humorista|comedia|impro)\b")),
+    ("danza", re.compile(r"\b(?:danza|ballet|baile)\b")),
+    (
+        "teatro",
+        re.compile(r"\b(?:obra|teatro|musical|monologo|unipersonal)\b"),
+    ),
+)
+# Raw source category (L6): Ticketek's category.parent, the municipal agenda
+# section and the Cual Pinta chip. Text outside this map means no type; a
+# category is never a guess. Keys are normalize_key() of the source text.
+CATEGORY_TYPES = {
+    "musica": "musica",
+    "festivales": "musica",
+    "recital": "musica",
+    "sesion de dj": "musica",
+    "concierto clasico": "musica",
+    "rave": "musica",
+    "teatro": "teatro",
+}
+
+
+def show_type(event: dict) -> str | None:
+    """One of `TYPE_LABELS`' ids for the event, or None when it can't be told.
+
+    L6 order: the title first (it names the show itself), then the raw source
+    category, then no type at all. The agenda hides untyped rows only when a
+    visitor picks a type, so the fallback never invents a classification.
+    """
+    titles = f"{event.get('display_title') or ''} {event.get('title') or ''}"
+    key = normalize_key(titles)
+    for kind, pattern in TYPE_KEYWORDS:
+        if pattern.search(key):
+            return kind
+    return CATEGORY_TYPES.get(normalize_key(event.get("category")))
+
+
+def type_options(events: list[dict]) -> list[tuple[str, str, int]]:
+    """Catalog types with their event count, in the fixed L6 label order.
+
+    A type with no events is left out: the picker never offers a dead end.
+    """
+    counts: dict[str, int] = {}
+    for event in events:
+        kind = event.get("type")
+        if kind:
+            counts[kind] = counts.get(kind, 0) + 1
+    return [
+        (label, kind, counts[kind])
+        for kind, label in TYPE_LABELS
+        if counts.get(kind)
+    ]
+
+
 def merge_members(
     members: list[dict],
     index: dict[str, dict],
@@ -662,9 +736,11 @@ def merge_members(
         "sources": sorted({member.get("source", "") for member in members}),
         "source_name": (source_member or {}).get("source"),
         "source_url": source_url,
+        "category": pick_field(members, "category"),
     }
     event["price_label"] = price_label(event)
     event["display_title"] = choose_display_title(members, event["title"])
+    event["type"] = show_type(event)
     event["slug"] = f"{slugify(event['title'])}-{dates[0]}" if dates else slugify(event["title"])
     return event
 
@@ -692,10 +768,11 @@ def merge_site_duplicates(left: dict, right: dict) -> dict:
         for field in ("seller", "source_name", "source_url"):
             if not is_usable(merged.get(field)) and is_usable(right.get(field)):
                 merged[field] = right[field]
-    for field in ("time", "price_min", "price_text", "image_url", "address", "venue_url"):
+    for field in ("time", "price_min", "price_text", "image_url", "address", "venue_url", "category"):
         if not is_usable(merged.get(field)) and is_usable(right.get(field)):
             merged[field] = right[field]
     merged["price_label"] = price_label(merged)
+    merged["type"] = show_type(merged)
     merged["slug"] = f"{slugify(merged['title'])}-{merged['dates'][0]}"
     return merged
 
@@ -1347,6 +1424,40 @@ def render_sala_picker(venues: list[tuple[str, str, int]]) -> str:
     )
 
 
+def render_type_picker(types: list[tuple[str, str, int]]) -> str:
+    """The "Tipo: todos" dropdown: one of the five show types, or none.
+
+    One choice, like the sala picker, but the options are the types present in
+    the agenda with their counts: a type with no events never appears, so the
+    control can never lead to an empty agenda by itself. Picking the active
+    option again clears it.
+    """
+    if not types:
+        return ""
+    options = "".join(
+        f'<li><button type="button" class="sala-option" data-type="{esc(kind)}" '
+        f'data-label="{esc(label)}" aria-pressed="false">'
+        f'<span class="sala-option__name">{esc(label)}</span>'
+        f"<em>{count}</em></button></li>"
+        for label, kind, count in types
+    )
+    return (
+        '<span class="agenda-bar__wrap">'
+        '<button type="button" class="fchip fchip--sala" id="type-trigger" data-pop '
+        'aria-haspopup="true" aria-controls="type-pop" aria-expanded="false" aria-pressed="false">'
+        '<span id="type-label" data-type-label>Tipo: todos</span>'
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        '<path d="M6 9l6 6 6-6"/></svg>'
+        "</button>"
+        '<div class="agenda-bar__pop agenda-bar__pop--sala" id="type-pop" '
+        'role="group" aria-label="Filtrar por tipo" hidden>'
+        f'<ul class="agenda-bar__options">{options}</ul>'
+        '<p class="agenda-bar__foot">Los shows sin tipo no aparecen al elegir uno.</p>'
+        "</div>"
+        "</span>"
+    )
+
+
 def render_agenda_bar(
     events: list[dict],
     groups: list[tuple[str, list[dict]]],
@@ -1394,6 +1505,7 @@ def render_agenda_bar(
         '<button type="button" class="fchip fchip--ticket" id="filter-ticket" data-filter="ticket" '
         f'aria-pressed="false">Con entrada online <em>{with_ticket}</em></button>'
         f"{render_sala_picker(venues)}"
+        f"{render_type_picker(type_options(events))}"
         '<div class="agenda-bar__result">'
         '<p class="agenda-bar__count" aria-live="polite">'
         f'<b id="filter-count">{plural(initial_visible, "evento", "eventos")}</b>'
@@ -1426,6 +1538,20 @@ def render_filter_sheet(events: list[dict], venues: list[tuple[str, str, int]]) 
     options = ['<option value="">Todas las salas</option>']
     for name, venue_id, count in venues:
         options.append(f'<option value="{esc(venue_id)}">{esc(name)} ({count})</option>')
+    types = type_options(events)
+    type_select = ""
+    if types:
+        type_choices = ['<option value="">Todos los tipos</option>']
+        type_choices += [
+            f'<option value="{esc(kind)}">{esc(label)} ({count})</option>'
+            for label, kind, count in types
+        ]
+        type_select = (
+            '<label class="sheet__pick" for="sheet-type">'
+            "<span>Tipo</span>"
+            f'<select id="sheet-type">{"".join(type_choices)}</select>'
+            "</label>"
+        )
     return (
         '<div class="sheet-scrim" id="filter-sheet-scrim" hidden></div>'
         '<div class="sheet" id="filter-sheet" role="dialog" aria-modal="true" '
@@ -1447,6 +1573,7 @@ def render_filter_sheet(events: list[dict], venues: list[tuple[str, str, int]]) 
         '<span>Sala</span>'
         f'<select id="sheet-sala">{"".join(options)}</select>'
         "</label>"
+        f"{type_select}"
         f'<button type="button" class="sheet__apply" id="sheet-apply">'
         f'Ver {plural(len(events), "evento", "eventos")}</button>'
         "</div>"
@@ -2121,6 +2248,7 @@ def render_row(event: dict, today: date, big: bool = False) -> str:
         f'data-row data-id="{slug}" data-date="{primary}" '
         f'data-in-weekend="{1 if in_weekend(primary, today) else 0}" '
         f'data-free="{1 if event["is_free"] else 0}" data-venue="{esc(event["venue_id"])}" '
+        f'data-type="{esc(event.get("type") or "")}" '
         f'data-ticket="{1 if event.get("ticket_url") else 0}" '
         f'data-big="{1 if big else 0}" '
         f'data-search="{esc(search_blob(event))}" data-thumb-variant="{thumb_variant(event["venue_id"])}" '
@@ -2270,6 +2398,7 @@ def events_payload(events: list[dict], today: date) -> dict:
                 "dates": event["dates"],
                 "time": event["time"],
                 "is_free": event["is_free"],
+                "type": event.get("type"),
                 "price_label": event["price_label"],
                 "ticket_url": event["ticket_url"],
                 "image_url": event["image_url"],
