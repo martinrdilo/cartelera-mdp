@@ -880,7 +880,7 @@
       state.ticket = link.dataset.railTicket === "1";
       state.big = link.dataset.railBig === "1";
       state.venue = link.dataset.railVenue || null;
-      state.type = link.dataset.railType || null;
+      state.type = null; /* No rail stands for a type: "Ver todos" clears it. */
       state.query = "";
       searchInputs.forEach(function (input) {
         input.value = "";

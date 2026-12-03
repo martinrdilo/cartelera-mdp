@@ -219,7 +219,7 @@ class TestTypeInTheBuiltSite:
         payload = json.loads(DATA_RE.search(html).group(1))
         return stats, html, payload
 
-    def test_the_payload_mirrors_the_row_type(self, tmp_path):
+    def test_every_payload_entry_carries_a_type(self, tmp_path):
         _, _, payload = self.build(tmp_path)
         assert payload["events"]
         assert all("type" in entry for entry in payload["events"])

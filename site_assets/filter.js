@@ -15,7 +15,7 @@
     if (state.ticket && row.dataset.ticket !== "1") return false;
     if (state.big && row.dataset.big !== "1") return false;
     if (state.venue && row.dataset.venue !== state.venue) return false;
-    /* A row without a type has no data-type: it never matches a chosen type. */
+    /* An untyped row publishes data-type="": it never matches a chosen type. */
     if (state.type && row.dataset.type !== state.type) return false;
     if (state.query && (row.dataset.search || "").indexOf(state.query) === -1) return false;
     return true;
