@@ -1459,8 +1459,29 @@ SOURCE_POINTS_CAP = 24
 # (points, percentile) bands, lowest first: an expensive ticket stands in for
 # a big production. Cutoffs come from the catalog itself, so inflation never
 # turns every show into a "big" one. The highest band a price reaches wins.
-PRICE_BANDS = ((5, 0.50), (12, 0.75), (20, 0.90))
+# The bands stay small: a pricey dinner show or a DJ night is not a bigger
+# draw than a national band in the same venue.
+PRICE_BANDS = ((3, 0.50), (6, 0.75), (10, 0.90))
 MULTI_DATE_POINTS = 8
+
+# Minor shows (S3): tributes, workshops and residencies. They rank below the
+# rest and never count as big. Keywords match whole words of the title,
+# accent- and case-insensitive.
+MINOR_PENALTY = 30
+MINOR_KEYWORDS_RE = re.compile(
+    r"\b(?:tributos?|tribute|homenajes?|covers?|candlelight|taller(?:es)?|workshops?"
+    r"|masterclass|seminarios?|cursos?|karaoke|open mic)\b"
+)
+# A run this long in a small venue is a weekly residency, not a season.
+RESIDENCY_DATES = 4
+
+
+def is_minor(event: dict) -> bool:
+    """A tribute, workshop or residency: real, but not a show to feature."""
+    titles = f"{event.get('display_title') or ''} {event.get('title') or ''}"
+    if MINOR_KEYWORDS_RE.search(normalize_key(titles)):
+        return True
+    return (event.get("venue_tier") or "chica") == "chica" and len(run_dates(event)) >= RESIDENCY_DATES
 
 
 def price_cutoffs(events: list[dict]) -> tuple[float, ...]:
@@ -1492,6 +1513,8 @@ def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
         if price >= cutoff:
             price_points = points
     score += price_points
+    if is_minor(event):
+        return score - MINOR_PENALTY
     if len(run_dates(event)) > 1:
         score += MULTI_DATE_POINTS
     return score
@@ -1509,6 +1532,7 @@ def is_big(event: dict, cutoffs: tuple[float, ...]) -> bool:
         event.get("image_url")
         and event.get("ticket_url")
         and not event["is_free"]
+        and not is_minor(event)
         and (
             event.get("venue_tier") == "grande"
             or relevance(event, cutoffs) >= BIG_RELEVANCE
@@ -1529,7 +1553,9 @@ def load_editorial(data_dir: Path) -> dict:
 
 
 def _relevance_key(cutoffs: tuple[float, ...]):
+    # Minor shows (S3) go after every other show, whatever their score.
     return lambda event: (
+        is_minor(event),
         -relevance(event, cutoffs),
         primary_date(event),
         event.get("time") or "99:99",

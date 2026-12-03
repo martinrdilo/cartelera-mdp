@@ -117,3 +117,70 @@ class TestRunsInRelevance:
 
 def test_today_is_a_monday():
     assert TODAY == date(2026, 11, 30) and TODAY.weekday() == 0
+
+
+class TestMinorShows:
+    """T2, S3: tributes, workshops and residencies rank low and are never big."""
+
+    CUTOFFS = (20000.0, 40000.0, 70000.0)
+
+    def score(self, item):
+        return build_site.relevance(item, self.CUTOFFS)
+
+    def test_a_tribute_loses_the_minor_penalty(self):
+        assert self.score(event("Arena", title="Tributo a Soda Stereo")) == 40 - 30
+
+    def test_every_minor_keyword_counts(self):
+        for title in (
+            "Homenaje a Sandro",
+            "Noche de covers",
+            "Abba Tribute Show",
+            "Candlelight: Clásicos de Navidad",
+            "Taller de percusión",
+            "Workshop de DJ",
+            "Masterclass de guitarra",
+            "Seminario de tango",
+            "Curso de canto",
+            "Karaoke en la terraza",
+            "Open mic de humor",
+            "Tributos del rock",
+        ):
+            assert build_site.is_minor(event(title=title)), title
+
+    def test_keywords_match_whole_words_only(self):
+        for title in ("Discover Night", "Contributo Jazz", "Recursos Humanos"):
+            assert not build_site.is_minor(event(title=title)), title
+
+    def test_a_plain_show_is_not_minor(self):
+        assert not build_site.is_minor(event("Arena", title="No Te Va Gustar"))
+        assert self.score(event("Arena", title="No Te Va Gustar")) == 40
+
+    def test_a_long_run_in_a_small_venue_is_a_residency(self):
+        days = ("2026-12-02", "2026-12-09", "2026-12-16", "2026-12-23")
+        items = catalog(*(performance(day, venue="Bar", title="Jazz de los jueves") for day in days))
+        assert build_site.is_minor(items[0])
+        assert self.score(items[0]) == -30
+
+    def test_three_functions_in_a_small_venue_are_not_a_residency(self):
+        days = ("2026-12-02", "2026-12-09", "2026-12-16")
+        items = catalog(*(performance(day, venue="Bar", title="Jazz de los jueves") for day in days))
+        assert not build_site.is_minor(items[0])
+        assert self.score(items[0]) == 8
+
+    def test_a_long_run_in_a_big_venue_is_a_season(self):
+        days = ("2026-12-02", "2026-12-09", "2026-12-16", "2026-12-23")
+        items = catalog(*(performance(day, venue="Teatro", title="Hairspray") for day in days))
+        assert not build_site.is_minor(items[0])
+        assert self.score(items[0]) == 15 + 8
+
+    def test_a_minor_show_is_never_big_even_in_a_big_venue(self):
+        item = performance("2026-12-09", venue="Arena", title="The Police Men: tributo a The Police")
+        assert not build_site.is_big(item, self.CUTOFFS)
+        assert build_site.is_big(performance("2026-12-09", venue="Arena"), self.CUTOFFS)
+
+    def test_a_minor_show_ranks_after_plain_ones_in_featured(self):
+        items = catalog(
+            performance("2026-12-02", venue="Arena", title="Tributo a Queen"),
+            performance("2026-12-03", venue="Bar", title="Banda local"),
+        )
+        assert titles(build_site.pick_featured(items, TODAY)) == ["Banda local", "Tributo a Queen"]
