@@ -1,4 +1,15 @@
-"""Dogma (getdogma.app) direct collector — only the events Dogma sells itself.
+"""Dogma (getdogma.app) direct collector — a discovery pointer to the real seller.
+
+Dogma is an agenda: it lists events and, for most of them, links out to the
+ticketera that really sells them (Passline, Venti, Bombo, the venue's own
+page). The user decided (2026-12-05) to use it exactly that way. A Mar del
+Plata ficha is kept when its `ticketsUrl` points outside getdogma.app and the
+event is still upcoming; the published event takes that link as `ticket_url`
+and `seller_from_url`'s name as `seller`. A ficha only Dogma sells in the app
+(`inAppTicketing` true, `ticketsUrl: null`) carries no pointer to a real seller
+and is dropped; `in_app` stays in the raw record as information. The canonical
+`/web/event/<id>` URL stays in `raw_url` so the lineage remains traceable, but
+the site never shows Dogma as Fuente: the seller does.
 
 Read-only. `robots.txt` allows `/` and only forbids account, payment and
 `/api/` routes (never used here). The web listing (`/web/events`) renders ten
@@ -16,14 +27,11 @@ title, canonical URL, ISO-UTC `startDate`/`endDate`, `eventStatus`, the venue
 and `occurrences[]` (`startDate`, `status`, `soldOut`); the page-level `past`
 flag sits next to `initialData`.
 
-The user decided "solo lo que vende Dogma" (2026-12-05): an event whose tickets
-point at Passline, Venti, Bombo or any other ticketera is skipped here and
-brought in by that seller's own collector. So a record is kept only when it is
-Mar del Plata (locality or city name, else coordinates inside the Venti bbox),
-`inAppTicketing` is true, the page is not `past` and at least one occurrence is
-still upcoming; a cancelled event is dropped even when its dates have not
-passed. There is no price in the HTML, so `price_min` stays None and `is_free`
-comes from `free`.
+So the filters are: Mar del Plata (locality or city name, else coordinates
+inside the Venti bbox), a usable outbound `ticketsUrl` whose host is not
+getdogma.app, the page not `past` and at least one occurrence still upcoming; a
+cancelled event is dropped even when its dates have not passed. There is no
+price in the HTML, so `price_min` stays None and `is_free` comes from `free`.
 
 ## Cost per run (S8)
 
@@ -31,18 +39,19 @@ The events sitemap lists ~718 fichas. At one request per second a full sweep
 costs ~12 minutes, and the pipeline already spends ~6 running the other
 sources in parallel, so this collector never sweeps everything. `collect()`
 keeps an index (`INDEX_PATH`, written atomically) recording what it learned
-about each ficha — `lastmod`, whether it is Mar del Plata, whether Dogma sells
-it, the page `past` flag and the last date it knows — and each run fetches, in
-this order, at most `MAX_DETAILS` fichas:
+about each ficha — `lastmod`, whether it is Mar del Plata, whether it carries a
+pointer to another seller (`in_app` is kept for information only), the page
+`past` flag and the last date it knows — and each run fetches, in this order,
+at most `MAX_DETAILS` fichas:
 
-1. the ones the index already knows as upcoming Mar del Plata events sold
-   in-app (always refreshed: they are the events we publish),
+1. the ones the index already knows as upcoming Mar del Plata events with a
+   pointer (always refreshed: they are the events we publish),
 2. upcoming getdogma.app event URLs from the previous snapshot that the index
    does not know yet (the ones the agendas pointed at us; a URL the index
-   already knows as not sold in-app is left alone), and
+   already knows is left alone), and
 3. the fichas that are new or whose `<lastmod>` changed, newest first.
 
-A ficha the index knows is not Mar del Plata, or not sold in-app, is never
+A ficha the index knows is not Mar del Plata, or has no pointer, is never
 fetched again while its `<lastmod>` stays the same, so after the first run the
 sweep only pays for new and changed fichas plus the events we publish. Entries
 are pruned when their ficha leaves the sitemap, except the ones learned from a
@@ -68,9 +77,11 @@ import requests
 from bs4 import BeautifulSoup
 
 from lib.schema import Event
+from lib.sellers import seller_from_url
 
 SOURCE = "dogma"
-SELLER = "Dogma"
+# lib/sellers' name for getdogma.app: the one host that is not a pointer.
+DOGMA_SELLER = "Dogma"
 USER_AGENT = "cartelera-mdp-pipeline/0.2 (local research)"
 REQUEST_DELAY = 1.0
 
@@ -212,14 +223,31 @@ def in_mdp(record):
     return LAT_MIN <= latitude <= LAT_MAX and LON_MIN <= longitude <= LON_MAX
 
 
+def has_pointer(record):
+    """Whether the ficha links out to the page that really sells the event.
+
+    A getdogma.app link (the in-app checkout) sends the buyer back to the
+    agenda, so it is not a pointer. Any other usable http(s) host is: the link
+    may point at a ticketera `lib/sellers` names, or at a venue page it does
+    not, in which case `seller` simply stays empty.
+    """
+    url = _text(record.get("tickets_url"))
+    if not url:
+        return False
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    return seller_from_url(url) != DOGMA_SELLER
+
+
 def keeps(record, today=None):
-    """The user's rule: a Mar del Plata event Dogma sells, still upcoming."""
+    """The discovery rule: a Mar del Plata event pointing at the real seller."""
     today = today or _today()
     if _is_cancelled(record.get("event_status")):
         return False
     if not in_mdp(record):
         return False
-    if record.get("in_app") is not True:
+    if not has_pointer(record):
         return False
     if record.get("past"):
         return False
@@ -391,8 +419,8 @@ def parse_detail(html, url=None):
     """Parse one ficha into a JSON-serializable raw record (pure).
 
     The JSON-LD Event block is required; a page without one raises. A page
-    whose RSC payload cannot be read carries no in-app sale, so `in_app` stays
-    false and the in-app filter drops it.
+    whose RSC payload cannot be read carries no ticket pointer, so `keeps`
+    drops it.
     """
     soup = BeautifulSoup(html or "", "html.parser")
     event = _json_ld_event(soup)
@@ -482,24 +510,30 @@ def _index_entry(record, lastmod, today):
     return {
         "lastmod": lastmod,
         "mdp": in_mdp(record),
+        # Informational: the rule no longer depends on it.
         "in_app": record.get("in_app") is True,
+        "pointer": has_pointer(record),
         "past": record.get("past") is True or not upcoming,
         "last_date": dates[-1] if dates else None,
     }
 
 
 def _wanted(state, today):
-    """Whether the index says this ficha is an upcoming event Dogma sells."""
+    """Whether the index says this ficha is an upcoming pointer we publish."""
     if not state:
         return False
-    if not (state.get("mdp") and state.get("in_app")) or state.get("past"):
+    if not (state.get("mdp") and state.get("pointer")) or state.get("past"):
         return False
     last_date = state.get("last_date")
     return last_date is None or last_date >= today
 
 
 def _snapshot_seeds(today=None):
-    """Upcoming getdogma.app event URLs from the previous snapshot, sorted."""
+    """Upcoming getdogma.app event URLs from the previous snapshot, sorted.
+
+    The published `ticket_url` is the seller page, so the Dogma ficha is
+    normally in `raw_url`; `_event_url` accepts either field.
+    """
     try:
         events = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -548,7 +582,7 @@ def select_targets(entries, index=None, seeds=(), today=None, cap=None):
             # Listed: the sitemap groups already decide. Wanted: already fetched.
             continue
         if state is not None:
-            # The index already knows this ficha is not an event we publish.
+            # The index already knows what this ficha is.
             continue
         seeded.append({"url": url, "lastmod": None})
 
@@ -624,7 +658,7 @@ def normalize(records):
             venue_raw = f"{venue_name}, {locality}"
         else:
             venue_raw = venue_name or locality
-        ticket_url = _text(record.get("url")) or _text(record.get("raw_url"))
+        ticket_url = _text(record.get("tickets_url"))
         events.append(
             Event(
                 source=SOURCE,
@@ -642,11 +676,13 @@ def normalize(records):
                 price_text=None,
                 price_min=None,
                 currency=None,
+                # The real seller page Dogma points at; None when it sells alone.
                 ticket_url=ticket_url,
-                seller=SELLER,
+                seller=seller_from_url(ticket_url),
                 image_url=_text(record.get("image_url")),
                 city="Mar del Plata",
-                raw_url=_text(record.get("raw_url")) or ticket_url,
+                # Dogma's own ficha: lineage only, never a buy link nor a source.
+                raw_url=_text(record.get("raw_url")) or _text(record.get("url")),
             )
         )
     return events

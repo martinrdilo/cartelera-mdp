@@ -88,6 +88,8 @@ SOURCE_ORDER = SELLER_SOURCES + (
     "elevenflow",
     "quehacemos",
     "municipal",
+    # Last: a pointer source never beats a real value for any field.
+    "dogma",
 )
 # Competitor agendas: they still feed discovery and event fields (and the buy
 # link they point at), but they are never shown or linked as the Fuente.
@@ -95,6 +97,8 @@ AGGREGATOR_SOURCES = (
     "cualpinta",
     "elevenflow",
     "quehacemos",
+    # Dogma never sells: its fichas only point at the real seller.
+    "dogma",
 )
 
 # The site only publishes what a visitor can still plan around. A date more
@@ -1031,6 +1035,7 @@ SOURCE_LABELS = {
     "quehacemos": "Qué Hacemos",
     "chauvin": "Chauvin",
     "flashpass": "Flashpass",
+    "dogma": "Dogma",
 }
 THUMB_VARIANTS = 4
 

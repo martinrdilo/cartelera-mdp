@@ -2634,8 +2634,14 @@ class TestCompetitorAggregators:
     CUALPINTA_FICHA = "https://www.cualpinta.com/mar-del-plata/eventos/los-bonys-en-mar-del-plata"
     CULTU_BUY = "https://cultutickets.com/LOS-BONYS-MAREA--TORNADO/"
 
-    def test_competitor_set_is_the_three_agendas(self):
-        assert set(build_site.AGGREGATOR_SOURCES) == {"cualpinta", "elevenflow", "quehacemos"}
+    def test_competitor_set_is_the_three_agendas_plus_dogma(self):
+        assert set(build_site.AGGREGATOR_SOURCES) == {
+            "cualpinta",
+            "elevenflow",
+            "quehacemos",
+            # A pointer source: never a seller, never a Fuente.
+            "dogma",
+        }
         assert set(build_site.AGGREGATOR_SOURCES) <= set(build_site.SOURCE_ORDER)
         # Fanz/Chauvin is the venue's own box office, not a competitor.
         assert "chauvin" in build_site.SELLER_SOURCES

@@ -1,10 +1,12 @@
 """Tests for the Dogma collector (sitemap + JSON-LD/RSC ficha + persisted index).
 
-Dogma is an agenda that also sells tickets, and the user's rule is "solo lo
-que vende Dogma": a Mar del Plata event whose tickets link to Passline, Venti
-or Bombo is dropped here and brought in by that seller's collector. The
-sitemap lists ~718 fichas, so the collector never sweeps them all: it keeps an
-index of what each ficha is and refreshes only the ones it needs.
+Dogma is an agenda, not a ticketera: it is a discovery pointer to the seller
+that really sells the event. So a Mar del Plata ficha is kept when its
+`ticketsUrl` points outside getdogma.app (Passline, Venti, Bombo, the venue's
+own page) and the event is still upcoming; a ficha only Dogma sells in the app
+carries no outbound link and is dropped. The sitemap lists ~718 fichas, so the
+collector never sweeps them all: it keeps an index of what each ficha is and
+refreshes only the ones it needs.
 
 Every test is offline. `_fetch`/`_fetch_detail` are replaced, and the index
 and snapshot paths point at `tmp_path`, so nothing touches the network or
@@ -25,11 +27,13 @@ EVENT = "https://getdogma.app/web/event/{}"
 TODAY = "2026-12-05"
 
 OTHER_SELLER = EVENT.format("wKuaVUuUttd2")
+# The seller behind that ficha's `ticketsUrl`: the real place the tickets are sold.
+OTHER_SELLER_TICKETS = "https://venti.live/evento/mub-x-wax-s-bado-05-dic"
 NON_MDP = EVENT.format("YSgyuoxFPnXD")
-# A ficha Dogma sells itself. On 2026-12-05 the live events sitemap held 46 Mar
-# del Plata fichas and not one of them was sold in-app (they all link to
-# Passline, Venti, Bombo or the venue), so the kept path is covered by built
-# pages and the in-app flag itself by this real ficha from another city.
+# A ficha Dogma sells itself, so it has no outbound link. On 2026-12-05 the
+# live events sitemap held 46 Mar del Plata fichas and not one was sold in-app
+# (they all link to Passline, Venti or Bombo), so the in-app-only path is
+# covered by this real ficha from another city plus built pages.
 IN_APP = EVENT.format("eExt9eCI4DgZ")
 
 OTHER_SELLER_IMAGE = (
@@ -90,8 +94,9 @@ def _initial(**overrides):
         "free": False,
         "lat": -38.0958669,
         "lng": -57.551368,
-        "ticketsUrl": None,
-        "inAppTicketing": True,
+        # A real Mar del Plata ficha links out to the ticketera that sells it.
+        "ticketsUrl": "https://venti.live/evento/demo",
+        "inAppTicketing": False,
         "city": {"name": "Mar del Plata", "countryStateId": 26},
         "occurrences": [
             {
@@ -385,36 +390,75 @@ class TestMdpFilter:
         assert capsys.readouterr().err == ""
 
 
-class TestInAppFilter:
-    def test_an_event_sold_by_another_seller_is_skipped(self, monkeypatch):
+class TestPointerFilter:
+    def test_a_pointer_to_another_seller_is_kept(self, monkeypatch):
         calls = _serve(monkeypatch, {OTHER_SELLER: _load("dogma_detail_mdp_other_seller.html")})
 
         records = dogma.collect()
 
         assert calls == [OTHER_SELLER]
-        assert records == []
+        assert [record["source_event_id"] for record in records] == ["wKuaVUuUttd2"]
+        assert records[0]["tickets_url"] == OTHER_SELLER_TICKETS
+        # Informational only: Dogma is the pointer, Venti the seller.
+        assert records[0]["in_app"] is False
 
-    def test_an_event_sold_by_dogma_is_kept(self, monkeypatch):
-        _serve(monkeypatch, {"https://getdogma.app/web/event/demo": _page()})
+    def test_in_app_alone_is_not_enough(self, monkeypatch):
+        # Dogma sells it itself, so the ficha holds no link to another ticketera.
+        initial = _initial(inAppTicketing=True, ticketsUrl=None)
+        _serve(
+            monkeypatch,
+            {"https://getdogma.app/web/event/demo": _page(initial=initial)},
+        )
+
+        assert dogma.collect() == []
+
+    def test_a_link_back_into_the_app_is_not_a_pointer(self, monkeypatch):
+        initial = _initial(inAppTicketing=True, ticketsUrl=EVENT.format("demo") + "/tickets")
+        _serve(
+            monkeypatch,
+            {"https://getdogma.app/web/event/demo": _page(initial=initial)},
+        )
+
+        assert dogma.collect() == []
+
+    def test_a_pointer_to_a_host_without_a_known_seller_still_counts(self, monkeypatch):
+        # The agenda may be the only source for this ficha and the link still
+        # opens the real sale, so it is kept; `seller` stays empty because no
+        # map names that host.
+        initial = _initial(ticketsUrl="https://www.democlub.test/entradas")
+        _serve(
+            monkeypatch,
+            {"https://getdogma.app/web/event/demo": _page(initial=initial)},
+        )
 
         records = dogma.collect()
 
-        assert [record["source_event_id"] for record in records] == ["demo"]
-        assert records[0]["in_app"] is True
-        assert records[0]["tickets_url"] is None
+        event = dogma.normalize(records)[0]
+        assert event.ticket_url == "https://www.democlub.test/entradas"
+        assert event.seller is None
+        assert event.raw_url == "https://getdogma.app/web/event/demo"
+
+    def test_an_unusable_link_is_not_a_pointer(self, monkeypatch):
+        initial = _initial(ticketsUrl="javascript:void(0)")
+        _serve(
+            monkeypatch,
+            {"https://getdogma.app/web/event/demo": _page(initial=initial)},
+        )
+
+        assert dogma.collect() == []
 
     def test_the_other_sellers_ticket_url_is_kept_in_the_record(self):
         record = dogma.parse_detail(_load("dogma_detail_mdp_other_seller.html"))
 
         assert record["in_app"] is False
-        assert record["tickets_url"] == "https://venti.live/evento/mub-x-wax-s-bado-05-dic"
+        assert record["tickets_url"] == OTHER_SELLER_TICKETS
 
     def test_a_real_ficha_sold_in_app_has_no_outbound_ticket_url(self):
         record = dogma.parse_detail(_load("dogma_detail_in_app.html"))
 
         assert record["in_app"] is True
         assert record["tickets_url"] is None
-        # The flag alone does not make it ours: this one is in Tolosa.
+        # No pointer, and this one is in Tolosa anyway.
         assert dogma.in_mdp(record) is False
         assert dogma.keeps(record) is False
 
@@ -563,10 +607,12 @@ class TestOccurrences:
 class TestIncrementalSelection:
     def test_only_new_changed_or_known_events_are_fetched(self, monkeypatch):
         known_non_mdp = EVENT.format("old")
+        known_pointerless = EVENT.format("pointerless")
         changed_non_mdp = EVENT.format("changed")
         new_ficha = EVENT.format("new")
         entries = [
             (known_non_mdp, "2026-11-01T00:00:00.000Z"),
+            (known_pointerless, "2026-11-02T00:00:00.000Z"),
             (changed_non_mdp, "2026-12-04T00:00:00.000Z"),
             (new_ficha, "2026-12-03T00:00:00.000Z"),
         ]
@@ -577,13 +623,23 @@ class TestIncrementalSelection:
                         "lastmod": "2026-11-01T00:00:00.000Z",
                         "mdp": False,
                         "in_app": False,
+                        "pointer": True,
                         "past": False,
                         "last_date": "2026-10-01",
+                    },
+                    known_pointerless: {
+                        "lastmod": "2026-11-02T00:00:00.000Z",
+                        "mdp": True,
+                        "in_app": True,
+                        "pointer": False,
+                        "past": False,
+                        "last_date": "2027-02-01",
                     },
                     changed_non_mdp: {
                         "lastmod": "2026-11-01T00:00:00.000Z",
                         "mdp": False,
                         "in_app": False,
+                        "pointer": False,
                         "past": False,
                         "last_date": "2026-10-01",
                     },
@@ -602,10 +658,11 @@ class TestIncrementalSelection:
 
         dogma.collect()
 
-        # Unchanged and not Mar del Plata: never refetched. Newest lastmod first.
+        # Known and unchanged: neither a non-MDP ficha nor a pointer-less one is
+        # refetched. Newest lastmod first.
         assert calls == [changed_non_mdp, new_ficha]
 
-    def test_known_upcoming_events_sold_in_app_are_refreshed_first(self, monkeypatch):
+    def test_known_upcoming_events_with_a_pointer_are_refreshed_first(self, monkeypatch):
         refreshed = EVENT.format("refreshed")
         changed = EVENT.format("changed")
         entries = [
@@ -618,7 +675,8 @@ class TestIncrementalSelection:
                     refreshed: {
                         "lastmod": "2026-11-01T00:00:00.000Z",
                         "mdp": True,
-                        "in_app": True,
+                        "in_app": False,
+                        "pointer": True,
                         "past": False,
                         "last_date": "2027-02-01",
                     }
@@ -639,7 +697,7 @@ class TestIncrementalSelection:
 
         assert calls == [refreshed, changed]
 
-    def test_an_event_sold_in_app_whose_dates_passed_is_not_refreshed(self, monkeypatch):
+    def test_an_event_with_a_pointer_whose_dates_passed_is_not_refreshed(self, monkeypatch):
         old = EVENT.format("old")
         entries = [(old, "2026-11-01T00:00:00.000Z")]
         dogma.INDEX_PATH.write_text(
@@ -648,7 +706,8 @@ class TestIncrementalSelection:
                     old: {
                         "lastmod": "2026-11-01T00:00:00.000Z",
                         "mdp": True,
-                        "in_app": True,
+                        "in_app": False,
+                        "pointer": True,
                         "past": False,
                         "last_date": "2026-11-02",
                     }
@@ -677,7 +736,8 @@ class TestIncrementalSelection:
                     url: {
                         "lastmod": "2026-11-01T00:00:00.000Z",
                         "mdp": True,
-                        "in_app": True,
+                        "in_app": False,
+                        "pointer": True,
                         "past": False,
                         "last_date": "2027-02-01",
                     }
@@ -727,7 +787,8 @@ class TestIncrementalSelection:
                     seeded: {
                         "lastmod": None,
                         "mdp": True,
-                        "in_app": False,
+                        "in_app": True,
+                        "pointer": False,
                         "past": False,
                         "last_date": "2027-01-09",
                     }
@@ -744,16 +805,17 @@ class TestIncrementalSelection:
 
 class TestIndexPersistence:
     def test_the_index_records_what_each_fetched_ficha_is(self, monkeypatch):
-        in_app = EVENT.format("demo")
-        _serve(monkeypatch, {in_app: _page(event=_json_ld(url=in_app))})
+        ficha = EVENT.format("demo")
+        _serve(monkeypatch, {ficha: _page(event=_json_ld(url=ficha))})
 
         dogma.collect()
 
         index = json.loads(dogma.INDEX_PATH.read_text(encoding="utf-8"))
-        assert index[in_app] == {
+        assert index[ficha] == {
             "lastmod": "2026-12-01T00:00:00.000Z",
             "mdp": True,
-            "in_app": True,
+            "in_app": False,
+            "pointer": True,
             "past": False,
             "last_date": "2027-01-03",
         }
@@ -773,6 +835,7 @@ class TestIndexPersistence:
             "lastmod": "2026-12-01T00:00:00.000Z",
             "mdp": False,
             "in_app": False,
+            "pointer": True,
             "past": True,
             "last_date": "2026-11-09",
         }
@@ -807,6 +870,7 @@ class TestIndexPersistence:
                         "lastmod": "2026-11-01T00:00:00.000Z",
                         "mdp": False,
                         "in_app": False,
+                        "pointer": False,
                         "past": False,
                         "last_date": None,
                     },
@@ -814,6 +878,7 @@ class TestIndexPersistence:
                         "lastmod": "2026-11-01T00:00:00.000Z",
                         "mdp": False,
                         "in_app": False,
+                        "pointer": False,
                         "past": False,
                         "last_date": None,
                     },
@@ -878,7 +943,7 @@ class TestFailures:
 
 
 class TestNormalize:
-    def test_real_mdp_event_sold_by_another_seller(self):
+    def test_real_mdp_event_becomes_the_sellers_event(self):
         record = dogma.parse_detail(_load("dogma_detail_mdp_other_seller.html"))
 
         event = dogma.normalize([record])[0]
@@ -896,13 +961,14 @@ class TestNormalize:
         assert event.price_text is None
         assert event.price_min is None
         assert event.currency is None
-        assert event.ticket_url == OTHER_SELLER
-        assert event.seller == "Dogma"
+        assert event.ticket_url == OTHER_SELLER_TICKETS
+        assert event.seller == "Venti"
         assert event.image_url == OTHER_SELLER_IMAGE
         assert event.city == "Mar del Plata"
+        # The lineage stays on the Dogma ficha, which the site never shows.
         assert event.raw_url == OTHER_SELLER
 
-    def test_a_real_ficha_sold_in_app_normalizes_with_dogma_as_the_seller(self):
+    def test_a_ficha_without_a_pointer_has_no_buy_link_nor_seller(self):
         record = dogma.parse_detail(_load("dogma_detail_in_app.html"))
 
         event = dogma.normalize([record])[0]
@@ -918,8 +984,8 @@ class TestNormalize:
         assert event.time == "23:55"
         assert event.is_free is False
         assert event.price_min is None
-        assert event.ticket_url == IN_APP
-        assert event.seller == "Dogma"
+        assert event.ticket_url is None
+        assert event.seller is None
         assert event.image_url == (
             "https://gppfuletdjrldbxoakqb.supabase.co/storage/v1/object/public/"
             "event_photos/1794841406942"
@@ -950,3 +1016,17 @@ class TestNormalize:
 
     def test_empty_input_returns_no_events(self):
         assert dogma.normalize([]) == []
+
+
+class TestIntegration:
+    def test_dogma_is_a_hidden_discovery_source(self):
+        import build_site
+        import run_pipeline
+        from verify import rebuild
+
+        assert ("dogma", dogma) in run_pipeline.MODULES
+        assert rebuild.MODULE_SOURCES["dogma"] == {"dogma"}
+        # Never a seller: its fichas only point at the real seller.
+        assert "dogma" not in build_site.SELLER_SOURCES
+        assert "dogma" in build_site.AGGREGATOR_SOURCES
+        assert "dogma" in build_site.SOURCE_ORDER
