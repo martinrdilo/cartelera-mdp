@@ -155,10 +155,17 @@ def _fold(text):
     return "".join(char for char in decomposed if not unicodedata.combining(char)).lower()
 
 
-def in_mdp(record):
-    """A page without a region line is kept (curated venues predate it)."""
+def in_mdp(record, curated=False):
+    """Region says Mar del Plata; a region-less page counts only on a curated venue.
+
+    Seeds and productora siblings come from outside the curated venues, so
+    without a region line nothing proves they are in the city (a tour stop
+    in Miami has none).
+    """
     region = record.get("venue_region") or ""
-    return not region or CITY_MARKER in _fold(region)
+    if not region:
+        return curated
+    return CITY_MARKER in _fold(region)
 
 
 def _venue(node):
@@ -276,7 +283,7 @@ def collect():
     siblings = deque()
     state = {"details": 0, "read": 0}
 
-    def visit(event_url):
+    def visit(event_url, curated=False):
         if event_url in seen or state["details"] >= MAX_DETAILS:
             return
         seen.add(event_url)
@@ -289,7 +296,7 @@ def collect():
             print(f"[passline] detail {event_url} failed: {exc!r}", file=sys.stderr)
             return
         state["read"] += 1
-        if not in_mdp(record):
+        if not in_mdp(record, curated):
             return
         records.append(record)
         siblings.extend(url for url in parse_venue_page(event_html) if url not in seen)
@@ -307,7 +314,7 @@ def collect():
             continue
         venues_read += 1
         for event_url in parse_venue_page(html):
-            visit(event_url)
+            visit(event_url, curated=True)
     for event_url in _snapshot_seeds():
         visit(event_url)
     while siblings and state["details"] < MAX_DETAILS:

@@ -370,6 +370,28 @@ class TestCollect:
         assert [record["title"] for record in records] == ["Sin region"]
         assert records[0]["venue_region"] == ""
 
+    def test_crawled_page_without_a_region_line_is_dropped(self, monkeypatch):
+        # A sibling or seed is outside the curated venues: without a region
+        # line nothing proves it is in Mar del Plata (La TM Miami).
+        no_region = (
+            '<html><body><h1 class="titulo_evento">LA TM MIAMI</h1>'
+            '<div id="segundo_contenedor"><strong>La Ferneteria</strong><br>230 NW 24th St</div>'
+            "</body></html>"
+        )
+        pages = {
+            "https://www.passline.com/eventos/mdp": _event_html("MDP", siblings=["/eventos/miami"]),
+            "https://www.passline.com/eventos/miami": no_region,
+        }
+
+        def fetch(url):
+            return _venue_html("/eventos/mdp") if "/venue/" in url else pages[url]
+
+        monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(passline, "VENUE_SLUGS", ("x",))
+        monkeypatch.setattr(passline, "_fetch", fetch)
+
+        assert [record["title"] for record in passline.collect()] == ["MDP"]
+
     def test_upcoming_passline_links_in_the_snapshot_seed_the_crawl(self, monkeypatch, tmp_path):
         snapshot = tmp_path / "events_normalized.json"
         snapshot.write_text(
