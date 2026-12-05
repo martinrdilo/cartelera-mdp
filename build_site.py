@@ -93,6 +93,13 @@ SOURCE_ORDER = SELLER_SOURCES + (
 )
 # Competitor agendas: they still feed discovery and event fields (and the buy
 # link they point at), but they are never shown or linked as the Fuente.
+# A pointer source's own ficha is never a buy link: it only reveals the
+# seller page, which the merged event carries anyway.
+POINTER_TICKET_HOSTS = ("getdogma.app",)
+# Sources that never sell, so they never name a seller either.
+POINTER_SOURCES = ("dogma",)
+# The name a pointer source's ficha carries as a "seller" in other agendas.
+POINTER_SELLER_NAMES = ("dogma",)
 AGGREGATOR_SOURCES = (
     "cualpinta",
     "elevenflow",
@@ -531,6 +538,11 @@ def pick_field(members: list[dict], field: str):
     return None
 
 
+def _is_pointer_host(url: str) -> bool:
+    host = ticket_host(url) or ""
+    return any(host == blocked or host.endswith("." + blocked) for blocked in POINTER_TICKET_HOSTS)
+
+
 def _source_rank(member: dict) -> int:
     source = member.get("source")
     return SOURCE_ORDER.index(source) if source in SOURCE_ORDER else len(SOURCE_ORDER)
@@ -571,7 +583,7 @@ def pick_ticket_info(members: list[dict]) -> tuple[str | None, str | None, dict 
     homepage = None
     for member in ranked:
         url = member.get("ticket_url")
-        if not is_usable(url):
+        if not is_usable(url) or _is_pointer_host(url):
             continue
         if is_event_url(url):
             host_seller = seller_from_url(url)
@@ -584,8 +596,10 @@ def pick_ticket_info(members: list[dict]) -> tuple[str | None, str | None, dict 
         if is_usable(seller):
             return None, seller, homepage
     for member in ranked:
+        if member.get("source") in POINTER_SOURCES:
+            continue
         seller = member.get("seller")
-        if is_usable(seller):
+        if is_usable(seller) and seller.strip().casefold() not in POINTER_SELLER_NAMES:
             return None, seller, member
     return None, None, None
 

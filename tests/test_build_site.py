@@ -2905,3 +2905,37 @@ class TestAgendaLiviana:
             assert f".rail-card__poster--type.t{index} " in css or index == 0
             assert f".feature__fallback.t{index} " in css or index == 0
         assert re.search(r'class="row__thumb row__thumb--type t\d"', html)
+
+
+class TestPointerOnlyHosts:
+    """A pointer source never becomes the buy link: another member's real link wins."""
+
+    DOGMA_FICHA = "https://getdogma.app/web/event/V52KVWGuKKEc"
+    VENTI_EVENT = "https://venti.live/evento/mub-x-wax-s-bado-05-dic"
+
+    def test_a_pointer_ficha_does_not_beat_the_real_seller_link(self):
+        members = [
+            make_member("quehacemos", ticket_url=self.DOGMA_FICHA, raw_url=None, seller="Dogma"),
+            make_member("dogma", ticket_url=self.VENTI_EVENT, raw_url=self.DOGMA_FICHA, seller="Venti"),
+        ]
+        event = build_site.merge_members(members, empty_index(), SNAPSHOT_TODAY)
+        assert event["ticket_url"] == self.VENTI_EVENT
+        assert event["seller"] == "Venti"
+        details = build_site.render_row_details(event)
+        assert "getdogma.app" not in details
+
+    def test_a_pointer_ficha_alone_is_not_a_buy_link(self):
+        member = make_member("quehacemos", ticket_url=self.DOGMA_FICHA, raw_url=None, seller="Dogma")
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        assert event["ticket_url"] is None
+        details = build_site.render_row_details(event)
+        assert "getdogma.app" not in details
+
+
+def test_a_pointer_source_never_names_the_seller():
+    member = make_member(
+        "quehacemos", ticket_url="https://getdogma.app/web/event/x", raw_url=None, seller="Dogma"
+    )
+    event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+    assert event["seller"] is None
+    assert "Dogma" not in build_site.render_row_details(event)
