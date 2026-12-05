@@ -43,6 +43,7 @@ def _own_seller_hosts() -> set[str]:
         "tuentrada.com",
         "passline.com",
         "entradas.chauvin.com.ar",
+        "events.flashpass.com.ar",
     }
     return hosts
 

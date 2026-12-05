@@ -27,6 +27,7 @@ from collectors import (
     cualpinta,
     elevenflow,
     fanz,
+    flashpass,
     muchticket,
     municipal,
     passline,
@@ -56,6 +57,7 @@ MODULES = (
     ("passline", passline),
     ("quehacemos", quehacemos),
     ("fanz", fanz),
+    ("flashpass", flashpass),
 )
 
 
