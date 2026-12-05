@@ -88,6 +88,13 @@ SOURCE_ORDER = SELLER_SOURCES + (
     "quehacemos",
     "municipal",
 )
+# Competitor agendas: they still feed discovery and event fields (and the buy
+# link they point at), but they are never shown or linked as the Fuente.
+AGGREGATOR_SOURCES = (
+    "cualpinta",
+    "elevenflow",
+    "quehacemos",
+)
 
 # The site only publishes what a visitor can still plan around. A date more
 # than a year out is not a season announcement but bad data (a 2029 typo, a
@@ -532,9 +539,13 @@ def pick_source_member(
     The member behind the chosen ticket goes first, so that "Fuente" and
     "Comprar" agree. Then priority order. A listing page, an API endpoint or a
     site root never qualifies: better an unlinked source name than a link that
-    opens nothing.
+    opens nothing. A competitor agenda never qualifies, whatever it links.
     """
-    ordered = [ticket_member, *sorted(members, key=_source_rank)]
+    ordered = [
+        member
+        for member in [ticket_member, *sorted(members, key=_source_rank)]
+        if member and member.get("source") not in AGGREGATOR_SOURCES
+    ]
     for member in ordered:
         if member and linkable_source(member.get("raw_url"), verdicts or {}):
             return member
@@ -2174,10 +2185,8 @@ def render_row_details(event: dict) -> str:
                 f'<p><b>Fuente:</b> <a class="btn btn--source" href="{esc(event["source_url"])}" '
                 f'target="_blank" rel="noopener">Ver en {esc(source_label)} ↗</a></p>'
             )
-    elif event.get("sources"):
-        labels = " + ".join(
-            SOURCE_LABELS.get(source, source) for source in event["sources"]
-        )
+    elif own_sources := [s for s in event.get("sources") or [] if s not in AGGREGATOR_SOURCES]:
+        labels = " + ".join(SOURCE_LABELS.get(source, source) for source in own_sources)
         facts.append(f"<p><b>Fuente:</b> {esc(labels)}</p>")
     actions = []
     if event.get("ticket_url"):
