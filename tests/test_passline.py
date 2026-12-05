@@ -73,6 +73,23 @@ def _record(**overrides):
     return record
 
 
+@pytest.fixture(autouse=True)
+def no_snapshot_seeds(monkeypatch, tmp_path):
+    """Offline by default: no previous snapshot seeds the crawl."""
+    monkeypatch.setattr(passline, "SNAPSHOT_PATH", tmp_path / "missing.json")
+
+
+def _event_html(title, region="Buenos Aires, MAR DEL PLATA", siblings=()):
+    anchors = "".join(f'<a href="{href}">otro</a>' for href in siblings)
+    return (
+        f'<html><head><link rel="canonical" href=""></head><body>'
+        f'<h1 class="titulo_evento">{title}</h1>'
+        f'<li id="li_fecha_inicio">Sábado 12 de Diciembre 2026 - 23:30 hrs.</li>'
+        f'<div id="segundo_contenedor"><strong>SALA</strong><br>Calle 123<br>{region}</div>'
+        f"{anchors}</body></html>"
+    )
+
+
 @pytest.fixture
 def passline_source(monkeypatch):
     """Wire collect() to the fixtures: three venues, one of them empty."""
@@ -83,6 +100,9 @@ def passline_source(monkeypatch):
         if "/venue/" in url:
             slug = url.rsplit("/", 1)[-1]
             return _load(VENUE_FIXTURES[slug])
+        if url not in EVENT_FIXTURES:
+            # A past sibling the captured pages still link to.
+            raise requests.RequestException("not captured")
         return _load(EVENT_FIXTURES[url])
 
     monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
@@ -178,7 +198,8 @@ class TestCollect:
     def test_collects_every_venue_and_skips_duplicate_links(self, passline_source):
         records = passline.collect()
 
-        assert passline_source == [
+        # Venue links first, then the productora siblings they reveal.
+        assert passline_source[:6] == [
             "https://www.passline.com/venue/roomie-club",
             ROOMIE_EVENT,
             HALLOWEEN_EVENT,
@@ -186,6 +207,7 @@ class TestCollect:
             JONES_EVENT,
             "https://www.passline.com/venue/la-caseta",
         ]
+        assert len(passline_source) == len(set(passline_source))
         assert [record["raw_url"] for record in records] == [
             ROOMIE_EVENT,
             HALLOWEEN_EVENT,
@@ -276,6 +298,147 @@ class TestCollect:
 
         with pytest.raises(requests.RequestException):
             passline.collect()
+
+    def test_productora_siblings_of_a_mdp_event_are_followed(self, monkeypatch):
+        seed = "https://www.passline.com/eventos/a"
+        pages = {
+            seed: _event_html("A", siblings=["/eventos/b", "/eventos/a"]),
+            "https://www.passline.com/eventos/b": _event_html("B", siblings=["/eventos/c"]),
+            "https://www.passline.com/eventos/c": _event_html("C", siblings=["/eventos/a"]),
+        }
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            if "/venue/" in url:
+                return _venue_html("/eventos/a")
+            return pages[url]
+
+        monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(passline, "VENUE_SLUGS", ("x",))
+        monkeypatch.setattr(passline, "_fetch", fetch)
+
+        records = passline.collect()
+
+        assert [record["title"] for record in records] == ["A", "B", "C"]
+        assert calls.count(seed) == 1
+        assert records[0]["venue_region"] == "Buenos Aires, MAR DEL PLATA"
+
+    def test_event_in_another_city_is_dropped_and_not_expanded(self, monkeypatch):
+        pages = {
+            "https://www.passline.com/eventos/mdp": _event_html("MDP", siblings=["/eventos/necochea"]),
+            "https://www.passline.com/eventos/necochea": _event_html(
+                "Necochea", region="Buenos Aires, NECOCHEA", siblings=["/eventos/pinamar"]
+            ),
+        }
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            if "/venue/" in url:
+                return _venue_html("/eventos/mdp")
+            return pages[url]
+
+        monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(passline, "VENUE_SLUGS", ("x",))
+        monkeypatch.setattr(passline, "_fetch", fetch)
+
+        records = passline.collect()
+
+        assert [record["title"] for record in records] == ["MDP"]
+        assert "https://www.passline.com/eventos/pinamar" not in calls
+
+    def test_venue_block_without_a_region_line_is_kept(self, monkeypatch):
+        # Name + street address and no "Provincia, CIUDAD" line: the address
+        # is not a region, so the event is kept as before the city filter.
+        page = (
+            '<html><body><h1 class="titulo_evento">Sin region</h1>'
+            '<li id="li_fecha_inicio">Sábado 12 de Diciembre 2026 - 23:30 hrs.</li>'
+            '<div id="segundo_contenedor"><strong>SALA</strong><br>Calle 123</div>'
+            "</body></html>"
+        )
+
+        def fetch(url):
+            return _venue_html("/eventos/sin-region") if "/venue/" in url else page
+
+        monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(passline, "VENUE_SLUGS", ("x",))
+        monkeypatch.setattr(passline, "_fetch", fetch)
+
+        records = passline.collect()
+
+        assert [record["title"] for record in records] == ["Sin region"]
+        assert records[0]["venue_region"] == ""
+
+    def test_crawled_page_without_a_region_line_is_dropped(self, monkeypatch):
+        # A sibling or seed is outside the curated venues: without a region
+        # line nothing proves it is in Mar del Plata (La TM Miami).
+        no_region = (
+            '<html><body><h1 class="titulo_evento">LA TM MIAMI</h1>'
+            '<div id="segundo_contenedor"><strong>La Ferneteria</strong><br>230 NW 24th St</div>'
+            "</body></html>"
+        )
+        pages = {
+            "https://www.passline.com/eventos/mdp": _event_html("MDP", siblings=["/eventos/miami"]),
+            "https://www.passline.com/eventos/miami": no_region,
+        }
+
+        def fetch(url):
+            return _venue_html("/eventos/mdp") if "/venue/" in url else pages[url]
+
+        monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(passline, "VENUE_SLUGS", ("x",))
+        monkeypatch.setattr(passline, "_fetch", fetch)
+
+        assert [record["title"] for record in passline.collect()] == ["MDP"]
+
+    def test_upcoming_passline_links_in_the_snapshot_seed_the_crawl(self, monkeypatch, tmp_path):
+        snapshot = tmp_path / "events_normalized.json"
+        snapshot.write_text(
+            json.dumps(
+                [
+                    {"source": "cualpinta", "date_start": "2026-12-12",
+                     "ticket_url": "https://www.passline.com/eventos/seeded", "raw_url": "https://www.cualpinta.com/x"},
+                    {"source": "passline", "date_start": "2026-01-01",
+                     "ticket_url": "https://www.passline.com/eventos/past", "raw_url": None},
+                    {"source": "venti", "date_start": "2026-12-12",
+                     "ticket_url": "https://venti.live/evento/x", "raw_url": None},
+                ]
+            ),
+            encoding="utf-8",
+        )
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            if "/venue/" in url:
+                return _venue_html()
+            return _event_html("Seeded")
+
+        monkeypatch.setattr(passline, "SNAPSHOT_PATH", snapshot)
+        monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(passline, "VENUE_SLUGS", ("x",))
+        monkeypatch.setattr(passline, "_fetch", fetch)
+        monkeypatch.setattr(passline, "_today", lambda: "2026-12-05")
+
+        records = passline.collect()
+
+        assert calls == ["https://www.passline.com/venue/x", "https://www.passline.com/eventos/seeded"]
+        assert [record["title"] for record in records] == ["Seeded"]
+
+    def test_detail_fetches_stop_at_the_cap(self, monkeypatch):
+        def fetch(url):
+            if "/venue/" in url:
+                return _venue_html("/eventos/n0")
+            index = int(url.rsplit("n", 1)[-1])
+            return _event_html(f"N{index}", siblings=[f"/eventos/n{index + 1}"])
+
+        monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(passline, "VENUE_SLUGS", ("x",))
+        monkeypatch.setattr(passline, "MAX_DETAILS", 3)
+        monkeypatch.setattr(passline, "_fetch", fetch)
+
+        assert [record["title"] for record in passline.collect()] == ["N0", "N1", "N2"]
 
     def test_records_are_json_serializable(self, passline_source):
         records = passline.collect()

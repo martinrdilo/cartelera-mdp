@@ -1253,3 +1253,23 @@ class TestDeudaAgendaBuckets:
             ],
             ["punto:20628", "venti:10639"],
         ]
+
+
+class TestUndatedEvents:
+    """An event without date_start never joins a cluster nor breaks clustering."""
+
+    def pair(self):
+        return [
+            make_event("articket", "Los Bonys", "Club TRI", "2026-12-04", event_id="a1"),
+            make_event("municipal", "Los Bonys", "Club TRI", "2026-12-04", event_id="m1"),
+        ]
+
+    def test_undated_event_before_a_duplicate_pair_does_not_break_clustering(self):
+        undated = make_event("passline", "Show sin fecha", "Club TRI", None, event_id="p1")
+        clusters = cluster_events([undated, *self.pair()])
+        assert [sorted(e["source_event_id"] for e in c["events"]) for c in clusters] == [["a1", "m1"]]
+
+    def test_clusters_without_undated_events_are_unchanged(self):
+        # PRESERVE: the all-dated input clusters exactly as before.
+        clusters = cluster_events(self.pair())
+        assert [sorted(e["source_event_id"] for e in c["events"]) for c in clusters] == [["a1", "m1"]]

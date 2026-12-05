@@ -33,6 +33,8 @@ MODULE_SOURCES = {
     "passline": {"passline"},
     "quehacemos": {"quehacemos"},
     "fanz": {"chauvin"},
+    "flashpass": {"flashpass"},
+    "dogma": {"dogma"},
 }
 
 KNOWN_SOURCES = frozenset(source for sources in MODULE_SOURCES.values() for source in sources)

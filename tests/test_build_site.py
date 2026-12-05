@@ -422,7 +422,9 @@ class TestTicketLinkSelection:
         event = build_site.merge_members(members, empty_index(), SNAPSHOT_TODAY)
         assert event["ticket_url"] == "https://alpogo.com/evento/attack-28691"
         assert event["seller"] == "Alpogo"
-        assert event["source_url"] == "https://elevenflow.app/events/attack"
+        # Both members are competitor agendas: the buy link survives, the
+        # Fuente does not.
+        assert event["source_url"] is None
 
     def test_homepage_only_is_not_a_cta(self):
         member = make_member(
@@ -692,10 +694,11 @@ class TestVenueSite:
             ),
         ]
         event = build_site.merge_members(members, empty_index(), SNAPSHOT_TODAY)
-        assert event["source_url"] == "https://puntomardelplata.com/actividades/fiesta-plop-20501"
+        # A competitor agenda never becomes the Fuente, even next to a venue site.
+        assert event["source_url"] is None
         details = build_site.render_row_details(event)
         assert f'href="{self.VENUE_URL}"' in details
-        assert "Ver en Cual Pinta" in details
+        assert "Cual Pinta" not in details
 
     def test_unknown_venue_site_renders_nothing(self):
         event = build_site.merge_members([self.municipal_with_site(venue_url=None)], empty_index(), SNAPSHOT_TODAY)
@@ -2625,6 +2628,83 @@ class TestWave2Sources:
         assert order.index("cualpinta") < order.index("municipal")
 
 
+class TestCompetitorAggregators:
+    """Competitor agendas feed discovery only: never the visible Fuente."""
+
+    CUALPINTA_FICHA = "https://www.cualpinta.com/mar-del-plata/eventos/los-bonys-en-mar-del-plata"
+    CULTU_BUY = "https://cultutickets.com/LOS-BONYS-MAREA--TORNADO/"
+
+    def test_competitor_set_is_the_three_agendas_plus_dogma(self):
+        assert set(build_site.AGGREGATOR_SOURCES) == {
+            "cualpinta",
+            "elevenflow",
+            "quehacemos",
+            # A pointer source: never a seller, never a Fuente.
+            "dogma",
+        }
+        assert set(build_site.AGGREGATOR_SOURCES) <= set(build_site.SOURCE_ORDER)
+        # Fanz/Chauvin is the venue's own box office, not a competitor.
+        assert "chauvin" in build_site.SELLER_SOURCES
+
+    def test_seller_wins_the_fuente_over_a_competitor_with_the_same_buy_link(self):
+        cualpinta = make_member(
+            "cualpinta", raw_url=self.CUALPINTA_FICHA, ticket_url=self.CULTU_BUY, seller="CultuTickets"
+        )
+        cultu = make_member(
+            "cultutickets", raw_url=self.CULTU_BUY, ticket_url=self.CULTU_BUY, seller="CultuTickets"
+        )
+        event = build_site.merge_members([cualpinta, cultu], empty_index(), SNAPSHOT_TODAY)
+        assert event["ticket_url"] == self.CULTU_BUY
+        assert event["source_name"] == "cultutickets"
+        details = build_site.render_row_details(event)
+        assert "Cual Pinta" not in details
+        assert "cualpinta.com" not in details
+        assert "Comprar en cultutickets.com" in details
+
+    def test_competitor_only_event_keeps_the_buy_link_but_never_names_the_competitor(self):
+        member = make_member(
+            "cualpinta", raw_url=self.CUALPINTA_FICHA, ticket_url=self.CULTU_BUY, seller="CultuTickets"
+        )
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        assert event["ticket_url"] == self.CULTU_BUY
+        assert event["source_name"] is None
+        assert event["source_url"] is None
+        details = build_site.render_row_details(event)
+        assert "Cual Pinta" not in details
+        assert "cualpinta.com" not in details
+        assert "Fuente:" not in details
+        assert "Comprar en cultutickets.com" in details
+
+    def test_competitor_page_pointing_at_a_seller_is_not_the_fuente(self):
+        # quehacemos stores the seller page as raw_url: still its listing.
+        member = make_member(
+            "quehacemos", raw_url=self.CULTU_BUY, ticket_url=self.CULTU_BUY, seller="CultuTickets"
+        )
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        assert event["source_name"] is None
+        details = build_site.render_row_details(event)
+        assert "Qué Hacemos" not in details
+        assert "Comprar en cultutickets.com" in details
+
+    def test_competitor_only_event_without_a_link_names_no_source(self):
+        member = make_member(
+            "elevenflow", raw_url="https://elevenflow.com/events/x", ticket_url=None, seller=None
+        )
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        details = build_site.render_row_details(event)
+        assert "Eleven Flow" not in details
+        assert "elevenflow.com" not in details
+        assert "Fuente:" not in details
+
+    def test_mixed_sources_label_lists_only_non_competitors(self):
+        municipal = make_member("municipal", raw_url=None, ticket_url=None, seller=None)
+        quehacemos = make_member("quehacemos", raw_url=None, ticket_url=None, seller=None)
+        event = build_site.merge_members([municipal, quehacemos], empty_index(), SNAPSHOT_TODAY)
+        details = build_site.render_row_details(event)
+        assert "Qué Hacemos" not in details
+        assert build_site.SOURCE_LABELS["municipal"] in details
+
+
 class TestMarDeNocheT7:
     """S1-S7: the non-blocking findings native review left on the redesign.
 
@@ -2825,3 +2905,37 @@ class TestAgendaLiviana:
             assert f".rail-card__poster--type.t{index} " in css or index == 0
             assert f".feature__fallback.t{index} " in css or index == 0
         assert re.search(r'class="row__thumb row__thumb--type t\d"', html)
+
+
+class TestPointerOnlyHosts:
+    """A pointer source never becomes the buy link: another member's real link wins."""
+
+    DOGMA_FICHA = "https://getdogma.app/web/event/V52KVWGuKKEc"
+    VENTI_EVENT = "https://venti.live/evento/mub-x-wax-s-bado-05-dic"
+
+    def test_a_pointer_ficha_does_not_beat_the_real_seller_link(self):
+        members = [
+            make_member("quehacemos", ticket_url=self.DOGMA_FICHA, raw_url=None, seller="Dogma"),
+            make_member("dogma", ticket_url=self.VENTI_EVENT, raw_url=self.DOGMA_FICHA, seller="Venti"),
+        ]
+        event = build_site.merge_members(members, empty_index(), SNAPSHOT_TODAY)
+        assert event["ticket_url"] == self.VENTI_EVENT
+        assert event["seller"] == "Venti"
+        details = build_site.render_row_details(event)
+        assert "getdogma.app" not in details
+
+    def test_a_pointer_ficha_alone_is_not_a_buy_link(self):
+        member = make_member("quehacemos", ticket_url=self.DOGMA_FICHA, raw_url=None, seller="Dogma")
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        assert event["ticket_url"] is None
+        details = build_site.render_row_details(event)
+        assert "getdogma.app" not in details
+
+
+def test_a_pointer_source_never_names_the_seller():
+    member = make_member(
+        "quehacemos", ticket_url="https://getdogma.app/web/event/x", raw_url=None, seller="Dogma"
+    )
+    event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+    assert event["seller"] is None
+    assert "Dogma" not in build_site.render_row_details(event)

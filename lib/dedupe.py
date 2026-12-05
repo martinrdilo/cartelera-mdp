@@ -443,9 +443,9 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     "venue_name": display name, "dates": known session dates (union of the
     members), "events": [...], "pairs": [...]}.
     """
-    indexed = [
-        (position, event) for position, event in enumerate(events) if event.date_start
-    ]
+    # Positions are within the dated events: every structure below (parent,
+    # titles, slugs, venue groups) indexes this list, never `events`.
+    indexed = list(enumerate(event for event in events if event.date_start))
     if not indexed:
         return []
 

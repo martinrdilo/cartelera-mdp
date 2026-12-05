@@ -1,10 +1,18 @@
 """Passline venue-agenda collector (passline.com).
 
-Read-only. Passline's own listing (`/eventos`, `/eventos-presencial.php`)
-sits behind a Queue-it waiting room, so discovery goes through a curated
-list of venue slugs whose pages are server-rendered:
+Read-only. Passline's own listing (`/eventos`, `/eventos-presencial.php`),
+the productora pages and unknown venue pages sit behind a Queue-it waiting
+room; only event pages and a few venue pages are open. Discovery is a bounded
+crawl over event pages:
 
-    GET /venue/<slug>  ->  anchors to /eventos/<slug>
+    seeds: GET /venue/<slug> for the curated venues, plus every upcoming
+           passline.com/eventos/ link in the previous snapshot (ours or a
+           competitor agenda's)
+    crawl: each Mar del Plata event page links the productora's other events
+           ("/eventos/<slug>"); those are followed, up to MAX_DETAILS pages
+
+The event page's region line ("Buenos Aires, MAR DEL PLATA") decides the
+city: a page elsewhere (a tour stop in Necochea) is dropped and not expanded.
 
 Each event page is the seller page itself: it carries the Spanish date
 ("Viernes 30 de Octubre 2026 - 23:30 hrs."), the venue name + address, the
@@ -13,9 +21,14 @@ detail is logged to stderr and skipped; only a run where every venue failed
 raises, so the pipeline can record the source as failed.
 """
 
+import json
 import re
 import sys
 import time
+import unicodedata
+from collections import deque
+from datetime import date
+from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 import requests
@@ -31,6 +44,11 @@ EVENT_URL = BASE + "/eventos/{slug}"
 USER_AGENT = "cartelera-mdp-pipeline/0.2 (local research)"
 REQUEST_DELAY = 1.0
 SOURCE = "passline"
+# The previous normalized snapshot: its upcoming Passline links seed the crawl.
+SNAPSHOT_PATH = Path(__file__).resolve().parent.parent / "data" / "events_normalized.json"
+# At ~1 req/s this bounds a run to a few minutes.
+MAX_DETAILS = 250
+CITY_MARKER = "mar del plata"
 
 # Curated on 2026-10-23: every slug returns 200 and belongs to Mar del Plata.
 # Passline has no city filter that is reachable without Queue-it, so a new
@@ -48,6 +66,7 @@ _PRICE_RE = re.compile(r"\$\s*(\d[\d.,]*)")
 # Passline writes "30 de Octubre 2026" (no second "de"); parse_spanish_date
 # only reads an explicit year from "30 de Octubre de 2026".
 _YEAR_RE = re.compile(r"\bde\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)\s+(\d{4})\b")
+_REGION_RE = re.compile(r"^([^,\d]+),\s*([^,\d]+)$")
 _SOLD_OUT_RE = re.compile(r"SOLD\s*OUT|AGOTADO", re.IGNORECASE)
 
 
@@ -116,6 +135,39 @@ def _cheapest_price(soup):
     return price_min, price_text
 
 
+def _region(node):
+    """The venue block's region line ("Buenos Aires, MAR DEL PLATA"), or "".
+
+    Only a last line shaped like Passline's region (one comma, no digits, the
+    city in capitals) counts: a street address is never taken for a region.
+    """
+    if node is None:
+        return ""
+    lines = [line.strip() for line in node.get_text("\n", strip=True).split("\n") if line.strip()]
+    if len(lines) < 2:
+        return ""
+    match = _REGION_RE.match(lines[-1])
+    return lines[-1] if match and match.group(2) == match.group(2).upper() else ""
+
+
+def _fold(text):
+    decomposed = unicodedata.normalize("NFKD", text or "")
+    return "".join(char for char in decomposed if not unicodedata.combining(char)).lower()
+
+
+def in_mdp(record, curated=False):
+    """Region says Mar del Plata; a region-less page counts only on a curated venue.
+
+    Seeds and productora siblings come from outside the curated venues, so
+    without a region line nothing proves they are in the city (a tour stop
+    in Miami has none).
+    """
+    region = record.get("venue_region") or ""
+    if not region:
+        return curated
+    return CITY_MARKER in _fold(region)
+
+
 def _venue(node):
     """Return (name, address) from the venue block, address without the region line."""
     if node is None:
@@ -162,7 +214,8 @@ def parse_event_page(html, url=None):
     if raw_url:
         raw_url = urljoin(BASE + "/", raw_url.strip())
     date_node = soup.select_one("#li_fecha_inicio")
-    venue_name, venue_address = _venue(soup.select_one("#segundo_contenedor"))
+    venue_node = soup.select_one("#segundo_contenedor")
+    venue_name, venue_address = _venue(venue_node)
     price_min, price_text = _cheapest_price(soup)
     return {
         "source": SOURCE,
@@ -171,6 +224,7 @@ def parse_event_page(html, url=None):
         "date_text": date_node.get_text(" ", strip=True) if date_node else "",
         "venue_name": venue_name,
         "venue_address": venue_address,
+        "venue_region": _region(venue_node),
         "price_min": price_min,
         "price_text": price_text,
         "currency": "ARS" if price_min is not None else None,
@@ -182,16 +236,72 @@ def parse_event_page(html, url=None):
     }
 
 
-def collect():
-    """Fetch every curated venue page, then every event page it links to.
+def _today():
+    return date.today().isoformat()
 
-    Venue and detail failures are logged to stderr and skipped. When every
-    venue request fails the last error is raised so the pipeline can mark the
-    source as failed; a venue that answers with no events is a valid result.
+
+def _event_url(url):
+    """Canonical /eventos/<slug> URL on passline.com, else None."""
+    if _site_host(url or "") != "passline.com":
+        return None
+    match = _EVENT_PATH_RE.match(urlparse(url).path)
+    return EVENT_URL.format(slug=match.group(1)) if match else None
+
+
+def _snapshot_seeds():
+    """Upcoming Passline event links from the previous snapshot, sorted."""
+    try:
+        events = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    today = _today()
+    seeds = set()
+    for event in events if isinstance(events, list) else []:
+        start = event.get("date_start")
+        if start and start < today:
+            continue
+        for field in ("ticket_url", "raw_url"):
+            url = _event_url(event.get(field))
+            if url:
+                seeds.add(url)
+    return sorted(seeds)
+
+
+def collect():
+    """Crawl event pages from the curated venues and the snapshot seeds.
+
+    Each venue's links are fetched right after the venue, then the snapshot
+    seeds, then the productora siblings the Mar del Plata pages revealed
+    (breadth first). Every URL is fetched once and at most MAX_DETAILS
+    detail pages per run. Venue and detail failures are logged to stderr and
+    skipped. When every venue request fails and no detail page could be
+    read, the last venue error is raised so the pipeline can mark the source
+    as failed; a venue that answers with no events is a valid result.
     """
     records = []
     seen = set()
-    fetched = 0
+    siblings = deque()
+    state = {"details": 0, "read": 0}
+
+    def visit(event_url, curated=False):
+        if event_url in seen or state["details"] >= MAX_DETAILS:
+            return
+        seen.add(event_url)
+        state["details"] += 1
+        time.sleep(REQUEST_DELAY)
+        try:
+            event_html = _fetch(event_url)
+            record = parse_event_page(event_html, event_url)
+        except Exception as exc:  # network, HTTP, decode or parse errors
+            print(f"[passline] detail {event_url} failed: {exc!r}", file=sys.stderr)
+            return
+        state["read"] += 1
+        if not in_mdp(record, curated):
+            return
+        records.append(record)
+        siblings.extend(url for url in parse_venue_page(event_html) if url not in seen)
+
+    venues_read = 0
     last_error = None
     for index, slug in enumerate(VENUE_SLUGS):
         if index:
@@ -202,20 +312,14 @@ def collect():
             last_error = exc
             print(f"[passline] venue {slug} failed: {exc!r}", file=sys.stderr)
             continue
-        fetched += 1
+        venues_read += 1
         for event_url in parse_venue_page(html):
-            if event_url in seen:
-                continue
-            seen.add(event_url)
-            time.sleep(REQUEST_DELAY)
-            try:
-                event_html = _fetch(event_url)
-                record = parse_event_page(event_html, event_url)
-            except Exception as exc:  # network, HTTP, decode or parse errors
-                print(f"[passline] detail {event_url} failed: {exc!r}", file=sys.stderr)
-                continue
-            records.append(record)
-    if not fetched and last_error is not None:
+            visit(event_url, curated=True)
+    for event_url in _snapshot_seeds():
+        visit(event_url)
+    while siblings and state["details"] < MAX_DETAILS:
+        visit(siblings.popleft())
+    if not venues_read and not state["read"] and last_error is not None:
         raise last_error
     return records
 

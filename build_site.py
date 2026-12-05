@@ -79,6 +79,7 @@ SELLER_SOURCES = (
     "tuentrada",
     "passline",
     "chauvin",
+    "flashpass",
 )
 SOURCE_ORDER = SELLER_SOURCES + (
     "auditorium",
@@ -87,6 +88,24 @@ SOURCE_ORDER = SELLER_SOURCES + (
     "elevenflow",
     "quehacemos",
     "municipal",
+    # Last: a pointer source never beats a real value for any field.
+    "dogma",
+)
+# Competitor agendas: they still feed discovery and event fields (and the buy
+# link they point at), but they are never shown or linked as the Fuente.
+# A pointer source's own ficha is never a buy link: it only reveals the
+# seller page, which the merged event carries anyway.
+POINTER_TICKET_HOSTS = ("getdogma.app",)
+# Sources that never sell, so they never name a seller either.
+POINTER_SOURCES = ("dogma",)
+# The name a pointer source's ficha carries as a "seller" in other agendas.
+POINTER_SELLER_NAMES = ("dogma",)
+AGGREGATOR_SOURCES = (
+    "cualpinta",
+    "elevenflow",
+    "quehacemos",
+    # Dogma never sells: its fichas only point at the real seller.
+    "dogma",
 )
 
 # The site only publishes what a visitor can still plan around. A date more
@@ -519,6 +538,11 @@ def pick_field(members: list[dict], field: str):
     return None
 
 
+def _is_pointer_host(url: str) -> bool:
+    host = ticket_host(url) or ""
+    return any(host == blocked or host.endswith("." + blocked) for blocked in POINTER_TICKET_HOSTS)
+
+
 def _source_rank(member: dict) -> int:
     source = member.get("source")
     return SOURCE_ORDER.index(source) if source in SOURCE_ORDER else len(SOURCE_ORDER)
@@ -532,9 +556,13 @@ def pick_source_member(
     The member behind the chosen ticket goes first, so that "Fuente" and
     "Comprar" agree. Then priority order. A listing page, an API endpoint or a
     site root never qualifies: better an unlinked source name than a link that
-    opens nothing.
+    opens nothing. A competitor agenda never qualifies, whatever it links.
     """
-    ordered = [ticket_member, *sorted(members, key=_source_rank)]
+    ordered = [
+        member
+        for member in [ticket_member, *sorted(members, key=_source_rank)]
+        if member and member.get("source") not in AGGREGATOR_SOURCES
+    ]
     for member in ordered:
         if member and linkable_source(member.get("raw_url"), verdicts or {}):
             return member
@@ -555,7 +583,7 @@ def pick_ticket_info(members: list[dict]) -> tuple[str | None, str | None, dict 
     homepage = None
     for member in ranked:
         url = member.get("ticket_url")
-        if not is_usable(url):
+        if not is_usable(url) or _is_pointer_host(url):
             continue
         if is_event_url(url):
             host_seller = seller_from_url(url)
@@ -568,8 +596,10 @@ def pick_ticket_info(members: list[dict]) -> tuple[str | None, str | None, dict 
         if is_usable(seller):
             return None, seller, homepage
     for member in ranked:
+        if member.get("source") in POINTER_SOURCES:
+            continue
         seller = member.get("seller")
-        if is_usable(seller):
+        if is_usable(seller) and seller.strip().casefold() not in POINTER_SELLER_NAMES:
             return None, seller, member
     return None, None, None
 
@@ -1018,6 +1048,8 @@ SOURCE_LABELS = {
     "passline": "Passline",
     "quehacemos": "Qué Hacemos",
     "chauvin": "Chauvin",
+    "flashpass": "Flashpass",
+    "dogma": "Dogma",
 }
 THUMB_VARIANTS = 4
 
@@ -2174,10 +2206,8 @@ def render_row_details(event: dict) -> str:
                 f'<p><b>Fuente:</b> <a class="btn btn--source" href="{esc(event["source_url"])}" '
                 f'target="_blank" rel="noopener">Ver en {esc(source_label)} ↗</a></p>'
             )
-    elif event.get("sources"):
-        labels = " + ".join(
-            SOURCE_LABELS.get(source, source) for source in event["sources"]
-        )
+    elif own_sources := [s for s in event.get("sources") or [] if s not in AGGREGATOR_SOURCES]:
+        labels = " + ".join(SOURCE_LABELS.get(source, source) for source in own_sources)
         facts.append(f"<p><b>Fuente:</b> {esc(labels)}</p>")
     actions = []
     if event.get("ticket_url"):

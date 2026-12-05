@@ -25,8 +25,10 @@ from collectors import (
     clubtri,
     colon,
     cualpinta,
+    dogma,
     elevenflow,
     fanz,
+    flashpass,
     muchticket,
     municipal,
     passline,
@@ -56,6 +58,8 @@ MODULES = (
     ("passline", passline),
     ("quehacemos", quehacemos),
     ("fanz", fanz),
+    ("dogma", dogma),
+    ("flashpass", flashpass),
 )
 
 

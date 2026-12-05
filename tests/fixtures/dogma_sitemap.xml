@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<sitemap>
+<loc>https://getdogma.app/sitemap/static.xml</loc>
+</sitemap>
+<sitemap>
+<loc>https://getdogma.app/sitemap/events.xml</loc>
+</sitemap>
+<sitemap>
+<loc>https://getdogma.app/sitemap/organizations.xml</loc>
+</sitemap>
+<sitemap>
+<loc>https://getdogma.app/sitemap/artists.xml</loc>
+</sitemap>
+<sitemap>
+<loc>https://getdogma.app/sitemap/trips.xml</loc>
+</sitemap>
+<sitemap>
+<loc>https://getdogma.app/sitemap/changelog.xml</loc>
+</sitemap>
+</sitemapindex>
