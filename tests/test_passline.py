@@ -348,6 +348,28 @@ class TestCollect:
         assert [record["title"] for record in records] == ["MDP"]
         assert "https://www.passline.com/eventos/pinamar" not in calls
 
+    def test_venue_block_without_a_region_line_is_kept(self, monkeypatch):
+        # Name + street address and no "Provincia, CIUDAD" line: the address
+        # is not a region, so the event is kept as before the city filter.
+        page = (
+            '<html><body><h1 class="titulo_evento">Sin region</h1>'
+            '<li id="li_fecha_inicio">Sábado 12 de Diciembre 2026 - 23:30 hrs.</li>'
+            '<div id="segundo_contenedor"><strong>SALA</strong><br>Calle 123</div>'
+            "</body></html>"
+        )
+
+        def fetch(url):
+            return _venue_html("/eventos/sin-region") if "/venue/" in url else page
+
+        monkeypatch.setattr(passline, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(passline, "VENUE_SLUGS", ("x",))
+        monkeypatch.setattr(passline, "_fetch", fetch)
+
+        records = passline.collect()
+
+        assert [record["title"] for record in records] == ["Sin region"]
+        assert records[0]["venue_region"] == ""
+
     def test_upcoming_passline_links_in_the_snapshot_seed_the_crawl(self, monkeypatch, tmp_path):
         snapshot = tmp_path / "events_normalized.json"
         snapshot.write_text(

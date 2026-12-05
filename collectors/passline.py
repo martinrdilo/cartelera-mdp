@@ -66,6 +66,7 @@ _PRICE_RE = re.compile(r"\$\s*(\d[\d.,]*)")
 # Passline writes "30 de Octubre 2026" (no second "de"); parse_spanish_date
 # only reads an explicit year from "30 de Octubre de 2026".
 _YEAR_RE = re.compile(r"\bde\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+)\s+(\d{4})\b")
+_REGION_RE = re.compile(r"^([^,\d]+),\s*([^,\d]+)$")
 _SOLD_OUT_RE = re.compile(r"SOLD\s*OUT|AGOTADO", re.IGNORECASE)
 
 
@@ -135,11 +136,18 @@ def _cheapest_price(soup):
 
 
 def _region(node):
-    """Last line of the venue block ("Buenos Aires, MAR DEL PLATA"), or ""."""
+    """The venue block's region line ("Buenos Aires, MAR DEL PLATA"), or "".
+
+    Only a last line shaped like Passline's region (one comma, no digits, the
+    city in capitals) counts: a street address is never taken for a region.
+    """
     if node is None:
         return ""
     lines = [line.strip() for line in node.get_text("\n", strip=True).split("\n") if line.strip()]
-    return lines[-1] if len(lines) > 1 else ""
+    if len(lines) < 2:
+        return ""
+    match = _REGION_RE.match(lines[-1])
+    return lines[-1] if match and match.group(2) == match.group(2).upper() else ""
 
 
 def _fold(text):
