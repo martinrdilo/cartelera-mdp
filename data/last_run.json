@@ -1,6 +1,6 @@
 {
-  "finished_at": "2026-12-03T22:00:39+00:00",
-  "duration_seconds": 361.2,
+  "finished_at": "2026-12-05T04:27:38+00:00",
+  "duration_seconds": 8.6,
   "sources": {
     "articket": {
       "raw": 57,
@@ -35,20 +35,20 @@
       "normalized": 19
     },
     "elevenflow": {
-      "raw": 89,
-      "normalized": 89
+      "raw": 85,
+      "normalized": 85
     },
     "municipal": {
-      "raw": 133,
-      "normalized": 133
+      "raw": 139,
+      "normalized": 139
     },
     "passline": {
-      "raw": 6,
-      "normalized": 6
+      "raw": 57,
+      "normalized": 57
     },
     "quehacemos": {
-      "raw": 154,
-      "normalized": 154
+      "raw": 184,
+      "normalized": 184
     },
     "ticketek": {
       "raw": 12,
@@ -59,29 +59,29 @@
       "normalized": 1
     },
     "venti": {
-      "raw": 30,
-      "normalized": 30
+      "raw": 35,
+      "normalized": 35
     }
   },
   "stale_sources": {},
   "shrunk_sources": {},
   "totals": {
-    "raw": 651,
-    "normalized": 649,
-    "unique": 405
+    "raw": 739,
+    "normalized": 737,
+    "unique": 453
   },
   "duplicates": {
-    "clusters": 140,
-    "events_in_clusters": 384
+    "clusters": 178,
+    "events_in_clusters": 462
   },
   "occurrences": {
-    "multi_date_events": 20,
+    "multi_date_events": 21,
     "recurrence_unknown": 7,
     "multi_date_incomplete": 0,
-    "enriched_from_detail": 3
+    "enriched_from_detail": 4
   },
   "venues": {
-    "resolved": 615,
-    "unknown": 34
+    "resolved": 690,
+    "unknown": 47
   }
 }
