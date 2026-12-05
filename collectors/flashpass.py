@@ -52,6 +52,7 @@ from lib.schema import Event
 BASE = "https://events.flashpass.com.ar"
 SITEMAP_URL = f"{BASE}/sitemap.xml"
 EVENT_PATH = "/eventos/"
+EVENT_URL = BASE + EVENT_PATH + "{slug}"
 SOURCE = "flashpass"
 SELLER = "Flashpass"
 USER_AGENT = "cartelera-mdp-pipeline/0.2 (local research)"
@@ -108,11 +109,15 @@ def _offer(offers):
 
 
 def parse_sitemap(xml):
-    """Return every event URL listed in the sitemap, in document order."""
+    """Return every Flashpass event URL listed in the sitemap, in document order.
+
+    Entries from another origin are ignored: a sitemap can only ever name
+    pages this collector is allowed to fetch.
+    """
     urls = []
     for match in _LOC_RE.finditer(xml or ""):
         url = match.group(1).strip()
-        if EVENT_PATH in url:
+        if url.startswith(EVENT_URL.format(slug="")) and EVENT_PATH in url:
             urls.append(url)
     return urls
 
@@ -218,7 +223,7 @@ def _json_ld_event(soup):
 def _canonical_url(slug, offer):
     """The event's canonical Flashpass URL, from the slug or the offer URL."""
     if slug:
-        return f"{BASE}{EVENT_PATH}{slug}"
+        return EVENT_URL.format(slug=slug)
     return _text(offer.get("url"))
 
 
@@ -323,24 +328,34 @@ def _fetch_detail(url):
 def collect():
     """Fetch the sitemap, then up to `MAX_DETAILS` detail pages politely.
 
-    A sitemap failure propagates (the pipeline records the source as failed).
-    A failing detail is logged to stderr and skipped; cancelled events and
-    events outside Mar del Plata are dropped without a warning.
+    A sitemap failure propagates, and so does a run that could not read a
+    single detail page: an empty result then means the source is down, not
+    that Mar del Plata has no events. A failing detail is logged to stderr and
+    skipped; cancelled events and events outside Mar del Plata are dropped
+    without a warning.
     """
     urls = order_urls(parse_sitemap(_fetch_sitemap()))[:MAX_DETAILS]
+    if not urls:
+        raise ValueError("flashpass: the sitemap lists no event URL")
     records = []
+    read = 0
+    last_error = None
     for index, url in enumerate(urls):
         if index:
             time.sleep(REQUEST_DELAY)
         try:
             record = _fetch_detail(url)
         except Exception as exc:  # network, HTTP, decode or parse errors
+            last_error = exc
             print(f"[flashpass] detail {url} failed: {exc!r}", file=sys.stderr)
             continue
+        read += 1
         if _is_skipped(record) or not _is_mdp(record):
             continue
         record["detail_url"] = url
         records.append(record)
+    if not read and last_error is not None:
+        raise last_error
     return records
 
 
@@ -380,6 +395,13 @@ def normalize(records):
     events = []
     for record in records:
         local_date, local_time = _local_parts(record.get("starts_at"))
+        if not local_date:
+            # A page read without a usable start date is not calendar data.
+            print(
+                f"[flashpass] record without a date skipped: {record.get('url') or record.get('name')!r}",
+                file=sys.stderr,
+            )
+            continue
         price_min = _price_value(record.get("price"))
         venue_name, venue_raw = _venue(record)
         url = _text(record.get("url"))

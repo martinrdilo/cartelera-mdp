@@ -354,12 +354,9 @@ class TestLocalTime:
     def test_localized_json_ld_start_date_is_never_parsed_as_a_date(self):
         page = _detail_page(ld=_ld_event())
 
-        event = flashpass.normalize([flashpass.parse_detail(page)])[0]
-
-        assert event.date_start is None
-        assert event.date_end is None
-        assert event.occurrences == []
-        assert event.time is None
+        # The JSON-LD text is not a date and starts_at is absent: the record
+        # carries no usable session, so normalize drops it (R3-001).
+        assert flashpass.normalize([flashpass.parse_detail(page)]) == []
 
 
 class TestPrice:
@@ -626,3 +623,54 @@ class TestIntegration:
         assert rebuild.MODULE_SOURCES["flashpass"] == {"flashpass"}
         assert "flashpass" in build_site.SELLER_SOURCES
         assert build_site.SOURCE_LABELS["flashpass"] == "Flashpass"
+
+
+class TestReviewFollowUps:
+    """Informational findings from the native review that are worth closing."""
+
+    def test_sitemap_entries_from_another_origin_are_ignored(self):
+        xml = (
+            "<urlset><url><loc>https://evil.example/eventos/x-1111</loc></url>"
+            f"<url><loc>{flashpass.EVENT_URL.format(slug='demo-2222')}</loc></url></urlset>"
+        )
+        assert flashpass.parse_sitemap(xml) == [flashpass.EVENT_URL.format(slug="demo-2222")]
+
+    def test_an_empty_sitemap_is_a_source_failure(self, monkeypatch):
+        monkeypatch.setattr(flashpass, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(flashpass, "_fetch_sitemap", lambda: "<urlset></urlset>")
+        with pytest.raises(ValueError):
+            flashpass.collect()
+
+    def test_every_detail_failing_is_a_source_failure(self, monkeypatch):
+        def boom(url):
+            raise requests.RequestException("boom")
+
+        monkeypatch.setattr(flashpass, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(
+            flashpass, "_fetch_sitemap", lambda: f"<urlset><url><loc>{flashpass.EVENT_URL.format(slug='a-1111')}</loc></url></urlset>"
+        )
+        monkeypatch.setattr(flashpass, "_fetch_detail", boom)
+        with pytest.raises(requests.RequestException):
+            flashpass.collect()
+
+    def test_a_run_that_kept_no_event_is_not_an_error_when_details_were_read(self, monkeypatch):
+        # A sweep that reads pages and finds no Mar del Plata event is valid.
+        page = _detail_page(event=_rsc_event(venue_latitude=-34.6, venue_longitude=-58.4), ld=_ld_event(geo_latitude=-34.6, geo_longitude=-58.4))
+        monkeypatch.setattr(flashpass, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(
+            flashpass, "_fetch_sitemap", lambda: f"<urlset><url><loc>{flashpass.EVENT_URL.format(slug='a-1111')}</loc></url></urlset>"
+        )
+        monkeypatch.setattr(flashpass, "_fetch_detail", lambda url: flashpass.parse_detail(page))
+        assert flashpass.collect() == []
+
+    def test_normalize_skips_a_record_without_a_date(self):
+        record = {
+            "source": "flashpass",
+            "id": "",
+            "slug": "",
+            "name": "Sin fecha",
+            "starts_at": None,
+            "url": None,
+            "price": None,
+        }
+        assert flashpass.normalize([record]) == []
