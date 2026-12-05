@@ -57,6 +57,14 @@ def _fetch_page(page):
     return response.json()
 
 
+def _place_name(event):
+    """The venue's placeName; events with `venue: null` carry it at the top level."""
+    venue = event.get("venue")
+    if isinstance(venue, dict) and venue.get("placeName"):
+        return venue["placeName"]
+    return event.get("placeName")
+
+
 def _is_mdp(event):
     """Filter by venue coordinates; use text only when coordinates are absent."""
     venue = event.get("venue")
@@ -68,10 +76,11 @@ def _is_mdp(event):
         return LAT_MIN <= latitude <= LAT_MAX and LON_MIN <= longitude <= LON_MAX
     text = " ".join(
         value
-        for value in (venue.get("placeName"), venue.get("readableAddress"), event.get("name"))
+        for value in (_place_name(event), venue.get("readableAddress"), event.get("name"))
         if value
     ).lower()
-    return "mar del plata" in text or "mdp" in text
+    # "Arena Mardel Plata": the city is also written without its spaces.
+    return "mardelplata" in text.replace(" ", "") or "mdp" in text
 
 
 def _local_parts(start_date):
@@ -92,7 +101,7 @@ def _record(event, page):
     venue = event.get("venue")
     if not isinstance(venue, dict):
         venue = {}
-    venue_name = (venue.get("placeName") or "").strip()
+    venue_name = (_place_name(event) or "").strip()
     address = (venue.get("readableAddress") or "").strip()
     if venue_name and address:
         venue_raw = f"{venue_name}, {address}"

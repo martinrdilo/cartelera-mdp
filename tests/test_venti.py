@@ -102,3 +102,45 @@ class TestPagination:
 
         assert calls == [1, 2]
         assert [event.source_event_id for event in events] == ["11783", "11347", "11023"]
+
+
+class TestEventsWithoutVenue:
+    """Some events carry `venue: null` and the room in a top-level placeName."""
+
+    def event(self, **overrides):
+        event = {
+            "id": 12143,
+            "name": "7 Auras - Flavio Mendoza | 25-12 - Arena Mardel Plata",
+            "placeName": "Arena Mardel Plata",
+            "startDate": "2026-12-26T00:30:00.000Z",
+            "bannerImg": "https://images.venti.live/user-images/banner-lg.jpg",
+            "promoImg": "https://images.venti.live/user-images/promo-lg.jpg",
+            "urlName": "s7-auras-25-12-arena-mardel-plata",
+            "venue": None,
+        }
+        event.update(overrides)
+        return event
+
+    def test_top_level_place_name_keeps_and_names_the_event(self, monkeypatch):
+        use_pages(monkeypatch, [page_payload([self.event()])])
+        events = venti.normalize(venti.collect())
+        assert len(events) == 1
+        assert events[0].venue_name == "Arena Mardel Plata"
+        assert events[0].venue_raw == "Arena Mardel Plata"
+        assert events[0].ticket_url == "https://venti.live/evento/s7-auras-25-12-arena-mardel-plata"
+        assert events[0].date_start == "2026-12-25"
+
+    def test_city_written_after_the_room_is_recognized(self, monkeypatch):
+        event = self.event(
+            id=12047,
+            name="FIESTOM FESTIVAL | DOMINGO 20.12",
+            placeName="Microdestileria Restinga Gin - Faro Norte, Mar del Plata",
+            urlName="fiestom-festival-domingo-20-12",
+        )
+        use_pages(monkeypatch, [page_payload([event])])
+        assert [record["urlName"] for record in venti.collect()] == ["fiestom-festival-domingo-20-12"]
+
+    def test_place_name_in_another_city_is_still_excluded(self, monkeypatch):
+        event = self.event(id=1, name="Show", placeName="Teatro Ópera, Buenos Aires", urlName="show")
+        use_pages(monkeypatch, [page_payload([event])])
+        assert venti.collect() == []

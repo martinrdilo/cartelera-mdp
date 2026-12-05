@@ -110,7 +110,7 @@ Límites conocidas:
 | `collectors/municipal.py` | Agenda EMTUR: HTML ISO-8859-1, `tipo` 11/16/19, paginado hasta página vacía (tope 15); segmenta cada rango con sus días de semana. |
 | `collectors/muchticket.py` | Articket + CultuTickets: JSON `GET /obtener_eventos/?cantidad_eventos=500`, filtro Mar del Plata; enriquece multi-fecha desde la página de detalle. |
 | `collectors/clubtri.py` | Home de clubtri.com = agenda; fechas "Mié 14 de Octubre" con inferencia de año. |
-| `collectors/venti.py` | API JSON de Venti (Arena/La Vin/Quba/electrónica); filtra MDP por coordenadas del venue y convierte UTC a hora local. |
+| `collectors/venti.py` | API JSON de Venti (Arena/La Vin/Quba/electrónica); filtra MDP por coordenadas del venue (si el evento trae `venue: null`, por el `placeName` del evento, que acepta «Mardel Plata» sin espacios) y convierte UTC a hora local. |
 | `collectors/ticketek.py` | Búsqueda JSON de Ticketek + nodo CMS por show; fechas y precios desde `google_structured_data` (Bendu Arena, Tronador, Radio City). |
 | `collectors/bombo.py` | Búsqueda JSON de Bombo + detalle JSON-LD para electrónica (Mute, The County); descarta pases y bundles. |
 | `collectors/auditorium.py` | Agenda Drupal del Teatro Auditorium (`?page=N`, 6 actividades por página); fechas desde los pares `<time>` de cada tarjeta, salas mapeadas al venue canónico y detalle para vendedor/gratis. |
