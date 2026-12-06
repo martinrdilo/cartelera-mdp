@@ -1,10 +1,10 @@
 {
-  "finished_at": "2026-12-05T15:34:40+00:00",
-  "duration_seconds": 697.6,
+  "finished_at": "2026-12-06T00:33:15+00:00",
+  "duration_seconds": 704.6,
   "sources": {
     "articket": {
-      "raw": 55,
-      "normalized": 55
+      "raw": 57,
+      "normalized": 57
     },
     "auditorium": {
       "raw": 15,
@@ -14,13 +14,17 @@
       "raw": 8,
       "normalized": 8
     },
+    "ccave": {
+      "raw": 1,
+      "normalized": 1
+    },
     "chauvin": {
       "raw": 12,
       "normalized": 12
     },
     "clubtri": {
-      "raw": 22,
-      "normalized": 22
+      "raw": 20,
+      "normalized": 20
     },
     "colon": {
       "raw": 13,
@@ -35,8 +39,8 @@
       "normalized": 19
     },
     "dogma": {
-      "raw": 12,
-      "normalized": 12
+      "raw": 21,
+      "normalized": 21
     },
     "elevenflow": {
       "raw": 89,
@@ -55,8 +59,8 @@
       "normalized": 61
     },
     "quehacemos": {
-      "raw": 184,
-      "normalized": 184
+      "raw": 166,
+      "normalized": 166
     },
     "ticketek": {
       "raw": 12,
@@ -67,20 +71,20 @@
       "normalized": 1
     },
     "venti": {
-      "raw": 45,
-      "normalized": 45
+      "raw": 43,
+      "normalized": 43
     }
   },
   "stale_sources": {},
   "shrunk_sources": {},
   "totals": {
-    "raw": 785,
-    "normalized": 783,
-    "unique": 466
+    "raw": 775,
+    "normalized": 773,
+    "unique": 465
   },
   "duplicates": {
-    "clusters": 201,
-    "events_in_clusters": 518
+    "clusters": 194,
+    "events_in_clusters": 502
   },
   "occurrences": {
     "multi_date_events": 20,
@@ -89,7 +93,7 @@
     "enriched_from_detail": 4
   },
   "venues": {
-    "resolved": 723,
+    "resolved": 713,
     "unknown": 60
   }
 }
