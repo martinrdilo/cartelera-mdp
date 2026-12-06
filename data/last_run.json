@@ -1,10 +1,10 @@
 {
-  "finished_at": "2026-12-06T00:33:15+00:00",
-  "duration_seconds": 704.6,
+  "finished_at": "2026-12-06T15:04:55+00:00",
+  "duration_seconds": 635.1,
   "sources": {
     "articket": {
-      "raw": 57,
-      "normalized": 57
+      "raw": 52,
+      "normalized": 52
     },
     "auditorium": {
       "raw": 15,
@@ -35,32 +35,32 @@
       "normalized": 80
     },
     "cultutickets": {
-      "raw": 19,
-      "normalized": 19
+      "raw": 17,
+      "normalized": 17
     },
     "dogma": {
-      "raw": 21,
-      "normalized": 21
+      "raw": 20,
+      "normalized": 20
     },
     "elevenflow": {
-      "raw": 89,
-      "normalized": 89
+      "raw": 80,
+      "normalized": 80
     },
     "flashpass": {
-      "raw": 18,
-      "normalized": 18
+      "raw": 17,
+      "normalized": 17
     },
     "municipal": {
-      "raw": 139,
-      "normalized": 139
+      "raw": 135,
+      "normalized": 135
     },
     "passline": {
-      "raw": 61,
-      "normalized": 61
+      "raw": 58,
+      "normalized": 58
     },
     "quehacemos": {
-      "raw": 166,
-      "normalized": 166
+      "raw": 165,
+      "normalized": 165
     },
     "ticketek": {
       "raw": 12,
@@ -71,29 +71,29 @@
       "normalized": 1
     },
     "venti": {
-      "raw": 43,
-      "normalized": 43
+      "raw": 39,
+      "normalized": 39
     }
   },
   "stale_sources": {},
   "shrunk_sources": {},
   "totals": {
-    "raw": 775,
-    "normalized": 773,
-    "unique": 465
+    "raw": 745,
+    "normalized": 743,
+    "unique": 442
   },
   "duplicates": {
-    "clusters": 194,
-    "events_in_clusters": 502
+    "clusters": 187,
+    "events_in_clusters": 488
   },
   "occurrences": {
-    "multi_date_events": 20,
+    "multi_date_events": 19,
     "recurrence_unknown": 7,
     "multi_date_incomplete": 0,
     "enriched_from_detail": 4
   },
   "venues": {
-    "resolved": 713,
+    "resolved": 683,
     "unknown": 60
   }
 }
