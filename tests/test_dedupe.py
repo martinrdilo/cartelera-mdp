@@ -879,6 +879,55 @@ class TestDateNoise:
         assert strip_title_noise("Mariano Mellino 08 .01.2027") == "Mariano Mellino"
 
 
+class TestDateOnlyTitle:
+    """A title that is only a date carries no name evidence (S5).
+
+    AllMusicParties publishes each Umano function under its date alone ("08
+    enero 2027"), so no title rule can pair it and it used to publish its own
+    card beside the real event at the same venue and date.
+    """
+
+    def test_date_only_record_joins_the_real_event(self):
+        dated = make_event("quehacemos", "08 enero 2027", "UMANO", "2027-01-08")
+        real = make_event(
+            "venti",
+            "UMN ELECTRONIK | Audioholics - Mariano Mellino",
+            "UMANO",
+            "2027-01-08",
+            ticket_url="https://venti.live/evento/umn-electronik-vie-8-de-enero",
+        )
+        clusters = cluster_events([dated, real])
+        assert len(clusters) == 1
+        assert {event["source"] for event in clusters[0]["events"]} == {
+            "quehacemos",
+            "venti",
+        }
+
+    def test_the_join_is_the_same_with_the_rows_swapped(self):
+        dated = make_event("quehacemos", "15 enero 2027", "UMANO", "2027-01-15")
+        real = make_event(
+            "venti",
+            "UMN ELECTRONIK | Vie 15 de Enero",
+            "UMANO",
+            "2027-01-15",
+            ticket_url="https://venti.live/evento/umn-electronik-vie-15-de-enero",
+        )
+        assert len(cluster_events([real, dated])) == 1
+
+    def test_two_named_titles_at_one_venue_and_date_stay_split(self):
+        first = make_event("quehacemos", "Franky Rizardo", "Mute", "2027-01-03")
+        second = make_event("dogma", "TWO OF A KIND", "Mute", "2027-01-03")
+        assert cluster_events([first, second]) == []
+
+    def test_a_title_without_name_tokens_but_with_words_is_not_a_date(self):
+        # Every token of this title is the venue's own wording. It names no
+        # artist, but it is not the date alone: only a date-only title may
+        # join without name evidence.
+        undated = make_event("quehacemos", "EL @ Mute Mar Del Plata", "Mute Club de Mar", "2027-01-03")
+        real = make_event("municipal", "Franky Rizardo", "Mute Club de Mar", "2027-01-03")
+        assert cluster_events([undated, real]) == []
+
+
 class TestDeudaAgendaBuckets:
     """The eight duplicate buckets of S1, each closed with its verdict.
 

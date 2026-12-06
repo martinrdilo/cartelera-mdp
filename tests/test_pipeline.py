@@ -274,6 +274,53 @@ def test_an_empty_collection_never_overwrites_a_publishable_snapshot(tmp_path, c
     assert "nothing to publish" in capsys.readouterr().err
 
 
+class PackCollector:
+    """One real show and one ticket pack from the same agenda."""
+
+    SOURCE = "quehacemos"
+
+    @staticmethod
+    def collect():
+        return [
+            {"title": "Sunset Night 2027"},
+            {"title": "SUNSET NIGHT 2027 / SUNSET PACK"},
+        ]
+
+    @staticmethod
+    def normalize(records):
+        return [
+            Event(
+                source="quehacemos",
+                source_event_id=record["title"],
+                title=record["title"],
+                venue_name="Stadium Complejo La Normandina",
+                venue_raw="Stadium Complejo La Normandina",
+                date_start="2027-01-23",
+                occurrences=["2027-01-23"],
+            )
+            for record in records
+        ]
+
+
+def test_a_ticket_pack_is_not_an_event(tmp_path):
+    # A pack is one purchase for several dates, not one night: it must never
+    # reach the snapshot, or the site publishes it as a show.
+    data_dir = tmp_path / "data"
+
+    exit_code = run_pipeline.run(modules=(("quehacemos", PackCollector),), data_dir=data_dir)
+
+    assert exit_code == 0
+    events = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    assert [event["title"] for event in events] == ["Sunset Night 2027"]
+    deduped = json.loads((data_dir / "events_deduped.json").read_text(encoding="utf-8"))
+    assert deduped["total_normalized"] == 1
+    assert "PACK" not in json.dumps(deduped)
+    # `verify rebuild` re-derives the snapshot from this dump: a pack left here
+    # would come back as an event the snapshot deliberately omits.
+    raw = json.loads((data_dir / "raw" / "quehacemos.json").read_text(encoding="utf-8"))
+    assert [record["title"] for record in raw] == ["Sunset Night 2027"]
+
+
 def test_success_writes_outputs_and_last_run(tmp_path):
     data_dir = tmp_path / "data"
 
