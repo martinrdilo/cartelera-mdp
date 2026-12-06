@@ -321,6 +321,34 @@ def test_a_ticket_pack_is_not_an_event(tmp_path):
     assert [record["title"] for record in raw] == ["Sunset Night 2027"]
 
 
+class BandNamedPackCollector(PackCollector):
+    """A one-date show named after the word, beside another real show."""
+
+    @staticmethod
+    def collect():
+        return [{"title": "Sunset Night 2027"}, {"title": "The Pack"}]
+
+
+def test_a_band_called_pack_is_still_an_event(tmp_path):
+    # The word as a name is no bundle: dropping it deletes a real show from both
+    # outputs and from the dump, and the run still exits zero.
+    data_dir = tmp_path / "data"
+
+    assert run_pipeline.run(modules=(("quehacemos", BandNamedPackCollector),), data_dir=data_dir) == 0
+    events = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
+    assert [event["title"] for event in events] == ["Sunset Night 2027", "The Pack"]
+    deduped = json.loads((data_dir / "events_deduped.json").read_text(encoding="utf-8"))
+    assert (deduped["total_normalized"], deduped["unique_events"]) == (2, 2)
+    raw = json.loads((data_dir / "raw" / "quehacemos.json").read_text(encoding="utf-8"))
+    assert [record["title"] for record in raw] == ["Sunset Night 2027", "The Pack"]
+
+
+def test_the_product_rule_needs_a_whole_bundle_phrase():
+    # Whole phrase, as one item of a multi-item title; the bare word is a name.
+    assert run_pipeline._is_ticket_product("SUNSET NIGHT 2027 / Sunset Packers") is False
+    assert run_pipeline._is_ticket_product("SUNSET PACK") is False
+
+
 def test_success_writes_outputs_and_last_run(tmp_path):
     data_dir = tmp_path / "data"
 

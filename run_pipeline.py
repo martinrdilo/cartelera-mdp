@@ -257,9 +257,17 @@ def _title_words(title):
     return re.findall(r"[a-z]+", str(title or "").casefold())
 
 
+# A pack is a seller's bundle of tickets for several dates, so it is one item of
+# the title: "SUNSET NIGHT 2027 / SUNSET PACK". Only whole phrases proven to be a
+# real bundle join this list, like bombo's "poker pass"; "The Pack" is a band.
+_TICKET_PRODUCT_MARKERS = ("sunset pack",)
+
+
 def _is_ticket_product(title):
-    """True when a title names a bundle of tickets, not one dated event."""
-    return "pack" in _title_words(title)
+    """True when one item of a multi-item title is a proven bundle phrase."""
+    items = [" ".join(_title_words(part)) for part in str(title or "").split("/")]
+    items = [item for item in items if item]
+    return len(items) > 1 and any(item in _TICKET_PRODUCT_MARKERS for item in items)
 
 
 def _drop_ticket_products(events):
