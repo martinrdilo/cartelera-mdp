@@ -57,12 +57,21 @@ class Tenant(NamedTuple):
 # Curated on 2026-10-24: Chauvin is the only Fanz tenant whose Mar del Plata
 # inventory is mostly music. septimofuego.com and espaciocuatroelementos.com
 # were measured and are almost entirely theatre, so they stay out of scope.
+# CCAVE (measured 2026-12-05) runs its box office on the same Fanz platform but
+# under its own white-label: Fanz is Chauvin's product, not the seller, so the
+# tenant is named after the venue.
 TENANTS = (
     Tenant(
         source="chauvin",
         base_url="https://entradas.chauvin.com.ar",
         seller="Chauvin",
         default_venue="Chauvin Centro de creación",
+    ),
+    Tenant(
+        source="ccave",
+        base_url="https://ccave.fanz.com.ar",
+        seller="CCAVE",
+        default_venue="CCAVE",
     ),
 )
 

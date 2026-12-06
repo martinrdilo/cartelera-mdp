@@ -32,7 +32,7 @@ MODULE_SOURCES = {
     "elevenflow": {"elevenflow"},
     "passline": {"passline"},
     "quehacemos": {"quehacemos"},
-    "fanz": {"chauvin"},
+    "fanz": {"chauvin", "ccave"},
     "flashpass": {"flashpass"},
     "dogma": {"dogma"},
 }

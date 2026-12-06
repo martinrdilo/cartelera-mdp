@@ -34,6 +34,7 @@ SELLER_SOURCES = (
     "tuentrada",
     "passline",
     "chauvin",
+    "ccave",
     "flashpass",
 )
 SOURCE_ORDER = SELLER_SOURCES + (
@@ -79,6 +80,7 @@ SOURCE_LABELS = {
     "passline": "Passline",
     "quehacemos": "Qué Hacemos",
     "chauvin": "Chauvin",
+    "ccave": "CCAVE",
     "flashpass": "Flashpass",
     "dogma": "Dogma",
 }
