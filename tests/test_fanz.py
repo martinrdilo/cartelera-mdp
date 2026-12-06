@@ -1,4 +1,4 @@
-"""Tests for the Fanz white-label collector (curated tenants, Chauvin today).
+"""Tests for the Fanz white-label collector (curated tenants: Chauvin and CCAVE).
 
 Fanz tenants are server-rendered Next.js sites: the home page carries the
 whole upcoming inventory inside `__NEXT_DATA__`, and each event page carries
@@ -16,13 +16,23 @@ import pytest
 import requests
 
 import collectors.fanz as fanz
+from lib import sources
+from lib.sellers import seller_from_url
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
+FANZ_FIXTURES = FIXTURES / "fanz"
 
 CHAUVIN_HOME = "https://entradas.chauvin.com.ar/"
 SUONA_URL = "https://entradas.chauvin.com.ar/event/164319-suona-ensamble"
 SUONA_BANNER = "https://event-banners-fanz.s3.amazonaws.com/1790968939223-banner.png"
 CHAVIN_VENUE = "Chauvin Centro de creación"
+
+CCAVE_HOME = "https://ccave.fanz.com.ar/"
+CCAVE_EVENT_URL = (
+    "https://ccave.fanz.com.ar/event/181974-isla-mujeres-mora-y-los-metegoles"
+)
+CCAVE_BANNER = "https://event-banners-fanz.s3.amazonaws.com/1793890242080-upload_1793890241154.png"
+CCAVE_VENUE = "CCAVE"
 
 SECOND_TENANT = fanz.Tenant(
     source="otro",
@@ -34,6 +44,14 @@ SECOND_TENANT = fanz.Tenant(
 
 def _load(name):
     return (FIXTURES / name).read_text(encoding="utf-8")
+
+
+def _load_ccave(name):
+    return (FANZ_FIXTURES / name).read_text(encoding="utf-8")
+
+
+def _tenant(source):
+    return next(tenant for tenant in fanz.TENANTS if tenant.source == source)
 
 
 def _home_html(events, hostname="entradas.chauvin.com.ar"):
@@ -141,16 +159,42 @@ def fanz_source(monkeypatch):
         return _detail_html(price=9000)
 
     monkeypatch.setattr(fanz, "REQUEST_DELAY", 0)
+    # Chauvin keeps its own tests: pin the registry so they never depend on
+    # the tenants other tests add.
+    monkeypatch.setattr(fanz, "TENANTS", (_tenant("chauvin"),))
     monkeypatch.setattr(fanz, "_fetch", fetch)
     return calls
 
 
 class TestTenantRegistry:
-    def test_the_curated_list_holds_only_chauvin(self):
-        assert [tenant.source for tenant in fanz.TENANTS] == ["chauvin"]
+    def test_the_curated_list_holds_chauvin_and_ccave(self):
+        assert [tenant.source for tenant in fanz.TENANTS] == ["chauvin", "ccave"]
         assert fanz.TENANTS[0].base_url == "https://entradas.chauvin.com.ar"
         assert fanz.TENANTS[0].seller == "Chauvin"
         assert fanz.TENANTS[0].default_venue == CHAVIN_VENUE
+
+    def test_ccave_is_a_tenant_with_its_own_seller_name(self):
+        tenant = _tenant("ccave")
+
+        assert tenant.base_url == "https://ccave.fanz.com.ar"
+        assert tenant.home_url == CCAVE_HOME
+        assert tenant.seller == CCAVE_VENUE
+        assert tenant.default_venue == CCAVE_VENUE
+        # Fanz is Chauvin's white-label platform: the storefront is not Chauvin.
+        assert tenant.seller != _tenant("chauvin").seller
+
+    def test_every_tenant_seller_matches_the_host_mapping(self):
+        for tenant in fanz.TENANTS:
+            assert seller_from_url(tenant.event_url("1-demo-show")) == tenant.seller
+
+    def test_ccave_is_registered_as_a_seller_storefront(self):
+        assert "ccave" in sources.SELLER_SOURCES
+        assert sources.SOURCE_LABELS["ccave"] == "CCAVE"
+        # A seller storefront, not an agenda: it is never hidden as a source.
+        assert "ccave" not in sources.AGGREGATOR_SOURCES
+        assert sources.SELLER_SOURCES.index("ccave") == (
+            sources.SELLER_SOURCES.index("chauvin") + 1
+        )
 
     def test_tenant_urls_are_derived_from_the_base_url(self):
         tenant = fanz.Tenant(
@@ -333,6 +377,26 @@ class TestCollect:
         assert {record["source"] for record in records} == {"chauvin"}
         assert f"[fanz] tenant {SECOND_TENANT.source} home failed" in capsys.readouterr().err
 
+    def test_a_failing_tenant_record_does_not_hide_the_other_tenant(
+        self, monkeypatch, capsys
+    ):
+        def fetch(url):
+            if url == CHAUVIN_HOME:
+                return _load("fanz_chauvin_home.html")
+            if url == SECOND_TENANT.home_url:
+                return _home_html([_event(event_id=900, slug="900-bad", title=12345)])
+            return _detail_html(price=9000)
+
+        monkeypatch.setattr(fanz, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(fanz, "TENANTS", (SECOND_TENANT, fanz.TENANTS[0]))
+        monkeypatch.setattr(fanz, "_fetch", fetch)
+
+        records = fanz.collect()
+
+        assert [record["source"] for record in records] == ["chauvin"] * 12
+        assert records[0]["title"] == "SUONA Ensamble"
+        assert f"[fanz] tenant {SECOND_TENANT.source} events failed" in capsys.readouterr().err
+
     def test_every_tenant_failing_raises(self, monkeypatch):
         def fetch(url):
             raise requests.RequestException("boom")
@@ -349,6 +413,7 @@ class TestCollect:
                 return _load("fanz_chauvin_home.html")
             return _detail_html()
 
+        monkeypatch.setattr(fanz, "TENANTS", (_tenant("chauvin"),))
         monkeypatch.setattr(fanz, "REQUEST_DELAY", 1.0)
         monkeypatch.setattr(fanz, "_fetch", fetch)
         waits = []
@@ -406,6 +471,87 @@ class TestCollect:
         assert events[0].seller == "Otro"
         assert events[0].ticket_url == "https://entradas.otro.com.ar/event/900-show-sin-sala"
         assert events[1].venue_name == "Sala Chica"
+
+
+class TestCcaveTenant:
+    def test_real_storefront_normalizes_to_one_ccave_event(self, monkeypatch):
+        calls = []
+
+        def fetch(url):
+            calls.append(url)
+            if url == CCAVE_HOME:
+                return _load_ccave("ccave_home.html")
+            if url == CCAVE_EVENT_URL:
+                return _load_ccave("ccave_event_isla_mujeres.html")
+            raise AssertionError(f"unexpected request {url}")
+
+        monkeypatch.setattr(fanz, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(fanz, "TENANTS", (_tenant("ccave"),))
+        monkeypatch.setattr(fanz, "_fetch", fetch)
+
+        records = fanz.collect()
+        events = fanz.normalize(records)
+
+        assert calls == [CCAVE_HOME, CCAVE_EVENT_URL]
+        assert len(records) == 1
+        record = records[0]
+        assert record["source"] == "ccave"
+        assert record["seller"] == "CCAVE"
+        assert record["event_id"] == 181974
+        assert record["slug"] == "181974-isla-mujeres-mora-y-los-metegoles"
+        assert record["title"] == "Isla Mujeres, Mora y los Metegoles"
+        assert record["category"] is None
+        assert record["venue_name"] == CCAVE_VENUE
+        assert record["tenant_venue"] == CCAVE_VENUE
+        assert record["dates"] == [
+            {
+                "start": "2026-12-11T23:00:00.000Z",
+                "end": "2026-12-12T02:55:00.000Z",
+                "name": "viernes, 11 de diciembre, 20:00",
+                "sold_out": False,
+                "tickets_left": 67,
+            }
+        ]
+        assert record["ticket_url"] == CCAVE_EVENT_URL
+        assert record["raw_url"] == CCAVE_EVENT_URL
+        assert record["image_url"] == CCAVE_BANNER
+        assert record["detail"] == {"price": 18000.0, "currency": "ARS"}
+
+        event = events[0]
+        assert event.source == "ccave"
+        assert event.source_event_id == "181974"
+        assert event.title == "Isla Mujeres, Mora y los Metegoles"
+        assert event.seller == "CCAVE"
+        assert event.venue_name == CCAVE_VENUE
+        assert event.venue_raw == CCAVE_VENUE
+        assert event.occurrences == ["2026-12-11"]
+        assert event.time == "20:00"
+        assert event.price_min == 18000.0
+        assert event.currency == "ARS"
+        assert event.is_free is False
+        assert event.ticket_url == CCAVE_EVENT_URL
+        assert event.image_url == CCAVE_BANNER
+        assert event.city == "Mar del Plata"
+
+    def test_every_curated_tenant_contributes_its_events(self, monkeypatch):
+        homes = {
+            CHAUVIN_HOME: _load("fanz_chauvin_home.html"),
+            CCAVE_HOME: _load_ccave("ccave_home.html"),
+        }
+
+        def fetch(url):
+            if url in homes:
+                return homes[url]
+            return _detail_html(price=9000)
+
+        monkeypatch.setattr(fanz, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(fanz, "_fetch", fetch)
+
+        records = fanz.collect()
+
+        assert {record["source"] for record in records} == {"chauvin", "ccave"}
+        assert [record["source"] for record in records].count("ccave") == 1
+        assert [record["source"] for record in records].count("chauvin") == 12
 
 
 class TestNormalize:

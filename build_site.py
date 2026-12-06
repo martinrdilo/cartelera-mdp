@@ -47,6 +47,15 @@ from zoneinfo import ZoneInfo
 
 from lib.sellers import seller_from_url
 from lib.site_urls import venue_site_url
+from lib.sources import (
+    AGGREGATOR_SOURCES,
+    POINTER_SELLER_NAMES,
+    POINTER_SOURCES,
+    POINTER_TICKET_HOSTS,
+    SELLER_SOURCES,
+    SOURCE_LABELS,
+    SOURCE_ORDER,
+)
 
 # ---------------------------------------------------------------------------
 # Site identity and constants
@@ -67,46 +76,8 @@ DEFAULT_DATA_DIR = ROOT / "data"
 DEFAULT_OUT_DIR = ROOT / "site"
 ASSETS_SRC = ROOT / "site_assets"
 
-# Seller sources win over agendas for event-level fields. The local agendas
-# outrank the municipal tourism agenda.
-SELLER_SOURCES = (
-    "articket",
-    "cultutickets",
-    "clubtri",
-    "venti",
-    "ticketek",
-    "bombo",
-    "tuentrada",
-    "passline",
-    "chauvin",
-    "flashpass",
-)
-SOURCE_ORDER = SELLER_SOURCES + (
-    "auditorium",
-    "colon",
-    "cualpinta",
-    "elevenflow",
-    "quehacemos",
-    "municipal",
-    # Last: a pointer source never beats a real value for any field.
-    "dogma",
-)
-# Competitor agendas: they still feed discovery and event fields (and the buy
-# link they point at), but they are never shown or linked as the Fuente.
-# A pointer source's own ficha is never a buy link: it only reveals the
-# seller page, which the merged event carries anyway.
-POINTER_TICKET_HOSTS = ("getdogma.app",)
-# Sources that never sell, so they never name a seller either.
-POINTER_SOURCES = ("dogma",)
-# The name a pointer source's ficha carries as a "seller" in other agendas.
-POINTER_SELLER_NAMES = ("dogma",)
-AGGREGATOR_SOURCES = (
-    "cualpinta",
-    "elevenflow",
-    "quehacemos",
-    # Dogma never sells: its fichas only point at the real seller.
-    "dogma",
-)
+# Source precedence and display tables live in lib/sources.py so that adding a
+# source does not touch this module; they are re-exported by the import above.
 
 # The site only publishes what a visitor can still plan around. A date more
 # than a year out is not a season announcement but bad data (a 2029 typo, a
@@ -1032,25 +1003,6 @@ MONTHS_ES = (
     "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 )
 WEEKDAY_FULL = ("Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo")
-SOURCE_LABELS = {
-    "municipal": "Municipal",
-    "articket": "Articket",
-    "cultutickets": "CultuTickets",
-    "clubtri": "Club TRI",
-    "venti": "Venti",
-    "ticketek": "Ticketek",
-    "bombo": "Bombo",
-    "auditorium": "Auditorium",
-    "colon": "Teatro Colón",
-    "tuentrada": "TuEntrada",
-    "cualpinta": "Cual Pinta",
-    "elevenflow": "Eleven Flow",
-    "passline": "Passline",
-    "quehacemos": "Qué Hacemos",
-    "chauvin": "Chauvin",
-    "flashpass": "Flashpass",
-    "dogma": "Dogma",
-}
 THUMB_VARIANTS = 4
 
 

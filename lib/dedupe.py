@@ -13,6 +13,9 @@ Strategy:
    token of the other, or the same name behind a wrapper noun such as
    "Fiesta"/"Noche"), then rapidfuzz token_set_ratio over normalized titles,
    threshold ~85 (tuned against the live corpus; see REPORT.md).
+5. Date-only title: a title that names only its date ("08 enero 2027")
+   carries no name evidence, so it joins one venue+date candidate instead of
+   opening a second card beside the real event.
 
 Returns clusters of >= 2 events with per-pair evidence.
 """
@@ -51,7 +54,7 @@ _TITLE_DATE_PREFIX_RE = re.compile(
     rf"(?:\d{{1,2}}\s*[./-]\s*\d{{1,2}}(?:\s*[./-]\s*\d{{2,4}})?"
     rf"|\d{{1,2}}\s+de\s+{_MONTH}(?:\s+\d{{4}})?"
     rf"|\d{{1,2}}\s*[./-]\s*{_MONTH}(?:\s*[./-]\s*\d{{2,4}})?"
-    rf"|\d{{1,2}}\s+{_MONTH})"
+    rf"|\d{{1,2}}\s+{_MONTH}(?:\s+\d{{4}})?)"
     rf"(?:\s+(?:mdp|mar\s+del\s+plata)\b)?\s*[-–:]?\s*",
     re.IGNORECASE,
 )
@@ -126,6 +129,15 @@ def strip_title_noise(title):
     cleaned = _EDITION_RE.sub(" ", cleaned)
     cleaned = re.sub(r"[|]+", " ", cleaned)
     return " ".join(cleaned.split()).strip(" -–,:|")
+
+
+def _names_an_event(event):
+    """True when the title says which event it is, not only when it happens.
+
+    "08 enero 2027" is the date alone: `strip_title_noise` leaves nothing, so
+    the title carries no name evidence and no title rule can pair it.
+    """
+    return bool(normalize_text(strip_title_noise(event.title)))
 
 
 def title_similarity(title_a, title_b):
@@ -442,6 +454,11 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     Each cluster: {"venue": canonical id or normalized name,
     "venue_name": display name, "dates": known session dates (union of the
     members), "events": [...], "pairs": [...]}.
+
+    A row whose title is only its date ("08 enero 2027") names nothing, so it
+    joins the single named cluster at its venue and date that another source
+    names and that holds no unnamed row yet; each root takes at most one, and
+    two nameless rows never join, so the clusters never depend on input order.
     """
     # Positions are within the dated events: every structure below (parent,
     # titles, slugs, venue groups) indexes this list, never `events`.
@@ -463,6 +480,10 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
         index: {slug for slug in (extract_slug(event.ticket_url),) if slug}
         for index, event in indexed
     }
+    # Roots that already received a nameless row. `titles` cannot answer this:
+    # the merge lets the receiving root's named title overwrite the empty one,
+    # so the nameless row would leave no evidence behind.
+    nameless_roots = set()
 
     def find(index):
         while parent[index] != index:
@@ -548,6 +569,10 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
         parent[root_right] = root_left
         titles[root_left] = {**titles[root_left], **titles[root_right]}
         slugs[root_left] = slugs[root_left] | slugs[root_right]
+        # The mark follows the surviving root; the absorbed one is never a root
+        # again, so its stale entry can no longer match.
+        if root_left in nameless_roots or root_right in nameless_roots:
+            nameless_roots.add(root_left)
         return True
 
     pairs = []
@@ -639,6 +664,69 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                         **evidence,
                     }
                 )
+
+    # A title that names only its date ("08 enero 2027") carries no name
+    # evidence, so no title rule can pair it: it would publish its own card
+    # beside the event the venue and date already offer. It joins one of them,
+    # never several, because a nameless row must not bridge two real events.
+    # The rule is symmetric: which side carries the date does not matter, and
+    # it cannot fire between two named titles.
+    named_roots = {
+        find(index) for index, event in indexed if _names_an_event(event)
+    }
+    for group in groups.values():
+        for position in sorted(group, key=lambda index: _event_ref(indexed[index][1])):
+            event = indexed[position][1]
+            if _names_an_event(event):
+                continue
+            own = find(position)
+            if own in named_roots:
+                continue
+            candidates = set()
+            for other in group:
+                root = find(other)
+                # Only a root that names itself may receive a nameless row.
+                if root not in named_roots or root in candidates:
+                    continue
+                if not _dates_match(event, indexed[other][1]):
+                    continue
+                # Within one source a fuzzy name is not evidence, so a
+                # same-source row is never a candidate here either.
+                if set(titles[root]) <= {event.source}:
+                    continue
+                # A root may receive at most one nameless row, from any
+                # source: two of them cannot say which event they are, so the
+                # second one would publish a distinct event in the same card.
+                if root in nameless_roots:
+                    continue
+                candidates.add(root)
+            if len(candidates) == 1:
+                target = candidates.pop()
+            else:
+                # Several events share the venue and date. The row adds no
+                # name, so it cannot say which one it is: join the one its own
+                # source has not already named, and only when that one is
+                # unambiguous.
+                silent = [
+                    root for root in candidates if event.source not in titles[root]
+                ]
+                if len(silent) != 1:
+                    continue
+                target = silent[0]
+            # A nameless title cannot contradict a named one, so this join
+            # skips `compatible()`: the candidate keeps its own titles.
+            parent[own] = target
+            titles[target] = {**titles[own], **titles[target]}
+            slugs[target] = slugs[target] | slugs[own]
+            nameless_roots.add(target)
+            pairs.append(
+                {
+                    "a": _event_ref(event),
+                    "b": _event_ref(indexed[target][1]),
+                    "kind": "title_absent",
+                    "score": 100.0,
+                }
+            )
 
     components = {}
     for index, event in indexed:

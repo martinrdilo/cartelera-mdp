@@ -1,5 +1,7 @@
 """Tests for cross-source dedupe (venue+date fingerprint, slug join, fuzzy title)."""
 
+from itertools import permutations
+
 from lib.dedupe import (
     cluster_events,
     extract_slug,
@@ -23,6 +25,10 @@ def make_event(source, title, venue, date_start, ticket_url=None, event_id=None,
     )
     fields.update(overrides)
     return Event(**fields)
+
+
+def cluster_refs(clusters):
+    return sorted(sorted(f"{e['source']}:{e['source_event_id']}" for e in c["events"]) for c in clusters)
 
 
 class TestNormalizeText:
@@ -877,6 +883,116 @@ class TestDateNoise:
     def test_stamped_date_with_a_space_before_the_dot_is_date_noise(self):
         # Qué Hacemos prints the Umano date stamp as "08 .01.2027".
         assert strip_title_noise("Mariano Mellino 08 .01.2027") == "Mariano Mellino"
+
+
+class TestDateOnlyTitle:
+    """A title that is only a date carries no name evidence (S5).
+
+    AllMusicParties publishes each Umano function under its date alone ("08
+    enero 2027"), so no title rule can pair it and it used to publish its own
+    card beside the real event at the same venue and date.
+    """
+
+    def test_date_only_record_joins_the_real_event(self):
+        dated = make_event("quehacemos", "08 enero 2027", "UMANO", "2027-01-08")
+        real = make_event(
+            "venti",
+            "UMN ELECTRONIK | Audioholics - Mariano Mellino",
+            "UMANO",
+            "2027-01-08",
+            ticket_url="https://venti.live/evento/umn-electronik-vie-8-de-enero",
+        )
+        clusters = cluster_events([dated, real])
+        assert len(clusters) == 1
+        assert {event["source"] for event in clusters[0]["events"]} == {
+            "quehacemos",
+            "venti",
+        }
+
+    def test_the_join_is_the_same_with_the_rows_swapped(self):
+        dated = make_event("quehacemos", "15 enero 2027", "UMANO", "2027-01-15")
+        real = make_event(
+            "venti",
+            "UMN ELECTRONIK | Vie 15 de Enero",
+            "UMANO",
+            "2027-01-15",
+            ticket_url="https://venti.live/evento/umn-electronik-vie-15-de-enero",
+        )
+        assert len(cluster_events([real, dated])) == 1
+
+    def test_two_named_titles_at_one_venue_and_date_stay_split(self):
+        first = make_event("quehacemos", "Franky Rizardo", "Mute", "2027-01-03")
+        second = make_event("dogma", "TWO OF A KIND", "Mute", "2027-01-03")
+        assert cluster_events([first, second]) == []
+
+    def test_a_title_without_name_tokens_but_with_words_is_not_a_date(self):
+        # Every token of this title is the venue's own wording. It names no
+        # artist, but it is not the date alone: only a date-only title may
+        # join without name evidence.
+        undated = make_event("quehacemos", "EL @ Mute Mar Del Plata", "Mute Club de Mar", "2027-01-03")
+        real = make_event("municipal", "Franky Rizardo", "Mute Club de Mar", "2027-01-03")
+        assert cluster_events([undated, real]) == []
+
+    @staticmethod
+    def trio(named, dated, other):
+        """A named event, a date-only row from its source, and one from another."""
+        return [
+            make_event(named, "UMN ELECTRONIK | Audiophonik", "UMANO", "2027-01-22", event_id="named"),
+            make_event(dated, "22 enero 2027", "UMANO", "2027-01-22", event_id="dated-own"),
+            make_event(other, "22 enero 2027", "UMANO", "2027-01-22", event_id="dated-other"),
+        ]
+
+    def test_nameless_rows_never_join_each_other(self):
+        # R1-001/R3-001: the named root takes exactly one of the two unnamed
+        # rows, the one first by `source:event_id`, whatever the input order.
+        rows = self.trio("quehacemos", "quehacemos", "cualpinta")
+        for order in permutations(range(3)):
+            clusters = cluster_events([rows[i] for i in order])
+            assert cluster_refs(clusters) == [["cualpinta:dated-other", "quehacemos:named"]]
+            # The other unnamed row stays alone: no cluster holds it.
+            assert sum(len(cluster["events"]) for cluster in clusters) == 2
+
+    def test_a_root_takes_at_most_one_nameless_row_from_any_source(self):
+        # The root already holds the unnamed cualpinta row, so the unnamed
+        # dogma row at the same venue and date is refused even though the root
+        # carries no dogma title yet.
+        rows = self.trio("quehacemos", "cualpinta", "dogma")
+        for order in ((0, 1, 2), (2, 1, 0)):
+            clusters = cluster_events([rows[i] for i in order])
+            assert cluster_refs(clusters) == [["cualpinta:dated-own", "quehacemos:named"]]
+            assert sum(len(cluster["events"]) for cluster in clusters) == 2
+
+    def test_a_date_only_row_does_not_join_a_root_holding_its_source(self):
+        # The first date-only row adds an unnamed quehacemos member to the
+        # root, so a second one from that source cannot join it as well.
+        rows = self.trio("cualpinta", "quehacemos", "quehacemos")
+        got = [cluster_refs(cluster_events([rows[i] for i in order])) for order in ((1, 2, 0), (2, 1, 0))]
+        assert got == [[["cualpinta:named", "quehacemos:dated-other"]]] * 2
+
+    def test_a_named_title_from_the_same_source_does_not_hide_the_nameless_row(self):
+        # R1-001/R3-001: the root names the date row's own source, and the
+        # merge lets that named title overwrite the empty one it just took, so
+        # the titles map no longer shows the nameless row. A second date-only
+        # row from that source must still be refused.
+        rows = [
+            make_event("quehacemos", "UMN ELECTRONIK | Audiophonik", "UMANO", "2027-01-22", event_id="named"),
+            make_event("venti", "UMN ELECTRONIK | Audiophonik", "UMANO", "2027-01-22", event_id="real"),
+            make_event("quehacemos", "22 enero 2027", "UMANO", "2027-01-22", event_id="dated-a"),
+            make_event("quehacemos", "22 enero 2027", "UMANO", "2027-01-22", event_id="dated-b"),
+        ]
+        expected = [["quehacemos:dated-a", "quehacemos:named", "venti:real"]]
+        assert cluster_refs(cluster_events(rows)) == expected
+        assert cluster_refs(cluster_events(list(reversed(rows)))) == expected
+        assert sum(len(cluster["events"]) for cluster in cluster_events(rows)) == 3
+
+    def test_the_four_umano_date_rows_still_join_their_venti_events(self):
+        # PRESERVE: S5's real catalogue case (L6) keeps all four joins.
+        rows = []
+        for day in ("08", "15", "22", "29"):
+            rows.append(make_event("quehacemos", f"{day} enero 2027", "UMANO", f"2027-01-{day}"))
+            rows.append(make_event("venti", f"UMN ELECTRONIK | {day} de enero", "UMANO", f"2027-01-{day}"))
+        clusters = cluster_events(rows)
+        assert [(len(c["events"]), c["pairs"][0]["kind"]) for c in clusters] == [(2, "title_absent")] * 4
 
 
 class TestDeudaAgendaBuckets:

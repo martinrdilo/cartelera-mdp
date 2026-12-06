@@ -22,7 +22,9 @@ SELLERS = (
     ("alpogo.com", "Alpogo"),
     ("ticketmas.ar", "Ticketmas"),
     ("chauvin.com.ar", "Chauvin"),
-    ("ccave.fanz.com.ar", "Chauvin"),
+    # CCAVE runs its own white-label on Fanz: the seller is the venue, not the
+    # platform (Fanz is Chauvin's product).
+    ("ccave.fanz.com.ar", "CCAVE"),
     ("entradauno.com", "Entrada Uno"),
     ("feverup.com", "Fever"),
     ("edenentradas.ar", "Eden Entradas"),

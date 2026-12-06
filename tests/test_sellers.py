@@ -54,7 +54,7 @@ def test_maps_the_missing_ticket_hosts():
         "https://events.flashpass.com.ar/eventos/el-calamar-loco-7-aniversario-9683"
     ) == "Flashpass"
     assert seller_from_url("https://wearebombo.app.link/I87eVR2le7b") == "Bombo"
-    assert seller_from_url("https://ccave.fanz.com.ar/event/178241-manu-nena-solda-taxiburon") == "Chauvin"
+    assert seller_from_url("https://ccave.fanz.com.ar/event/178241-manu-nena-solda-taxiburon") == "CCAVE"
 
 
 def test_maps_subdomains_of_the_new_hosts():

@@ -13,6 +13,7 @@ plus data/last_run.json with the run summary and the stale sources.
 """
 
 import json
+import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -251,6 +252,36 @@ def _materialise_venues(events):
             event.venue_name = resolved[1]
 
 
+def _title_words(title):
+    """Lowercase alphabetic words of a title, so "PACK" matches only a word."""
+    return re.findall(r"[a-z]+", str(title or "").casefold())
+
+
+# A pack is a seller's bundle of tickets for several dates, so it is one item of
+# the title: "SUNSET NIGHT 2027 / SUNSET PACK". Only whole phrases proven to be a
+# real bundle join this list, like bombo's "poker pass"; "The Pack" is a band.
+_TICKET_PRODUCT_MARKERS = ("sunset pack",)
+
+
+def _is_ticket_product(title):
+    """True when one item of a multi-item title is a proven bundle phrase."""
+    items = [" ".join(_title_words(part)) for part in str(title or "").split("/")]
+    items = [item for item in items if item]
+    return len(items) > 1 and any(item in _TICKET_PRODUCT_MARKERS for item in items)
+
+
+def _drop_ticket_products(events):
+    """Drop rows that are a bundle of tickets, not one dated event.
+
+    A pack is one purchase for several dates ("SUNSET NIGHT 2027 / SUNSET
+    PACK"), so it names no single night and must never reach the snapshot. It
+    is excluded here, once, for every source: the normalizers keep publishing
+    what the source published, and Bombo still drops its own "Poker Pass" at
+    collection time.
+    """
+    return [event for event in events if not _is_ticket_product(event.title)]
+
+
 def _venue_stats(events):
     """Count the venue each event carries, not a second inference from its title.
 
@@ -308,6 +339,17 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     raw_by_module, events_by_module, stale, failed = _recover_sources(
         modules, raw_by_module, collect_errors, raw_dir, data_dir
     )
+    # Keep the product rule in the raw dump too: `verify rebuild` re-derives
+    # every stored record, so a pack left in data/raw/ would come back as an
+    # event the snapshot deliberately omits.
+    raw_by_module = {
+        name: [
+            record
+            for record in records
+            if not _is_ticket_product(record.get("title"))
+        ]
+        for name, records in raw_by_module.items()
+    }
     normalized_by_module, normalize_errors = _normalize_all(
         [(name, module) for name, module in modules if name in raw_by_module],
         raw_by_module,
@@ -320,6 +362,7 @@ def run(modules=MODULES, data_dir=DATA_DIR):
     failed_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     raw_records = [record for records in raw_by_module.values() for record in records]
     events = [event for module_events in normalized_by_module.values() for event in module_events]
+    events = _drop_ticket_products(events)
 
     if normalize_errors:
         # A raising normalize() is a parser bug, not an outage: abort.
