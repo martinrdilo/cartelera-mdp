@@ -377,6 +377,26 @@ class TestCollect:
         assert {record["source"] for record in records} == {"chauvin"}
         assert f"[fanz] tenant {SECOND_TENANT.source} home failed" in capsys.readouterr().err
 
+    def test_a_failing_tenant_record_does_not_hide_the_other_tenant(
+        self, monkeypatch, capsys
+    ):
+        def fetch(url):
+            if url == CHAUVIN_HOME:
+                return _load("fanz_chauvin_home.html")
+            if url == SECOND_TENANT.home_url:
+                return _home_html([_event(event_id=900, slug="900-bad", title=12345)])
+            return _detail_html(price=9000)
+
+        monkeypatch.setattr(fanz, "REQUEST_DELAY", 0)
+        monkeypatch.setattr(fanz, "TENANTS", (SECOND_TENANT, fanz.TENANTS[0]))
+        monkeypatch.setattr(fanz, "_fetch", fetch)
+
+        records = fanz.collect()
+
+        assert [record["source"] for record in records] == ["chauvin"] * 12
+        assert records[0]["title"] == "SUONA Ensamble"
+        assert f"[fanz] tenant {SECOND_TENANT.source} events failed" in capsys.readouterr().err
+
     def test_every_tenant_failing_raises(self, monkeypatch):
         def fetch(url):
             raise requests.RequestException("boom")

@@ -11,9 +11,10 @@ is converted to UTC-3 before it becomes an occurrence; the human
 `Dates[].name` ("viernes, 30 de octubre, 21:00") is the cross-check.
 
 Tenants are curated: adding one is a single `Tenant` entry in `TENANTS`.
-A failing tenant home is logged to stderr and skipped; a failing detail keeps
-the event with an unknown price. Only a run where every tenant home failed
-raises, so the pipeline can record the source as failed.
+A failing tenant home is logged to stderr and skipped, and so is a failure
+while building that tenant's records; a failing detail keeps the event with an
+unknown price. Only a run where every tenant home failed raises, so the
+pipeline can record the source as failed.
 """
 
 import json
@@ -243,20 +244,23 @@ def collect():
             print(f"[fanz] tenant {tenant.source} home failed: {exc!r}", file=sys.stderr)
             continue
         fetched += 1
-        for event in events:
-            slug = _slug(event) if isinstance(event, dict) else ""
-            if not slug:
-                print("[fanz] listing entry without a slug skipped", file=sys.stderr)
-                continue
-            url = tenant.event_url(slug)
-            time.sleep(REQUEST_DELAY)
-            requests_made += 1
-            detail = None
-            try:
-                detail = parse_detail(_fetch(url))
-            except Exception as exc:  # network, HTTP, decode or parse errors
-                print(f"[fanz] detail {url} failed: {exc!r}", file=sys.stderr)
-            records.append(_record(event, tenant, url, detail))
+        try:
+            for event in events:
+                slug = _slug(event) if isinstance(event, dict) else ""
+                if not slug:
+                    print("[fanz] listing entry without a slug skipped", file=sys.stderr)
+                    continue
+                url = tenant.event_url(slug)
+                time.sleep(REQUEST_DELAY)
+                requests_made += 1
+                detail = None
+                try:
+                    detail = parse_detail(_fetch(url))
+                except Exception as exc:  # network, HTTP, decode or parse errors
+                    print(f"[fanz] detail {url} failed: {exc!r}", file=sys.stderr)
+                records.append(_record(event, tenant, url, detail))
+        except Exception as exc:  # a bad record must not abort the other tenants
+            print(f"[fanz] tenant {tenant.source} events failed: {exc!r}", file=sys.stderr)
     if not fetched and last_error is not None:
         raise last_error
     return records
