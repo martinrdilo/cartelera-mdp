@@ -454,6 +454,11 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     Each cluster: {"venue": canonical id or normalized name,
     "venue_name": display name, "dates": known session dates (union of the
     members), "events": [...], "pairs": [...]}.
+
+    A row whose title is only its date ("08 enero 2027") names nothing, so it
+    joins the single named cluster at its venue and date that another source
+    names and that holds no unnamed row yet; each root takes at most one, and
+    two nameless rows never join, so the clusters never depend on input order.
     """
     # Positions are within the dated events: every structure below (parent,
     # titles, slugs, venue groups) indexes this list, never `events`.
@@ -475,6 +480,10 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
         index: {slug for slug in (extract_slug(event.ticket_url),) if slug}
         for index, event in indexed
     }
+    # Roots that already received a nameless row. `titles` cannot answer this:
+    # the merge lets the receiving root's named title overwrite the empty one,
+    # so the nameless row would leave no evidence behind.
+    nameless_roots = set()
 
     def find(index):
         while parent[index] != index:
@@ -560,6 +569,10 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
         parent[root_right] = root_left
         titles[root_left] = {**titles[root_left], **titles[root_right]}
         slugs[root_left] = slugs[root_left] | slugs[root_right]
+        # The mark follows the surviving root; the absorbed one is never a root
+        # again, so its stale entry can no longer match.
+        if root_left in nameless_roots or root_right in nameless_roots:
+            nameless_roots.add(root_left)
         return True
 
     pairs = []
@@ -662,7 +675,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
         find(index) for index, event in indexed if _names_an_event(event)
     }
     for group in groups.values():
-        for position in group:
+        for position in sorted(group, key=lambda index: _event_ref(indexed[index][1])):
             event = indexed[position][1]
             if _names_an_event(event):
                 continue
@@ -672,13 +685,19 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             candidates = set()
             for other in group:
                 root = find(other)
-                if root == own or root in candidates:
+                # Only a root that names itself may receive a nameless row.
+                if root not in named_roots or root in candidates:
                     continue
                 if not _dates_match(event, indexed[other][1]):
                     continue
                 # Within one source a fuzzy name is not evidence, so a
                 # same-source row is never a candidate here either.
                 if set(titles[root]) <= {event.source}:
+                    continue
+                # A root may receive at most one nameless row, from any
+                # source: two of them cannot say which event they are, so the
+                # second one would publish a distinct event in the same card.
+                if root in nameless_roots:
                     continue
                 candidates.add(root)
             if len(candidates) == 1:
@@ -699,6 +718,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             parent[own] = target
             titles[target] = {**titles[own], **titles[target]}
             slugs[target] = slugs[target] | slugs[own]
+            nameless_roots.add(target)
             pairs.append(
                 {
                     "a": _event_ref(event),
