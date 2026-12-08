@@ -236,8 +236,9 @@ class TestGrandesRail:
 
 class TestFeaturedByRelevance:
     def test_a_bigger_later_show_beats_a_smaller_sooner_one(self):
-        small = poster("Bar", "2026-12-01")
-        big = poster("Arena", "2026-12-08")
+        # Destacados asks for a known price: these are paid shows, not unknown ones.
+        small = poster("Bar", "2026-12-01", price_min=30000.0)
+        big = poster("Arena", "2026-12-08", price_min=30000.0)
         picked = build_site.pick_featured([small, big], TODAY)
         assert [item["slug"] for item in picked] == [big["slug"], small["slug"]]
 
@@ -246,22 +247,23 @@ class TestFeaturedByRelevance:
         assert build_site.pick_featured([bare], TODAY) == []
 
     def test_ties_go_to_the_earlier_date(self):
-        later = poster("Bar", "2026-12-05")
-        sooner = poster("Pub", "2026-12-02")
+        later = poster("Bar", "2026-12-05", price_min=30000.0)
+        sooner = poster("Pub", "2026-12-02", price_min=30000.0)
         picked = build_site.pick_featured([later, sooner], TODAY)
         assert [item["slug"] for item in picked] == [sooner["slug"], later["slug"]]
 
     def test_the_horizon_and_one_per_venue_still_hold(self):
-        far = poster("Arena", "2026-12-20")
-        first = poster("Teatro", "2026-12-04", 1)
-        second = poster("Teatro", "2026-12-05", 2)
+        far = poster("Arena", "2026-12-20", price_min=30000.0)
+        first = poster("Teatro", "2026-12-04", 1, price_min=30000.0)
+        second = poster("Teatro", "2026-12-05", 2, price_min=30000.0)
         picked = build_site.pick_featured([far, first, second], TODAY, limit=1)
         assert [item["slug"] for item in picked] == [first["slug"]]
 
 
 class TestEditorial:
     def test_a_pinned_event_leads_even_outside_the_horizon(self):
-        big = poster("Arena", "2026-12-04")
+        big = poster("Arena", "2026-12-04", price_min=30000.0)
+        # A pin bypasses the gate, so it needs neither a price nor the horizon.
         pinned = poster("Bar", "2027-01-20")
         picked = build_site.pick_featured(
             [big, pinned], TODAY, editorial={"pin": [pinned["slug"]], "hide": []}
@@ -270,7 +272,7 @@ class TestEditorial:
 
     def test_a_hidden_event_is_never_featured(self):
         big = poster("Arena", "2026-12-04")
-        other = poster("Bar", "2026-12-04")
+        other = poster("Bar", "2026-12-04", price_min=30000.0)
         picked = build_site.pick_featured(
             [big, other], TODAY, editorial={"pin": [], "hide": [big["slug"]]}
         )

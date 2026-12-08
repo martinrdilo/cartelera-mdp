@@ -49,6 +49,7 @@ from lib.sellers import seller_from_url
 from lib.site_urls import venue_site_url
 from lib.sources import (
     AGGREGATOR_SOURCES,
+    NO_RELEVANCE_SOURCES,
     POINTER_SELLER_NAMES,
     POINTER_SOURCES,
     POINTER_TICKET_HOSTS,
@@ -101,7 +102,8 @@ WINDOWS = ("weekend", "7days", "all")
 MAX_CARD_DATES = 3
 
 # Featured board: a small, deterministic editorial selection. Candidates must
-# start within this horizon; one card per venue keeps the strip varied.
+# start within this horizon and clear the strict Destacados gate; at most two
+# cards per venue keep the strip varied.
 FEATURED_LIMIT = 12
 FEATURED_HORIZON_DAYS = 10
 
@@ -1612,11 +1614,17 @@ def price_cutoffs(events: list[dict]) -> tuple[float, ...]:
 def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
     """How big an event is: venue size, cross-listing, price and run length.
 
-    Flyer and ticket link are eligibility gates elsewhere, never points: almost
-    every event has a flyer, so they would not tell one show from another.
+    Only real sellers and primary sources count as cross-listing: being on a
+    discovery agenda (`NO_RELEVANCE_SOURCES`: the competitor agendas and the
+    municipal one) is discovery, not evidence that the city cares. Flyer and
+    ticket link are eligibility gates elsewhere, never points: almost every
+    event has a flyer, so they would not tell one show from another.
     """
     score = VENUE_TIER_POINTS.get(event.get("venue_tier") or "chica", 0)
-    extra_sources = max(len(event.get("sources") or []) - 1, 0)
+    own_sources = [
+        source for source in event.get("sources") or [] if source not in NO_RELEVANCE_SOURCES
+    ]
+    extra_sources = max(len(own_sources) - 1, 0)
     score += min(extra_sources * SOURCE_POINTS, SOURCE_POINTS_CAP)
     price = event.get("price_min") or 0
     price_points = 0
@@ -1632,19 +1640,48 @@ def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
     return score
 
 
+def _is_ticketed_show(event: dict) -> bool:
+    """The base both ticketed strips share: flyer, purchase link, not minor.
+
+    The strips are the visual, ticketed surface of the season, so a show that
+    cannot offer a poster and a place to buy never enters either.
+    """
+    return bool(event.get("image_url") and event.get("ticket_url") and not is_minor(event))
+
+
+def is_featured_event(event: dict) -> bool:
+    """Whether a show may enter Destacados: the strict, paid gate.
+
+    The shared base (flyer, purchase link, not minor) plus `is_free` exactly
+    False and a known price above $0. An unknown price —`is_free` None, or no
+    source publishing `price_min`— and a $0 show stay out: the hero promises
+    "entradas a la venta" and the agenda already prints $0 as "Gratis".
+    Editorial pins bypass this gate on purpose.
+    """
+    price = event.get("price_min")
+    return (
+        _is_ticketed_show(event)
+        and event.get("is_free") is False
+        and isinstance(price, (int, float))
+        and price > 0
+    )
+
+
 def is_big(event: dict, cutoffs: tuple[float, ...]) -> bool:
     """Whether a show earns the "Grandes shows" rail.
 
-    A big venue, or a relevance of at least `BIG_RELEVANCE`; and always a paid
-    show with a poster and a purchase link, because the rail is the visual,
-    ticketed strip of the season. `cutoffs` must be the catalog-wide price
-    percentiles so the agenda row and the rail agree on the same event.
+    A big venue, or a relevance of at least `BIG_RELEVANCE`; and always a show
+    that clears the shared base (flyer, purchase link, not minor) and is not
+    free: `is_free` must not say True and no source may publish $0. Unlike
+    Destacados, a show whose price nobody publishes still counts here: a
+    ticketed show in a big room belongs to the season before the price lands.
+    `cutoffs` must be the catalog-wide price percentiles so the agenda row and
+    the rail agree on the same event.
     """
-    return bool(
-        event.get("image_url")
-        and event.get("ticket_url")
-        and not event["is_free"]
-        and not is_minor(event)
+    return (
+        _is_ticketed_show(event)
+        and event.get("is_free") is not True
+        and event.get("price_min") != 0
         and (
             event.get("venue_tier") == "grande"
             or relevance(event, cutoffs) >= BIG_RELEVANCE
@@ -1684,10 +1721,12 @@ def pick_featured(
     """Up to `limit` featured events, most relevant first.
 
     Pinned events lead in editorial order, whatever their date; hidden events
-    never appear. The rest must start within the horizon and carry a flyer
-    (the strip is visual); they are ranked by relevance, then date, time and
-    title. The first pass keeps one event per venue, and a second pass fills
-    the strip when the catalog is thin.
+    never appear. The rest must start within the horizon and clear the strict
+    Destacados gate (`is_featured_event`: poster, purchase link, not minor,
+    `is_free` False and a known price above $0), ranked by relevance, then
+    date, time and title. The first pass keeps at most two events per venue,
+    like the Grandes rail, and a second pass fills the strip when the catalog
+    is thin. A pinned event counts against its venue's two.
     """
     editorial = editorial or EMPTY_EDITORIAL
     hidden = set(editorial.get("hide") or [])
@@ -1695,7 +1734,9 @@ def pick_featured(
     chosen = [by_slug[slug] for slug in editorial.get("pin") or [] if slug in by_slug and slug not in hidden]
     chosen = chosen[:limit]
     chosen_slugs = {event["slug"] for event in chosen}
-    seen_venues = {event["venue_id"] for event in chosen}
+    venue_counts: dict[str, int] = {}
+    for event in chosen:
+        venue_counts[event["venue_id"]] = venue_counts.get(event["venue_id"], 0) + 1
     cutoffs = price_cutoffs(events)
     horizon = (today + timedelta(days=FEATURED_HORIZON_DAYS)).isoformat()
     # One card per show, ranked by its best function, showing its next one.
@@ -1704,7 +1745,7 @@ def pick_featured(
             (
                 event
                 for event in events
-                if event.get("image_url")
+                if is_featured_event(event)
                 and primary_date(event) <= horizon
                 and event["slug"] not in hidden
                 and event["slug"] not in chosen_slugs
@@ -1713,21 +1754,9 @@ def pick_featured(
         ),
         taken={show_key(event) for event in chosen},
     )
-    for event in ranked:
-        if len(chosen) == limit:
-            return chosen
-        if event["venue_id"] in seen_venues:
-            continue
-        chosen.append(event)
-        chosen_slugs.add(event["slug"])
-        seen_venues.add(event["venue_id"])
-    for event in ranked:
-        if len(chosen) == limit:
-            break
-        if event["slug"] in chosen_slugs:
-            continue
-        chosen.append(event)
-        chosen_slugs.add(event["slug"])
+    remaining = limit - len(chosen)
+    if remaining > 0:
+        chosen.extend(spread_by_venue(ranked, remaining, counts=venue_counts))
     return chosen
 
 
@@ -1913,11 +1942,20 @@ def _noche_rail(events: list[dict], today: date) -> dict | None:
 RAIL_PER_VENUE = 2
 
 
-def spread_by_venue(ranked: list[dict], limit: int, per_venue: int = RAIL_PER_VENUE) -> list[dict]:
-    """The first `limit` of `ranked`, at most `per_venue` per venue when it can."""
+def spread_by_venue(
+    ranked: list[dict],
+    limit: int,
+    per_venue: int = RAIL_PER_VENUE,
+    counts: dict[str, int] | None = None,
+) -> list[dict]:
+    """The first `limit` of `ranked`, at most `per_venue` per venue when it can.
+
+    `counts` seeds the per-venue tally with cards already chosen elsewhere (the
+    Destacados hero's pinned events), so a manual pin counts against its venue.
+    """
     chosen: list[dict] = []
     overflow: list[dict] = []
-    counts: dict[str, int] = {}
+    counts = dict(counts or {})
     for event in ranked:
         if counts.get(event["venue_id"], 0) < per_venue:
             counts[event["venue_id"]] = counts.get(event["venue_id"], 0) + 1
