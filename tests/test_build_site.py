@@ -1595,7 +1595,9 @@ class TestRedesignMarkup:
             html,
         )
         assert len(venue_names) == build_site.FEATURED_LIMIT == 12
-        assert len(set(venue_names)) == 12
+        # Up to two cards per venue, like the Grandes rail: a third never
+        # appears while another room still has an eligible show.
+        assert max(venue_names.count(name) for name in set(venue_names)) <= 2
         # One slide at a time: the old three-card pages are gone.
         assert "featured__page" not in html
         assert 'id="featured-prev"' in html and 'id="featured-next"' in html
@@ -1618,13 +1620,16 @@ class TestRedesignMarkup:
         assert "featured-page-count" not in html
         assert "dots" not in html
 
-    def test_featured_prefers_a_poster_ticket_and_a_bigger_show(self):
+    def test_featured_prefers_the_bigger_show_when_both_qualify(self):
         plain = build_site.merge_members(
             [
                 make_member(
                     "articket",
                     occurrences=["2026-10-17"],
                     date_start="2026-10-17",
+                    image_url="https://x/p.jpg",
+                    ticket_url="https://x/t-plain",
+                    price_min=10000.0,
                 )
             ],
             empty_index(),
@@ -1648,25 +1653,33 @@ class TestRedesignMarkup:
         picked = build_site.pick_featured([plain, strong], SNAPSHOT_TODAY)
         assert picked[0]["slug"] == strong["slug"]
 
-    def test_featured_keeps_one_event_per_venue_when_it_can(self):
-        events = [
-            build_site.merge_members(
+    def test_featured_keeps_up_to_two_events_per_venue(self):
+        def show(index, venue):
+            return build_site.merge_members(
                 [
                     make_member(
                         "articket",
                         source_event_id=f"articket-{index}",
+                        title=f"Show {index}",
                         venue_name=venue,
                         image_url=f"https://x/{index}.jpg",
+                        ticket_url=f"https://x/t{index}",
+                        price_min=20000.0,
                     )
                 ],
                 empty_index(),
                 SNAPSHOT_TODAY,
             )
-            for index, venue in enumerate(["Club TRI", "Club TRI", "Teatro Colón", "Vorterix"])
+
+        events = [
+            show(1, "Club TRI"),
+            show(2, "Club TRI"),
+            show(3, "Club TRI"),
+            show(4, "Teatro Colón"),
         ]
-        picked = build_site.pick_featured(events, SNAPSHOT_TODAY, limit=2)
-        assert len(picked) == 2
-        assert len({event["venue_id"] for event in picked}) == 2
+        picked = build_site.pick_featured(events, SNAPSHOT_TODAY, limit=3)
+        assert len(picked) == 3
+        assert sum(1 for event in picked if event["venue_name"] == "Club TRI") == 2
 
     def test_featured_is_absent_when_the_weekend_is_empty(self):
         event = build_site.merge_members(
@@ -1685,6 +1698,8 @@ class TestRedesignMarkup:
                     occurrences=["2026-10-18"],
                     date_start="2026-10-18",
                     image_url="https://x/near.jpg",
+                    ticket_url="https://x/t-near",
+                    price_min=20000.0,
                 )
             ],
             empty_index(),
@@ -1698,6 +1713,8 @@ class TestRedesignMarkup:
                     occurrences=["2026-12-18"],
                     date_start="2026-12-18",
                     image_url="https://x/far.jpg",
+                    ticket_url="https://x/t-far",
+                    price_min=20000.0,
                 )
             ],
             empty_index(),
@@ -1743,6 +1760,166 @@ class TestRedesignMarkup:
         first = payload["events"][0]
         for field in ("id", "title", "venue_id", "dates", "is_free", "price_label"):
             assert field in first
+
+
+FEATURED_QUALITY_VENUES = [
+    {"id": "arena", "name": "Arena", "aliases": ["Arena"], "tier": "grande"}
+]
+
+
+def merged_event(sources):
+    """One show, published by each of `sources` with the same paid price."""
+    members = [
+        make_member(source, source_event_id=f"{source}-1", price_min=20000.0)
+        for source in sources
+    ]
+    return build_site.merge_members(members, empty_index(), SNAPSHOT_TODAY)
+
+
+def showcase_event(index=1, venue="Club TRI", **overrides):
+    """A featured-grade event: flyer, purchase link, paid ticket, not minor."""
+    fields = dict(
+        source_event_id=f"articket-{index}",
+        title=f"Show {index}",
+        venue_name=venue,
+        venue_raw=venue,
+        occurrences=["2026-10-17"],
+        date_start="2026-10-17",
+        image_url=f"https://x/{index}.jpg",
+        ticket_url=f"https://x/t{index}",
+        price_min=20000.0,
+    )
+    fields.update(overrides)
+    return build_site.merge_members(
+        [make_member("articket", **fields)],
+        build_site.venue_index(FEATURED_QUALITY_VENUES),
+        SNAPSHOT_TODAY,
+    )
+
+
+class TestFeaturedQualityGate:
+    """Destacados and the Grandes rail: two gates over one shared base.
+
+    Both need a flyer, a purchase link and a show that is not minor, and both
+    refuse a free show and a $0 show. Destacados is the strict one: `is_free`
+    exactly False *and* a known price above $0, so a show whose price no source
+    publishes never enters the hero. The Grandes rail accepts that unknown
+    price: a ticketed show in a big room is a season show before the price
+    lands. The first pass keeps at most two cards per venue —a pinned card
+    counts against its venue— and the fill-up pass completes a thin catalog
+    without ever relaxing the gate.
+    """
+
+    def pick(self, events, limit=None, editorial=None):
+        kwargs = {} if limit is None else {"limit": limit}
+        return build_site.pick_featured(events, SNAPSHOT_TODAY, editorial=editorial, **kwargs)
+
+    def test_a_free_show_is_never_a_showcase(self):
+        cutoffs = build_site.price_cutoffs([])
+        free = showcase_event(1, venue="Arena", is_free=True, price_min=0.0)
+        paid = showcase_event(2, title="Pago")
+        assert [event["slug"] for event in self.pick([free, paid])] == [paid["slug"]]
+        assert build_site.is_big(free, cutoffs) is False
+
+    def test_a_zero_priced_show_is_never_a_showcase(self):
+        # «El sueño de los elefantes» arrives as is_free=False with price_min 0;
+        # the agenda already prints it as "Gratis", so it is in neither strip.
+        cutoffs = build_site.price_cutoffs([])
+        zero = showcase_event(1, venue="Arena", price_min=0.0)
+        assert self.pick([zero]) == []
+        assert build_site.is_big(zero, cutoffs) is False
+
+    def test_a_show_with_an_unknown_price_never_enters_the_hero(self):
+        # «Las Pastillas del Abuelo en Arena» comes ticketed, with is_free False
+        # and no price at all: a season show for Grandes, never a hero card.
+        cutoffs = build_site.price_cutoffs([])
+        no_price = showcase_event(1, venue="Arena", is_free=False, price_min=None)
+        assert self.pick([no_price]) == []
+        assert build_site.is_big(no_price, cutoffs) is True
+
+    def test_a_show_without_a_price_flag_never_enters_the_hero(self):
+        # «Don Osvaldo - MDQ»: the sources say neither free nor paid.
+        cutoffs = build_site.price_cutoffs([])
+        unknown = showcase_event(1, venue="Arena", is_free=None, price_min=None)
+        assert self.pick([unknown]) == []
+        assert build_site.is_big(unknown, cutoffs) is True
+
+    def test_a_show_without_a_purchase_link_never_enters_the_hero(self):
+        assert self.pick([showcase_event(1, ticket_url=None)]) == []
+
+    def test_a_show_without_a_poster_never_enters_the_hero(self):
+        assert self.pick([showcase_event(1, image_url=None)]) == []
+
+    def test_a_minor_show_never_enters_the_hero(self):
+        assert self.pick([showcase_event(1, title="Tributo a Queen")]) == []
+
+    def test_the_fill_up_pass_keeps_the_gate(self):
+        # A third Club TRI card completes a thin catalog; a free show never does.
+        venue = [showcase_event(index) for index in range(1, 4)]
+        free = showcase_event(
+            9, title="Gratis", venue="Teatro Colón", is_free=True, price_min=0.0
+        )
+        picked = self.pick(venue + [free])
+        assert [event["title"] for event in picked] == ["Show 1", "Show 2", "Show 3"]
+
+    def test_a_pin_still_leads_even_when_it_does_not_qualify(self):
+        pinned = showcase_event(1, title="Gratis pinneado", is_free=True, price_min=0.0)
+        paid = showcase_event(2, title="Pago")
+        picked = self.pick([pinned, paid], editorial={"pin": [pinned["slug"]], "hide": []})
+        assert picked[0]["slug"] == pinned["slug"]
+
+    def test_a_pin_counts_against_its_venue(self):
+        pinned = showcase_event(1, title="Pinneado", is_free=True, price_min=0.0)
+        venue = [showcase_event(index) for index in (2, 3)]
+        other = showcase_event(4, title="Otra sala", venue="Teatro Colón")
+        picked = self.pick(
+            [pinned, *venue, other],
+            limit=3,
+            editorial={"pin": [pinned["slug"]], "hide": []},
+        )
+        # The pin fills one of its venue's two slots: only one Club TRI show
+        # follows it, and the third slot still goes to another venue.
+        titles = [event["title"] for event in picked]
+        assert titles[0] == "Pinneado"
+        assert sorted(titles[1:]) == ["Otra sala", "Show 2"]
+
+    def test_a_hidden_show_never_enters_the_hero(self):
+        hidden = showcase_event(1, title="Oculto")
+        paid = showcase_event(2, title="Pago")
+        picked = self.pick([hidden, paid], editorial={"pin": [], "hide": [hidden["slug"]]})
+        assert [event["slug"] for event in picked] == [paid["slug"]]
+
+    def test_competitor_agendas_do_not_add_relevance(self):
+        seller = merged_event(["articket"])
+        with_agendas = merged_event(["articket", "cualpinta", "elevenflow", "quehacemos", "dogma"])
+        cutoffs = build_site.price_cutoffs([seller, with_agendas])
+        assert with_agendas["sources"] == [
+            "articket",
+            "cualpinta",
+            "dogma",
+            "elevenflow",
+            "quehacemos",
+        ]
+        assert build_site.relevance(with_agendas, cutoffs) == build_site.relevance(seller, cutoffs)
+
+    def test_a_second_real_source_still_adds_relevance(self):
+        one = merged_event(["articket"])
+        two = merged_event(["articket", "ticketek"])
+        cutoffs = build_site.price_cutoffs([one, two])
+        assert (
+            build_site.relevance(two, cutoffs) - build_site.relevance(one, cutoffs)
+            == build_site.SOURCE_POINTS
+        )
+
+    def test_the_municipal_agenda_adds_no_relevance(self):
+        # It is one agenda more: discovery, not evidence the city cares. Only
+        # sellers and primary sources count, the way the competitor agendas
+        # already did, and municipal keeps being shown as the «Fuente».
+        seller = merged_event(["articket"])
+        with_municipal = merged_event(["articket", "municipal"])
+        cutoffs = build_site.price_cutoffs([seller, with_municipal])
+        assert with_municipal["sources"] == ["articket", "municipal"]
+        assert build_site.relevance(with_municipal, cutoffs) == build_site.relevance(seller, cutoffs)
 
 
 TICKET_ONLINE_LABEL = "Con entrada online"

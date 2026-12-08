@@ -27,10 +27,17 @@ def titles(items):
 
 class TestOneCardPerShow:
     def test_featured_shows_one_card_for_two_functions(self):
+        # Destacados asks for a known price, so the fixture is a paid show.
         items = catalog(
-            performance("2026-12-02"),
-            performance("2026-12-04"),
-            event("Bar", "2026-12-03", image_url="https://x/bar.jpg"),
+            performance("2026-12-02", price_min=30000.0),
+            performance("2026-12-04", price_min=30000.0),
+            event(
+                "Bar",
+                "2026-12-03",
+                image_url="https://x/bar.jpg",
+                ticket_url="https://x/bar",
+                price_min=30000.0,
+            ),
         )
         featured = build_site.pick_featured(items, TODAY)
         ellas = [item for item in featured if item["display_title"] == "Ellas Son Tango."]
@@ -64,12 +71,18 @@ class TestOneCardPerShow:
         assert "+1 fecha" in build_site.render_rail_card(card)
 
     def test_featured_card_is_the_next_function(self):
-        items = catalog(performance("2026-12-02"), performance("2026-12-04", price_min=90000.0))
+        items = catalog(
+            performance("2026-12-02", price_min=30000.0),
+            performance("2026-12-04", price_min=90000.0),
+        )
         featured = build_site.pick_featured(items, TODAY)
         assert [item["dates"] for item in featured] == [["2026-12-02"]]
 
     def test_the_same_title_in_another_venue_is_another_show(self):
-        items = catalog(performance("2026-12-02"), performance("2026-12-04", venue="Pub"))
+        items = catalog(
+            performance("2026-12-02", price_min=30000.0),
+            performance("2026-12-04", venue="Pub", price_min=30000.0),
+        )
         featured = build_site.pick_featured(items, TODAY)
         assert titles(featured).count("Ellas Son Tango.") == 2
 
@@ -182,9 +195,9 @@ class TestMinorShows:
         assert not build_site.is_big(item, self.CUTOFFS)
         assert build_site.is_big(performance("2026-12-09", venue="Arena"), self.CUTOFFS)
 
-    def test_a_minor_show_ranks_after_plain_ones_in_featured(self):
+    def test_a_minor_show_never_enters_featured(self):
         items = catalog(
             performance("2026-12-02", venue="Arena", title="Tributo a Queen"),
-            performance("2026-12-03", venue="Bar", title="Banda local"),
+            performance("2026-12-03", venue="Bar", title="Banda local", price_min=30000.0),
         )
-        assert titles(build_site.pick_featured(items, TODAY)) == ["Banda local", "Tributo a Queen"]
+        assert titles(build_site.pick_featured(items, TODAY)) == ["Banda local"]

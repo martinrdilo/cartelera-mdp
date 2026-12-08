@@ -1,6 +1,6 @@
 """Source precedence and display tables for the site and the pipeline.
 
-These tables decide three separate things, and they are the one place to edit
+These tables decide four separate things, and they are the one place to edit
 when a source is added or retired:
 
 * **Field precedence.** `SOURCE_ORDER` ranks sources when a dedupe cluster holds
@@ -14,6 +14,11 @@ when a source is added or retired:
   they still feed discovery, event fields and the external buy link they point
   at, but they are never shown or linked as the «Fuente». `SOURCE_LABELS` maps
   a source id to the name the site prints.
+* **What counts as evidence.** `NO_RELEVANCE_SOURCES` lists the discovery-only
+  agendas —the competitor ones plus the municipal tourism agenda—: being there
+  is how a show is found, not proof that the city cares, so they add no
+  cross-listing points to the relevance score. The municipal agenda is not a
+  competitor and stays eligible as the «Fuente».
 
 The tables live here rather than in `build_site.py` so that adding a source does
 not touch that 2.500-line module, which is too large to fit in the native
@@ -63,6 +68,11 @@ AGGREGATOR_SOURCES = (
     # Dogma never sells: its fichas only point at the real seller.
     "dogma",
 )
+# Ranking is about the show, not about who found it: the competitor agendas and
+# the municipal tourism agenda only discover shows, so `relevance()` gives them
+# no cross-listing points. Municipal is not a competitor: unlike the others it
+# keeps being eligible as the «Fuente».
+NO_RELEVANCE_SOURCES = AGGREGATOR_SOURCES + ("municipal",)
 
 SOURCE_LABELS = {
     "municipal": "Municipal",
