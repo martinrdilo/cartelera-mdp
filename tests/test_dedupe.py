@@ -129,6 +129,22 @@ class TestExtractSlug:
         url = "https://www.passline.com/eventos/flaco-vazquez-mar-del-plata-5359"
         assert extract_slug(url) == "www.passline.com:flaco-vazquez-mar-del-plata-5359"
 
+    def test_flashpass_event_page_takes_the_segment_after_eventos(self):
+        # Dogma stores the seller's page for the event; Flashpass can append a
+        # seller segment after the slug (the Mind Against row does). The event
+        # is the first segment after /eventos/, not the last one.
+        assert extract_slug(
+            "https://events.flashpass.com.ar/eventos/"
+            "mind-against-en-el-calamar-loco-casa-pampa-playa-7486/"
+            "federico-ciappina-5895"
+        ) == (
+            "events.flashpass.com.ar:"
+            "mind-against-en-el-calamar-loco-casa-pampa-playa-7486"
+        )
+        assert extract_slug(
+            "https://events.flashpass.com.ar/eventos/vibrate-mar-del-plata-7024"
+        ) == "events.flashpass.com.ar:vibrate-mar-del-plata-7024"
+
     def test_ticketek_uses_the_event_segment_not_the_venue(self):
         # Ticketek ends its URLs with the venue: /<event>/<venue>.
         assert extract_slug("https://www.ticketek.com.ar/hairspray/teatro-tronador") == (
@@ -507,10 +523,10 @@ class TestOla5Buckets:
         assert len(clusters[0]["events"]) == 2
         assert clusters[0]["pairs"][0]["kind"] == "title_core"
 
-    def test_single_token_does_not_bridge_a_solo_show_into_a_project(self):
+    def test_solo_show_joins_the_project_that_credits_the_artist(self):
         # Polideportivo 23/01: "David Lebón" and "Seru Girán por Lebón y
-        # Aznar" share the artist but not the show's name; the solo listing
-        # does not prove it is the Serú Girán project, so they stay apart.
+        # Aznar" are one show (S4, L3): the project title names Lebón as the
+        # performer. A project that credits another musician stays apart.
         solo = make_event("quehacemos", "David Lebón", "Polideportivo Islas Malvinas", "2027-01-23")
         project = make_event(
             "tuentrada",
@@ -519,7 +535,10 @@ class TestOla5Buckets:
             "2027-01-23",
             ticket_url="https://www.tuentrada.com/seru-giran-mdq-27",
         )
-        assert cluster_events([solo, project]) == []
+        clusters = cluster_events([solo, project])
+        assert len(clusters) == 1
+        assert len(clusters[0]["events"]) == 2
+        assert clusters[0]["pairs"][0]["kind"] == "title_credit"
 
     def test_two_functions_of_one_day_at_club_tri_stay_apart(self):
         # Club TRI 20/11: An Espil and Argentina Electrónica are two shows,
@@ -1369,6 +1388,507 @@ class TestDeudaAgendaBuckets:
             ],
             ["punto:20628", "venti:10639"],
         ]
+
+
+class TestCorreccionesAgenda:
+    """The duplicate pairs the published site showed twice (S4).
+
+    Each real pair carries the fields the snapshot publishes and the minimal
+    evidence that joins it; each new rule also pins a different show at the
+    same venue and date that must stay apart, so a later widening fails here.
+    """
+
+    # --- Fiesta Plop Bom (Image #6). The municipal agenda prints the party's
+    # own name; Articket appends the edition. The wrapper rule knew the name
+    # but its five-character floor read the four-letter "Plop" of a two-token
+    # name as a genre tag.
+    def test_fiesta_plop_bom_joins_the_bailar_o_morir_listing(self):
+        municipal = make_event(
+            "municipal",
+            "Fiesta Plop Bom",
+            "Club TRI",
+            "2026-12-19",
+            event_id="48626",
+            venue_raw="Club TRI, 20 de Septiembre 2650",
+            time="23:59",
+            price_min=7000.0,
+            price_text="$7000; en venta en www.articket.com.ar",
+            seller="Articket",
+        )
+        articket = make_event(
+            "articket",
+            "FIESTA PLOP BOM - BAILAR O MORIR",
+            "Club TRI",
+            "2026-12-19",
+            event_id="FIESTA-PLOP-BOM-BAILAR-O-MORIR",
+            time="23:59",
+            price_min=10000.0,
+            ticket_url="https://articket.com.ar/FIESTA-PLOP-BOM-BAILAR-O-MORIR/",
+        )
+
+        clusters = cluster_events([municipal, articket])
+
+        assert cluster_refs(clusters) == [
+            ["articket:FIESTA-PLOP-BOM-BAILAR-O-MORIR", "municipal:48626"]
+        ]
+        assert clusters[0]["pairs"][0]["kind"] == "title_core"
+
+    def test_the_other_club_tri_show_of_the_night_stays_out(self):
+        # Club TRI 19/12 also hosts Orquesta Cumbia Grande: same room, same
+        # night, different party.
+        plop = make_event("municipal", "Fiesta Plop Bom", "Club TRI", "2026-12-19", event_id="48626")
+        cumbia = make_event(
+            "articket",
+            "CUMBIA GRANDE EN EL TRI",
+            "Club TRI",
+            "2026-12-19",
+            event_id="CUMBIA-GRANDE-EN-EL-TRI",
+            ticket_url="https://articket.com.ar/CUMBIA-GRANDE-EN-EL-TRI/",
+        )
+
+        assert cluster_events([plop, cumbia]) == []
+
+    # --- Wasabi (Image #4). Passline sells the recurring party as "WASABI La
+    # Fiesta mas Picante"; Flashpass sells each date as "WASABI FEST". Same
+    # brand plus a format word on both sides, same venue, same night.
+    WASABI_SERIES = (
+        (
+            "2026-12-26",
+            "SAB 26.12 - WASABI La Fiesta mas Picante! (+18)",
+            "sab-2612-wasabi-la-fiesta-mas-picante",
+            "26.12 WASABI FEST en MAR DEL PLATA",
+            "12111",
+            "https://events.flashpass.com.ar/eventos/2612-wasabi-fest-en-mar-del-plata-9498",
+        ),
+        (
+            "2027-01-02",
+            "SAB 2.1 - WASABI La Fiesta mas Picante! (+18)",
+            "sab-21-wasabi-la-fiesta-mas-picante",
+            "02.01 WASABI FEST en MAR DEL PLATA",
+            "12117",
+            "https://events.flashpass.com.ar/eventos/0201-wasabi-fest-en-mar-del-plata-966",
+        ),
+        (
+            "2027-01-05",
+            "MAR 5.1 - WASABI La Fiesta mas Picante! (+18)",
+            "mar-51-wasabi-la-fiesta-mas-picante",
+            "05.01 WASABI FEST en MAR DEL PLATA",
+            "12118",
+            "https://events.flashpass.com.ar/eventos/0501-wasabi-fest-en-mar-del-plata-3706",
+        ),
+        (
+            "2027-01-12",
+            "Mar 12.1 - WASABI la fiesta mas picante! (+18)",
+            "mar-121-wasabi-la-fiesta-mas-picante",
+            "12.01 WASABI FEST en MAR DEL PLATA",
+            "12260",
+            "https://events.flashpass.com.ar/eventos/1201-wasabi-fest-en-mar-del-plata-4454",
+        ),
+        (
+            "2027-01-15",
+            "VIE 15.1 - WASABI la fiesta mas picante! (+18)",
+            "vie-151-wasabi-la-fiesta-mas-picante",
+            "15.01 WASABI FEST en MAR DEL PLATA",
+            "12263",
+            "https://events.flashpass.com.ar/eventos/1501-wasabi-fest-en-mar-del-plata-6832",
+        ),
+    )
+
+    def test_wasabi_fest_joins_the_picante_party_on_every_date(self):
+        for date, passline_title, passline_id, flashpass_title, flashpass_id, url in (
+            self.WASABI_SERIES
+        ):
+            passline = make_event(
+                "passline",
+                passline_title,
+                "LA CARPA",
+                date,
+                event_id=passline_id,
+                venue_raw="LA CARPA, Ruta 11 Km 10,5",
+                time="23:30",
+                price_min=8000.0,
+                ticket_url=f"https://www.passline.com/eventos/{passline_id}",
+            )
+            flashpass = make_event(
+                "flashpass",
+                flashpass_title,
+                "La Carpa Mar del Plata",
+                date,
+                event_id=flashpass_id,
+                time="23:55",
+                price_min=15000.0,
+                ticket_url=url,
+            )
+
+            clusters = cluster_events([passline, flashpass])
+
+            assert cluster_refs(clusters) == [
+                [f"flashpass:{flashpass_id}", f"passline:{passline_id}"]
+            ], date
+            assert clusters[0]["pairs"][0]["kind"] == "title_series", date
+
+    def test_wasabi_after_beach_is_not_the_party(self):
+        # The After Beach nights are a different Wasabi event (Casino Central,
+        # 19:00). Even at the party's own venue and date its title keeps a
+        # real event word, so the series rule must not read it as bare.
+        after_beach = make_event(
+            "flashpass",
+            "07.01 WASABI AFTER BEACH en MAR DEL PLATA",
+            "Casino Central",
+            "2027-01-07",
+            event_id="12121",
+            time="19:00",
+            price_min=10000.0,
+        )
+        party = make_event(
+            "passline",
+            "JUE 7.1 - WASABI La Fiesta mas Picante! (+18)",
+            "LA CARPA",
+            "2027-01-07",
+            event_id="jue-71-wasabi",
+            time="23:30",
+        )
+        same_venue = make_event(
+            "flashpass",
+            "07.01 WASABI AFTER BEACH en MAR DEL PLATA",
+            "La Carpa Mar del Plata",
+            "2027-01-07",
+            event_id="12121",
+            time="19:00",
+        )
+
+        assert cluster_events([after_beach, party]) == []
+        assert cluster_events([same_venue, party]) == []
+
+    def test_a_format_word_alone_does_not_cross_to_another_venue(self):
+        # One brand, one night, two venues: the shared brand plus "FEST" is
+        # not enough to move the row to La Caseta. The cross-venue series join
+        # needs the bare title to name the other row's venue ("Sunset en
+        # Gardens").
+        carpa = make_event(
+            "passline",
+            "SAB 2.1 - WASABI La Fiesta mas Picante! (+18)",
+            "LA CARPA",
+            "2027-01-02",
+            event_id="sab-21-wasabi-la-fiesta-mas-picante",
+        )
+        caseta = make_event(
+            "flashpass",
+            "02.01 WASABI FEST en MAR DEL PLATA",
+            "La Caseta",
+            "2027-01-02",
+            event_id="12117",
+        )
+
+        assert cluster_events([carpa, caseta]) == []
+
+    # --- Sunset en Gardens (Image #7). The Flashpass row names the brand and
+    # the theme, the other row shortens the venue to "Gardens". Both rows are
+    # published on the live site; the committed snapshot predates the second.
+    def test_sunset_electronica_joins_sunset_en_gardens(self):
+        flashpass = make_event(
+            "flashpass",
+            "SUNSET ELECTRÓNICA by Casa Calamar Gardens",
+            "Casa Calamar Gardens",
+            "2026-12-18",
+            event_id="12322",
+            time="18:00",
+            price_min=15000.0,
+            ticket_url=(
+                "https://events.flashpass.com.ar/eventos/"
+                "sunset-electronica-by-casa-calamar-gardens-5312"
+            ),
+        )
+        gardens = make_event(
+            "quehacemos",
+            "Sunset en Gardens",
+            "Casa Calamar en Casa Pampa",
+            "2026-12-18",
+            event_id="sunset-en-gardens",
+            time="18:00",
+        )
+
+        clusters = cluster_events([flashpass, gardens])
+
+        assert len(clusters) == 1
+        assert len(clusters[0]["events"]) == 2
+        assert clusters[0]["pairs"][0]["kind"] == "title_series"
+
+    def test_another_casa_calamar_session_stays_apart(self):
+        # Same venue and date, different brand: the Sunset series is not the
+        # Wine Session.
+        sunset = make_event(
+            "flashpass",
+            "SUNSET ELECTRÓNICA by Casa Calamar Gardens",
+            "Casa Calamar Gardens",
+            "2026-12-18",
+            event_id="12322",
+        )
+        wine = make_event(
+            "flashpass",
+            "THE WINE SESSION by Casa Calamar Gardens",
+            "Casa Calamar Gardens",
+            "2026-12-18",
+            event_id="wine-session",
+        )
+
+        assert cluster_events([sunset, wine]) == []
+
+    # --- Nick Warren (Image #3). The municipal agenda names the show with the
+    # artist first, Qué Hacemos with the series first; Qué Hacemos also
+    # publishes the second artist of the same bill alone.
+    def _sunset_night_rows(self):
+        municipal = make_event(
+            "municipal",
+            "Nick Warren - Sunset Night",
+            "Complejo La Normandina",
+            "2027-01-02",
+            event_id="49795",
+            venue_raw="Complejo La Normandina, Paseo Victoria Ocampo",
+            time="18:00",
+            price_min=40000.0,
+            price_text="Desde $40000 en www.feverup.com",
+            seller="Fever",
+        )
+        series = make_event(
+            "quehacemos",
+            "Sunset Night - Nick Warren",
+            "Playa Grande",
+            "2027-01-02",
+            event_id="72070",
+            ticket_url="https://getdogma.app/web/event/HzaWnuRsdyzB",
+            seller="Dogma",
+        )
+        artist = make_event(
+            "quehacemos",
+            "Nicolas Rada",
+            "Stadium Complejo La Normandina",
+            "2027-01-02",
+            event_id="69517",
+            venue_raw=(
+                "Stadium Complejo La Normandina, Victoria Ocampo Complejo "
+                "La Normandina Loc. 4 Playa Grande"
+            ),
+            raw_url=(
+                "https://www.bandsintown.com/e/109009703-nicolas-rada-at-"
+                "stadium-complejo-la-normandina"
+            ),
+        )
+        return municipal, series, artist
+
+    def test_billing_order_does_not_split_the_sunset_night(self):
+        municipal, series, _artist = self._sunset_night_rows()
+
+        clusters = cluster_events([municipal, series])
+
+        assert cluster_refs(clusters) == [
+            ["municipal:49795", "quehacemos:72070"]
+        ]
+        assert clusters[0]["pairs"][0]["kind"] == "title_permuted"
+
+    def test_the_bare_artist_row_joins_the_only_show_of_its_night(self):
+        municipal, series, artist = self._sunset_night_rows()
+
+        clusters = cluster_events([municipal, series, artist])
+
+        assert cluster_refs(clusters) == [
+            ["municipal:49795", "quehacemos:69517", "quehacemos:72070"]
+        ]
+        kinds = {pair["kind"] for pair in clusters[0]["pairs"]}
+        assert {"title_permuted", "title_artist_only"} <= kinds
+
+    def test_the_sunset_night_cluster_is_the_same_in_any_order(self):
+        rows = list(self._sunset_night_rows())
+
+        for order in permutations(range(3)):
+            clusters = cluster_events([rows[index] for index in order])
+            assert cluster_refs(clusters) == [
+                ["municipal:49795", "quehacemos:69517", "quehacemos:72070"]
+            ], order
+
+    def test_a_longer_billing_is_not_the_same_title(self):
+        # The permutation rule needs the whole, exact set of words: a title
+        # that adds an act is left to another signal instead of being guessed.
+        municipal, _series, _artist = self._sunset_night_rows()
+        longer = make_event(
+            "quehacemos",
+            "Sunset Night - Nick Warren & Nicolas Rada",
+            "Playa Grande",
+            "2027-01-02",
+            event_id="72070",
+        )
+
+        assert cluster_events([municipal, longer]) == []
+
+    def test_two_named_events_leave_the_artist_row_unanswered(self):
+        _municipal, _series, artist = self._sunset_night_rows()
+        first = make_event(
+            "municipal",
+            "Nick Warren - Sunset Night",
+            "Stadium Complejo La Normandina",
+            "2027-01-02",
+            event_id="49795",
+        )
+        second = make_event(
+            "clubtri",
+            "TWO OF A KIND",
+            "Complejo La Normandina",
+            "2027-01-02",
+            event_id="two-of-a-kind",
+        )
+
+        assert cluster_events([artist, first, second]) == []
+
+    def test_two_functions_of_one_night_do_not_borrow_the_artist_row(self):
+        # brew-house 26/12: REY GARUFA plays 20:00 and LA KUPPE 23:59. Being
+        # the only other row at the venue is not evidence when the start
+        # times contradict one event.
+        rey = make_event(
+            "cultutickets",
+            "REY GARUFA",
+            "Ciudad Cultural Brew House",
+            "2026-12-26",
+            event_id="REY-GARUFA-",
+            time="20:00",
+            price_min=25000.0,
+            ticket_url="https://cultutickets.com/REY-GARUFA-/",
+        )
+        kuppe = make_event(
+            "municipal",
+            "La Kuppe",
+            "Brew House",
+            "2026-12-26",
+            event_id="45777",
+            time="23:59",
+        )
+
+        assert cluster_events([rey, kuppe]) == []
+
+    # --- David Lebón (L3). The project title credits the artist; the solo
+    # listing is that show, not a second night.
+    def test_the_project_that_credits_the_artist_joins_the_solo_listing(self):
+        solo = make_event(
+            "quehacemos",
+            "David Lebón",
+            "Polideportivo",
+            "2027-01-23",
+            event_id="78267",
+            venue_raw="Polideportivo, 899-999",
+            raw_url=(
+                "https://www.bandsintown.com/e/109143906-david-lebon-at-"
+                "polideportivo"
+            ),
+        )
+        project = make_event(
+            "tuentrada",
+            "Seru Girán por Lebón y Aznar",
+            "Polideportivo Mar Del Plata",
+            "2027-01-23",
+            event_id="seru-giran-mdq-27",
+            time="21:30",
+            ticket_url="https://www.tuentrada.com/seru-giran-mdq-27",
+        )
+        other_show = make_event(
+            "municipal",
+            "Fito Páez",
+            "Estadio Polideportivo Islas Malvinas",
+            "2027-01-23",
+            event_id="49494",
+            time="21:30",
+        )
+
+        clusters = cluster_events([solo, project, other_show])
+
+        assert cluster_refs(clusters) == [
+            ["quehacemos:78267", "tuentrada:seru-giran-mdq-27"]
+        ]
+        assert clusters[0]["pairs"][0]["kind"] == "title_credit"
+
+    def test_a_project_that_credits_another_musician_stays_apart(self):
+        solo = make_event(
+            "quehacemos", "David Lebón", "Polideportivo", "2027-01-23", event_id="78267"
+        )
+        project = make_event(
+            "tuentrada",
+            "Seru Girán por Aznar y Charly",
+            "Polideportivo Mar Del Plata",
+            "2027-01-23",
+            event_id="seru-aznar",
+            ticket_url="https://www.tuentrada.com/seru-aznar",
+        )
+        other_show = make_event(
+            "municipal",
+            "Fito Páez",
+            "Estadio Polideportivo Islas Malvinas",
+            "2027-01-23",
+            event_id="49494",
+        )
+
+        assert cluster_events([solo, project, other_show]) == []
+
+    # --- Mind Against (Image #5). Dogma's ticket_url is the Flashpass page
+    # with the seller segment appended after the event slug.
+    def test_dogma_flashpass_link_with_a_seller_segment_joins_its_page(self):
+        dogma = make_event(
+            "dogma",
+            "MIND AGAINST",
+            "Chapadmalal",
+            "2026-12-30",
+            event_id="wsAsjDUS55AY",
+            venue_raw="Chapadmalal, Chapadmalal",
+            time="18:00",
+            seller="Flashpass",
+            ticket_url=(
+                "https://events.flashpass.com.ar/eventos/"
+                "mind-against-en-el-calamar-loco-casa-pampa-playa-7486/"
+                "federico-ciappina-5895"
+            ),
+        )
+        flashpass = make_event(
+            "flashpass",
+            "MIND AGAINST en EL CALAMAR LOCO - CASA PAMPA PLAYA",
+            "El Calamar Loco - Casa Pampa Playa",
+            "2026-12-30",
+            event_id="12054",
+            time="18:00",
+            price_min=38000.0,
+            ticket_url=(
+                "https://events.flashpass.com.ar/eventos/"
+                "mind-against-en-el-calamar-loco-casa-pampa-playa-7486"
+            ),
+        )
+
+        clusters = cluster_events([dogma, flashpass])
+
+        assert len(clusters) == 1
+        assert len(clusters[0]["events"]) == 2
+        assert clusters[0]["pairs"][0]["kind"] == "ticket_slug"
+
+    def test_two_different_flashpass_pages_stay_apart(self):
+        mind = make_event(
+            "dogma",
+            "MIND AGAINST",
+            "Chapadmalal",
+            "2026-12-30",
+            event_id="wsAsjDUS55AY",
+            ticket_url=(
+                "https://events.flashpass.com.ar/eventos/"
+                "mind-against-en-el-calamar-loco-casa-pampa-playa-7486/"
+                "federico-ciappina-5895"
+            ),
+        )
+        other = make_event(
+            "flashpass",
+            "OTRA FIESTA EN EL CALAMAR LOCO",
+            "El Calamar Loco - Casa Pampa Playa",
+            "2026-12-30",
+            event_id="other-9999",
+            ticket_url=(
+                "https://events.flashpass.com.ar/eventos/otra-fiesta-9999"
+            ),
+        )
+
+        assert cluster_events([mind, other]) == []
 
 
 class TestUndatedEvents:

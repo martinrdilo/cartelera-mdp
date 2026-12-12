@@ -461,6 +461,19 @@ class TestRemainingVenueRows:
         )
 
 
+class TestVenueAddress:
+    """S3(c): a venue whose only source publishes an address carries it."""
+
+    def test_casa_chasqui_carries_the_address_its_source_publishes(self):
+        # Qué Hacemos publishes the row with address "Zona Complejo
+        # Universitario, Mar del Plata" (data/raw/quehacemos.json), the only
+        # location the corpus carries for the room. The registry stores the
+        # city-less part, as every other entry does.
+        entry = next(venue for venue in all_venues() if venue["id"] == "casa-chasqui")
+
+        assert entry["address"] == "Zona Complejo Universitario"
+
+
 class TestPipelineVenueStats:
     @staticmethod
     def _event(title, venue_name="", venue_raw=""):
