@@ -1614,6 +1614,29 @@ class TestCorreccionesAgenda:
         assert len(clusters[0]["events"]) == 2
         assert clusters[0]["pairs"][0]["kind"] == "title_series"
 
+    def test_a_bare_title_that_names_its_own_venue_does_not_cross(self):
+        # "Sunset en Gardens" names the room of its own row: that word is its
+        # own venue, not the other row's, so the brand plus it is no evidence
+        # for a same-brand session at another venue on the same night.
+        gardens = make_event(
+            "quehacemos",
+            "Sunset en Gardens",
+            "Casa Calamar en Casa Pampa",
+            "2026-12-18",
+            event_id="sunset-en-gardens",
+            time="18:00",
+        )
+        other_venue = make_event(
+            "flashpass",
+            "SUNSET ELECTRÓNICA by Casa Calamar",
+            "La Caseta",
+            "2026-12-18",
+            event_id="12322",
+            time="18:00",
+        )
+
+        assert cluster_events([gardens, other_venue]) == []
+
     def test_another_casa_calamar_session_stays_apart(self):
         # Same venue and date, different brand: the Sunset series is not the
         # Wine Session.
@@ -1783,6 +1806,7 @@ class TestCorreccionesAgenda:
             "2026-12-20",
             event_id="83441",
             ticket_url="https://www.plateanet.com/obra/33381?obra=ENSAMBLE-PIZZICATO",
+            raw_url="https://www.bandsintown.com/e/109093-ensamble-pizzicato",
         )
         canciones = make_event(
             "quehacemos",
@@ -1791,6 +1815,7 @@ class TestCorreccionesAgenda:
             "2026-12-20",
             event_id="85012",
             ticket_url="https://www.plateanet.com/obra/32489?obra=CANCIONES-DEL-ALMA",
+            raw_url="https://www.bandsintown.com/e/109094-canciones-del-alma",
         )
 
         clusters = cluster_events([auditorium, pizzicato, canciones])
@@ -1814,15 +1839,48 @@ class TestCorreccionesAgenda:
             time="20:00",
         )
         pizzicato = make_event(
-            "quehacemos", "ENSAMBLE PIZZICATO", "Auditorium", "2026-12-20", event_id="83441"
+            "quehacemos",
+            "ENSAMBLE PIZZICATO",
+            "Auditorium",
+            "2026-12-20",
+            event_id="83441",
+            raw_url="https://www.bandsintown.com/e/109093-ensamble-pizzicato",
         )
         canciones = make_event(
-            "quehacemos", "CANCIONES DEL ALMA", "Auditorium", "2026-12-20", event_id="85012"
+            "quehacemos",
+            "CANCIONES DEL ALMA",
+            "Auditorium",
+            "2026-12-20",
+            event_id="85012",
+            raw_url="https://www.bandsintown.com/e/109094-canciones-del-alma",
         )
 
         clusters = cluster_events([auditorium, pizzicato, canciones])
 
         assert cluster_refs(clusters) == [["auditorium:auditorium-pizzicato", "quehacemos:83441"]]
+
+    def test_a_two_word_show_title_from_a_seller_page_stays_apart(self):
+        # Qué Hacemos also republishes seller pages: "CANCIONES DEL ALMA" is a
+        # Plateanet obra, not an artist, so two words alone do not make the
+        # row the artist of the only show of its night.
+        concert = make_event(
+            "auditorium",
+            "El Ensamble Pizzicato presenta su concierto de fin de año en la Sala Payró",
+            "Teatro Auditorium",
+            "2026-12-20",
+            event_id="auditorium-pizzicato",
+            time="20:00",
+        )
+        obra = make_event(
+            "quehacemos",
+            "CANCIONES DEL ALMA",
+            "Auditorium",
+            "2026-12-20",
+            event_id="85012",
+            raw_url="https://www.plateanet.com/obra/32489?obra=CANCIONES-DEL-ALMA",
+        )
+
+        assert cluster_events([concert, obra]) == []
 
     def test_two_artist_rows_join_when_the_show_title_names_both(self):
         # CCAVE 11/12: the venue's own title lists Isla Mujeres and Mora y los
@@ -1838,10 +1896,20 @@ class TestCorreccionesAgenda:
             ticket_url="https://ccave.fanz.com.ar/event/181974-isla-mujeres",
         )
         isla = make_event(
-            "quehacemos", "Isla Mujeres", "Ccave", "2026-12-11", event_id="q-isla"
+            "quehacemos",
+            "Isla Mujeres",
+            "Ccave",
+            "2026-12-11",
+            event_id="q-isla",
+            raw_url="https://www.bandsintown.com/e/109001-isla-mujeres",
         )
         mora = make_event(
-            "quehacemos", "Mora y los Metegoles", "Ccave", "2026-12-11", event_id="q-mora"
+            "quehacemos",
+            "Mora y los Metegoles",
+            "Ccave",
+            "2026-12-11",
+            event_id="q-mora",
+            raw_url="https://www.bandsintown.com/e/109002-mora-y-los-metegoles",
         )
 
         clusters = cluster_events([ccave, isla, mora])

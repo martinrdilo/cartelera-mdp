@@ -14,15 +14,16 @@ Strategy:
    "Fiesta"/"Noche"), then rapidfuzz token_set_ratio over normalized titles,
    threshold ~85 (tuned against the live corpus; see REPORT.md).
 5. Cross-venue identities: the same significant tokens in another billing
-   order, or a bare series title (brand plus a format or venue word) against
-   a title that opens with that brand, join across venue spellings when the
-   night matches. The venue field can be a zone or an event name, so the
-   title is the stronger evidence there.
-6. Artist-only row: a discovery row from a competitor agenda whose title is
-   exactly a two-word artist name joins the only event at its venue and date
-   when that event carries a non-aggregator listing, the start times do not
-   contradict it, no member sells the show on another ticket page, and the
-   agenda did not already name another artist alone.
+   order, or a bare series title (brand plus a format word or the other
+   row's venue word) against a title that opens with that brand, join across
+   venue spellings when the night matches. The venue field can be a zone or
+   an event name, so the title is the stronger evidence there.
+6. Artist-only row: a discovery row from a competitor agenda that
+   republishes an artist feed (Bandsintown) and whose title is exactly a
+   two-word artist name joins the only event at its venue and date when that
+   event carries a non-aggregator listing, the start times do not contradict
+   it, no member sells the show on another ticket page, and the agenda did
+   not already name another artist alone.
 7. Date-only title: a title that names only its date ("08 enero 2027")
    carries no name evidence, so it joins one venue+date candidate instead of
    opening a second card beside the real event.
@@ -446,7 +447,8 @@ def _series_title_match(event_a, event_b):
     Gardens" names the brand plus the other row's venue short name ("Casa
     Calamar Gardens") while that row says "SUNSET ELECTRÓNICA". A title that
     keeps another event word ("WASABI AFTER BEACH") is not bare and stays
-    apart, and a format-only tail never crosses to a different venue spelling.
+    apart, and a tail that names only the bare row's own venue never crosses
+    to a different venue spelling.
     """
     tokens_a = _significant_tokens(event_a)
     tokens_b = _significant_tokens(event_b)
@@ -455,7 +457,10 @@ def _series_title_match(event_a, event_b):
     same_venue = venue_key(event_a.venue_name or event_a.venue_raw) == venue_key(
         event_b.venue_name or event_b.venue_raw
     )
-    for bare_tokens, other_tokens in ((tokens_a, tokens_b), (tokens_b, tokens_a)):
+    for bare_tokens, other_tokens, other in (
+        (tokens_a, tokens_b, event_b),
+        (tokens_b, tokens_a, event_a),
+    ):
         if len(bare_tokens) != 2 or len(other_tokens) < 2:
             continue
         brand, tail = bare_tokens
@@ -466,8 +471,10 @@ def _series_title_match(event_a, event_b):
         if tail not in _FORMAT_WORDS and tail not in venue_words:
             continue
         # A format-only tail is not enough to cross venue spellings: the bare
-        # title must name the other row's venue for that ("Sunset en Gardens").
-        if not same_venue and tail not in venue_words:
+        # title must name the other row's venue for that ("Sunset en
+        # Gardens"), and a word of its own venue proves nothing about the
+        # other night.
+        if not same_venue and tail not in _venue_word_tokens(other):
             continue
         if other_tokens[1] not in allowed_tails:
             continue
@@ -475,8 +482,23 @@ def _series_title_match(event_a, event_b):
     return None
 
 
+def _artist_feed_listing(event):
+    """True when the row's own page is an artist feed (Bandsintown).
+
+    Qué Hacemos republishes the Bandsintown feed, whose pages are artist
+    pages, so a two-word title there is the artist's name. The same agenda
+    also republishes seller pages (Plateanet obra), whose short titles name
+    the show instead ("CANCIONES DEL ALMA"), so only the artist feed makes a
+    title an artist name.
+    """
+    host = urlparse(event.raw_url or "").netloc.lower()
+    return "bandsintown.com" in host
+
+
 def _bare_artist_name(event):
-    """True when the title is exactly a two-word artist name ("Nicolas Rada")."""
+    """True when an artist feed lists the event as exactly a two-word name."""
+    if not _artist_feed_listing(event):
+        return False
     tokens = _significant_tokens(event)
     if len(tokens) != 2 or any(len(token) < 3 for token in tokens):
         return False
