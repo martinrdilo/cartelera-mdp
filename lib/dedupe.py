@@ -20,8 +20,9 @@ Strategy:
    title is the stronger evidence there.
 6. Artist-only row: a discovery row from a competitor agenda whose title is
    exactly a two-word artist name joins the only event at its venue and date
-   when that event carries a non-aggregator listing and the start times do
-   not contradict it.
+   when that event carries a non-aggregator listing, the start times do not
+   contradict it, no member sells the show on another ticket page, and the
+   agenda did not already name another artist alone.
 7. Date-only title: a title that names only its date ("08 enero 2027")
    carries no name evidence, so it joins one venue+date candidate instead of
    opening a second card beside the real event.
@@ -484,6 +485,49 @@ def _bare_artist_name(event):
     return max(len(token) for token in tokens) >= 5
 
 
+def _ticket_identity_conflict(event, members):
+    """True when the row's own ticket page is absent from every cluster member.
+
+    A row that carries its own sale page is not a discovery-only row: when no
+    member shares that page, it is a second show at the same venue and date
+    (Auditorium 20/12: Plateanet 33381 vs 32489). A row without a known page
+    adds no evidence either way.
+    """
+    own = extract_slug(event.ticket_url)
+    if own is None:
+        return False
+    return own not in {extract_slug(member.ticket_url) for member in members}
+
+
+def _same_source_artist_conflict(event, members):
+    """True when the cluster already holds another artist-only row of its source.
+
+    The agenda publishing the event and the artist alone ("Sunset Night -
+    Nick Warren" plus "Nicolas Rada") is the case the join exists for. Two
+    artist-only rows of the same agenda are two shows, unless the event's own
+    title names the joining artist too (CCAVE 11/12: "Isla Mujeres, Mora y los
+    Metegoles" holds both acts).
+    """
+    same_source = [
+        member
+        for member in members
+        if member.source == event.source and _bare_artist_name(member)
+    ]
+    if not same_source:
+        return False
+    if all(
+        normalize_text(strip_title_noise(member.title))
+        == normalize_text(strip_title_noise(event.title))
+        for member in same_source
+    ):
+        return False
+    return not any(
+        member.source not in AGGREGATOR_SOURCES
+        and _core_title_match(member, event) is not None
+        for member in members
+    )
+
+
 def venue_group_key(event):
     """Grouping key: canonical venue fingerprint."""
     return canonical_venue(event.venue_name or event.venue_raw)
@@ -890,8 +934,9 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     # only Sunset Night at La Normandina on 02/01). It cannot contradict a
     # name it does not carry, so the join skips `compatible()` like the
     # date-only pass below; two named events leave it unanswered, a root with
-    # only competitor agendas proves nothing, and times hours apart are a
-    # second function, not the same show.
+    # only competitor agendas proves nothing, times hours apart are a second
+    # function, and the two negative identities below (its own ticket page and
+    # another artist-only row of the same agenda) keep a second sale page out.
     members_by_root = {}
     for index in range(len(indexed)):
         members_by_root.setdefault(find(index), []).append(index)
@@ -917,6 +962,11 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                 if not root_sources - set(AGGREGATOR_SOURCES):
                     continue
                 if root_sources <= {event.source}:
+                    continue
+                member_events = [indexed[member][1] for member in members]
+                if _ticket_identity_conflict(event, member_events):
+                    continue
+                if _same_source_artist_conflict(event, member_events):
                     continue
                 matching = [
                     indexed[member][1]

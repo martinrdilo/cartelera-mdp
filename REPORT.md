@@ -237,16 +237,34 @@ estable en `/tmp/cmdp-run/data-before/events_normalized.json`): el dedupe pasa
 de **187 a 190 clusters** (504 eventos en clusters, eran 488), **0 clusters
 previos rotos** y **12 clusters nuevos o ampliados**.
 
+Una revisión independiente encontró un falso positivo del pase de fila de
+artista: en Auditorio 20/12, «CANCIONES DEL ALMA» (Plateanet 32489) se unía al
+show de «ENSAMBLE PIZZICATO» (Plateanet 33381) porque la agenda ya tenía una
+fila de artista en ese cluster. El pase ahora exige identidad de ficha: si la
+fila trae su propio `ticket_url` y ningún miembro comparte ese slug, no une; y
+si el cluster ya tiene otra fila de artista sola de la misma agenda, tampoco,
+salvo que el título del show nombre a ambos (CCAVE 11/12). «Nicolas Rada»
+sigue uniendo a Nick Warren; «Wild Nothing» sigue uniendo a «Mardel Pop»
+(Brew House 13/02) porque no trae ficha ni otra fila de artista de Qué Hacemos
+que lo contradiga. Medido de nuevo sobre el snapshot actual (756 eventos,
+`data/events_normalized.json`): el dedupe pasa de **201 a 206 clusters** contra
+`origin/main` (557 eventos en clusters, eran 536), **0 clusters previos rotos**
+y **15 clusters nuevos o ampliados**. El único cambio de membresía de esta
+corrección es el falso positivo: «CANCIONES DEL ALMA» vuelve a su tarjeta y
+«ENSAMBLE PIZZICATO» conserva la suya.
+
 - **Reglas nuevas:** el slug de Flashpass toma el segmento después de
   `/eventos/` (Dogma agrega un segmento de vendedor; une Mind Against); un
   nombre de fiesta de dos tokens ya no es «débil» por tener un token corto (une
   Fiesta Plop Bom); el mismo conjunto de tokens en otro orden une «Nick Warren
   - Sunset Night» con «Sunset Night - Nick Warren»; una fila de competidor que
   es solo un nombre de artista se une al único evento con ficha real de su sala
-  y fecha, con guarda de horario (Nicolas Rada dentro de Sunset Night); la
-  marca más una palabra de formato o de sala une «WASABI FEST» con «WASABI La
-  Fiesta mas Picante» y «Sunset en Gardens» con «SUNSET ELECTRÓNICA»; y
-  «Seru Girán por Lebón y Aznar» acredita a David Lebón en el título.
+  y fecha, con guardas de horario y de identidad de ficha (no si trae su propia
+  página de venta o si la agenda ya publicó otra fila de artista sola; Nicolas
+  Rada dentro de Sunset Night); la marca más una palabra de formato o de sala
+  une «WASABI FEST» con «WASABI La Fiesta mas Picante» y «Sunset en Gardens»
+  con «SUNSET ELECTRÓNICA»; y «Seru Girán por Lebón y Aznar» acredita a David
+  Lebón en el título.
 - **Uniones nuevas fuera de los pares reportados**, para juzgar falsos
   positivos: CCAVE 11/12 «Isla Mujeres» + «Mora y los Metegoles» (el cluster
   que L7 de `fuentes-sin-link.md` dejó abierto), Dogma→Flashpass 12/12 «Vuelos

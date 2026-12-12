@@ -1764,6 +1764,92 @@ class TestCorreccionesAgenda:
 
         assert cluster_events([rey, kuppe]) == []
 
+    def test_another_plateanet_show_of_the_night_does_not_borrow_the_artist_row(self):
+        # Auditorium 20/12: two Qué Hacemos rows sell two different Plateanet
+        # pages (33381 ENSAMBLE PIZZICATO, 32489 CANCIONES DEL ALMA). The
+        # artist-only pass used to read the second as part of the first show.
+        auditorium = make_event(
+            "auditorium",
+            "El Ensamble Pizzicato presenta su concierto de fin de año en la Sala Payró",
+            "Teatro Auditorium",
+            "2026-12-20",
+            event_id="auditorium-pizzicato",
+            time="20:00",
+        )
+        pizzicato = make_event(
+            "quehacemos",
+            "ENSAMBLE PIZZICATO",
+            "Auditorium",
+            "2026-12-20",
+            event_id="83441",
+            ticket_url="https://www.plateanet.com/obra/33381?obra=ENSAMBLE-PIZZICATO",
+        )
+        canciones = make_event(
+            "quehacemos",
+            "CANCIONES DEL ALMA",
+            "Auditorium",
+            "2026-12-20",
+            event_id="85012",
+            ticket_url="https://www.plateanet.com/obra/32489?obra=CANCIONES-DEL-ALMA",
+        )
+
+        clusters = cluster_events([auditorium, pizzicato, canciones])
+
+        assert not any(
+            any(event["title"] == "CANCIONES DEL ALMA" for event in cluster["events"])
+            for cluster in clusters
+        )
+        # The ENSAMBLE PIZZICATO rows still form their own cluster.
+        assert cluster_refs(clusters) == [["auditorium:auditorium-pizzicato", "quehacemos:83441"]]
+
+    def test_two_artist_only_rows_of_one_agenda_are_two_shows(self):
+        # Same shape without ticket links: the agenda already named another
+        # act at that venue and date, so it is not the same show.
+        auditorium = make_event(
+            "auditorium",
+            "El Ensamble Pizzicato presenta su concierto de fin de año en la Sala Payró",
+            "Teatro Auditorium",
+            "2026-12-20",
+            event_id="auditorium-pizzicato",
+            time="20:00",
+        )
+        pizzicato = make_event(
+            "quehacemos", "ENSAMBLE PIZZICATO", "Auditorium", "2026-12-20", event_id="83441"
+        )
+        canciones = make_event(
+            "quehacemos", "CANCIONES DEL ALMA", "Auditorium", "2026-12-20", event_id="85012"
+        )
+
+        clusters = cluster_events([auditorium, pizzicato, canciones])
+
+        assert cluster_refs(clusters) == [["auditorium:auditorium-pizzicato", "quehacemos:83441"]]
+
+    def test_two_artist_rows_join_when_the_show_title_names_both(self):
+        # CCAVE 11/12: the venue's own title lists Isla Mujeres and Mora y los
+        # Metegoles, so the two Qué Hacemos artist rows are one bill, not two
+        # shows.
+        ccave = make_event(
+            "ccave",
+            "Isla Mujeres, Mora y los Metegoles",
+            "CCAVE",
+            "2026-12-11",
+            event_id="ccave-181974",
+            time="20:00",
+            ticket_url="https://ccave.fanz.com.ar/event/181974-isla-mujeres",
+        )
+        isla = make_event(
+            "quehacemos", "Isla Mujeres", "Ccave", "2026-12-11", event_id="q-isla"
+        )
+        mora = make_event(
+            "quehacemos", "Mora y los Metegoles", "Ccave", "2026-12-11", event_id="q-mora"
+        )
+
+        clusters = cluster_events([ccave, isla, mora])
+
+        assert cluster_refs(clusters) == [
+            ["ccave:ccave-181974", "quehacemos:q-isla", "quehacemos:q-mora"]
+        ]
+
     # --- David Lebón (L3). The project title credits the artist; the solo
     # listing is that show, not a second night.
     def test_the_project_that_credits_the_artist_joins_the_solo_listing(self):
