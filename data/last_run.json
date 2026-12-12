@@ -1,66 +1,62 @@
 {
-  "finished_at": "2026-12-06T15:04:55+00:00",
-  "duration_seconds": 635.1,
+  "finished_at": "2026-12-12T15:30:23+00:00",
+  "duration_seconds": 676.8,
   "sources": {
     "articket": {
-      "raw": 52,
-      "normalized": 52
+      "raw": 56,
+      "normalized": 56
     },
     "auditorium": {
-      "raw": 15,
-      "normalized": 15
+      "raw": 8,
+      "normalized": 8
     },
     "bombo": {
       "raw": 8,
       "normalized": 8
-    },
-    "ccave": {
-      "raw": 1,
-      "normalized": 1
     },
     "chauvin": {
       "raw": 12,
       "normalized": 12
     },
     "clubtri": {
-      "raw": 20,
-      "normalized": 20
+      "raw": 22,
+      "normalized": 22
     },
     "colon": {
       "raw": 13,
       "normalized": 13
     },
     "cualpinta": {
-      "raw": 80,
-      "normalized": 80
+      "raw": 28,
+      "normalized": 28
     },
     "cultutickets": {
-      "raw": 17,
-      "normalized": 17
+      "raw": 19,
+      "normalized": 19
     },
     "dogma": {
-      "raw": 20,
-      "normalized": 20
+      "raw": 25,
+      "normalized": 25
     },
     "elevenflow": {
-      "raw": 80,
-      "normalized": 80
+      "raw": 97,
+      "normalized": 97
     },
     "flashpass": {
-      "raw": 17,
-      "normalized": 17
+      "raw": 46,
+      "normalized": 46
     },
     "municipal": {
-      "raw": 135,
-      "normalized": 135
+      "raw": 116,
+      "normalized": 116
     },
     "passline": {
-      "raw": 58,
-      "normalized": 58
+      "raw": 62,
+      "normalized": 62
     },
     "quehacemos": {
-      "raw": 165,
-      "normalized": 165
+      "raw": 189,
+      "normalized": 189
     },
     "ticketek": {
       "raw": 12,
@@ -71,29 +67,34 @@
       "normalized": 1
     },
     "venti": {
-      "raw": 39,
-      "normalized": 39
+      "raw": 44,
+      "normalized": 44
     }
   },
   "stale_sources": {},
-  "shrunk_sources": {},
+  "shrunk_sources": {
+    "cualpinta": {
+      "previous": 80,
+      "current": 28
+    }
+  },
   "totals": {
-    "raw": 745,
-    "normalized": 743,
-    "unique": 442
+    "raw": 758,
+    "normalized": 756,
+    "unique": 406
   },
   "duplicates": {
-    "clusters": 187,
-    "events_in_clusters": 488
+    "clusters": 206,
+    "events_in_clusters": 556
   },
   "occurrences": {
-    "multi_date_events": 19,
-    "recurrence_unknown": 7,
+    "multi_date_events": 18,
+    "recurrence_unknown": 1,
     "multi_date_incomplete": 0,
-    "enriched_from_detail": 4
+    "enriched_from_detail": 6
   },
   "venues": {
-    "resolved": 683,
-    "unknown": 60
+    "resolved": 651,
+    "unknown": 105
   }
 }

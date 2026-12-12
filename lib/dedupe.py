@@ -13,7 +13,18 @@ Strategy:
    token of the other, or the same name behind a wrapper noun such as
    "Fiesta"/"Noche"), then rapidfuzz token_set_ratio over normalized titles,
    threshold ~85 (tuned against the live corpus; see REPORT.md).
-5. Date-only title: a title that names only its date ("08 enero 2027")
+5. Cross-venue identities: the same significant tokens in another billing
+   order, or a bare series title (brand plus a format word or the other
+   row's venue word) against a title that opens with that brand, join across
+   venue spellings when the night matches. The venue field can be a zone or
+   an event name, so the title is the stronger evidence there.
+6. Artist-only row: a discovery row from a competitor agenda that
+   republishes an artist feed (Bandsintown) and whose title is exactly a
+   two-word artist name joins the only event at its venue and date when that
+   event carries a non-aggregator listing, the start times do not contradict
+   it, no member sells the show on another ticket page, and the agenda did
+   not already name another artist alone.
+7. Date-only title: a title that names only its date ("08 enero 2027")
    carries no name evidence, so it joins one venue+date candidate instead of
    opening a second card beside the real event.
 
@@ -25,6 +36,7 @@ from urllib.parse import urlparse
 
 from rapidfuzz import fuzz
 
+from lib.sources import AGGREGATOR_SOURCES
 from lib.venues import normalize_name, resolve, venue_key
 
 # Hosts whose URL path ends in a stable event slug (exact join signal).
@@ -39,6 +51,7 @@ TICKET_HOSTS = (
     "tuentrada.com",
     "plateanet.com",
     "unica-cartelera.com.ar",
+    "flashpass.com.ar",
 )
 
 DEFAULT_THRESHOLD = 85
@@ -91,6 +104,11 @@ def extract_slug(url):
         return None
     if "ticketek.com.ar" in host:
         slug = segments[0]
+    elif "flashpass.com.ar" in host and "eventos" in segments:
+        # Flashpass can append a seller segment after the event slug
+        # (".../eventos/<event>/federico-ciappina-5895"): the event is the
+        # first segment after /eventos/, not the last one.
+        slug = segments[segments.index("eventos") + 1]
     else:
         slug = segments[-1]
     return f"{host}:{slug.lower()}"
@@ -247,12 +265,32 @@ _GENRE_WORDS = (
 
 
 def _wrapper_name_is_weak(event):
-    """True when a wrapper title keeps only genre/format words as its name."""
+    """True when a wrapper title keeps only genre/format words as its name.
+
+    This is the gate before the fuzzy fallback, so it stays stricter than
+    `_name_is_weak` (the wrapper rule's own check): a fuzzy score must not
+    rest on a short multi-token name, while a named wrapper may still match by
+    the rule above.
+    """
     tokens = set(_significant_tokens(event))
     name = tokens - _NIGHT_WRAPPER_WORDS
     return bool(tokens & _NIGHT_WRAPPER_WORDS) and (
         not name or all(len(token) < 5 or token in _GENRE_WORDS for token in name)
     )
+
+
+def _name_is_weak(name):
+    """True when a wrapper title's own name cannot identify the event.
+
+    A single short token ("90s") or a genre/format word ("Rock") names a kind
+    of night, not which one; a multi-token name ("Plop Bom") is a name even
+    when one of its tokens is short.
+    """
+    if not name or all(token in _GENRE_WORDS for token in name):
+        return True
+    if len(name) == 1:
+        return len(next(iter(name))) < 5
+    return all(len(token) < 3 for token in name)
 
 
 def _wrapper_title_match(event_a, event_b):
@@ -271,9 +309,7 @@ def _wrapper_title_match(event_a, event_b):
         if not wrapped & _NIGHT_WRAPPER_WORDS:
             continue
         name = wrapped - _NIGHT_WRAPPER_WORDS
-        if name and len(name) <= 3 and name <= other and not any(
-            len(token) < 5 or token in _GENRE_WORDS for token in name
-        ):
+        if name and len(name) <= 3 and name <= other and not _name_is_weak(name):
             return 100.0
     return None
 
@@ -338,6 +374,182 @@ def series_prefix_conflict(event_a, event_b):
     return fuzz.token_set_ratio(tail_a, tail_b) < 85
 
 
+# --- Reported duplicates (correcciones de agenda, S4) ---------------------
+# The pairs below were published twice on the site. Each rule names the
+# evidence it joins on and leaves a counter-example in tests/test_dedupe.py,
+# so a later widening cannot silently pull a different show in.
+
+_CREDIT_PREPOSITIONS = {"por", "con", "feat", "ft"}
+_FORMAT_WORDS = {"fiesta", "fieston", "fest", "party", "festival"}
+
+
+def _venue_word_tokens(event):
+    """Words of the event's own venue name, before the address."""
+    raw = (event.venue_name or event.venue_raw or "").split(",", 1)[0]
+    return set(normalize_text(raw).split())
+
+
+def _permuted_title_match(event_a, event_b):
+    """Both titles carry exactly the same significant tokens, in any order.
+
+    One source writes "Nick Warren - Sunset Night" and another "Sunset Night
+    - Nick Warren": the billing order is not a different show. Requiring the
+    whole token set (not a subset) and at least three tokens keeps a two-word
+    generic title and any title that adds an act or an edition out.
+    """
+    tokens_a = _significant_tokens(event_a)
+    tokens_b = _significant_tokens(event_b)
+    if len(tokens_a) < 3 or len(tokens_a) != len(tokens_b):
+        return None
+    if tokens_a == tokens_b or sorted(tokens_a) != sorted(tokens_b):
+        return None
+    return 100.0
+
+
+def _credit_title_match(event_a, event_b):
+    """A bare two-token artist name the other title credits after "por"/"con".
+
+    "David Lebón" is the artist; "Seru Girán por Lebón y Aznar" is the same
+    show because it names him as the performer. A title that credits another
+    surname, or that keeps only one word before the preposition, does not
+    match.
+    """
+    tokens_a = _significant_tokens(event_a)
+    tokens_b = _significant_tokens(event_b)
+    for name, other in ((tokens_a, event_b), (tokens_b, event_a)):
+        if len(name) != 2:
+            continue
+        if any(token in _GENRE_WORDS or token in _NIGHT_WRAPPER_WORDS for token in name):
+            continue
+        if any(len(token) < 3 for token in name):
+            continue
+        surname = name[-1]
+        if len(surname) < 5:
+            continue
+        words = normalize_text(strip_title_noise(other.title)).split()
+        for index, word in enumerate(words[:-1]):
+            if word not in _CREDIT_PREPOSITIONS:
+                continue
+            if fuzz.ratio(words[index + 1], surname) < 90:
+                continue
+            if index < 2:
+                continue
+            return 100.0
+    return None
+
+
+def _series_title_match(event_a, event_b):
+    """One title is the brand plus a format/venue word; the other opens alike.
+
+    "WASABI FEST" and "WASABI La Fiesta mas Picante" are one recurring party:
+    the first names only the brand and its format, the second opens with the
+    same brand and a format word, and the rest is a tagline. "Sunset en
+    Gardens" names the brand plus the other row's venue short name ("Casa
+    Calamar Gardens") while that row says "SUNSET ELECTRÓNICA". A title that
+    keeps another event word ("WASABI AFTER BEACH") is not bare and stays
+    apart, and a tail that names only the bare row's own venue never crosses
+    to a different venue spelling.
+    """
+    tokens_a = _significant_tokens(event_a)
+    tokens_b = _significant_tokens(event_b)
+    venue_words = _venue_word_tokens(event_a) | _venue_word_tokens(event_b)
+    allowed_tails = _FORMAT_WORDS | set(_GENRE_WORDS) | venue_words
+    same_venue = venue_key(event_a.venue_name or event_a.venue_raw) == venue_key(
+        event_b.venue_name or event_b.venue_raw
+    )
+    for bare_tokens, other_tokens, other in (
+        (tokens_a, tokens_b, event_b),
+        (tokens_b, tokens_a, event_a),
+    ):
+        if len(bare_tokens) != 2 or len(other_tokens) < 2:
+            continue
+        brand, tail = bare_tokens
+        if len(brand) < 5 or brand in _GENRE_WORDS or brand in _NIGHT_WRAPPER_WORDS:
+            continue
+        if other_tokens[0] != brand or tail == other_tokens[1]:
+            continue
+        if tail not in _FORMAT_WORDS and tail not in venue_words:
+            continue
+        # A format-only tail is not enough to cross venue spellings: the bare
+        # title must name the other row's venue for that ("Sunset en
+        # Gardens"), and a word of its own venue proves nothing about the
+        # other night.
+        if not same_venue and tail not in _venue_word_tokens(other):
+            continue
+        if other_tokens[1] not in allowed_tails:
+            continue
+        return 100.0
+    return None
+
+
+def _artist_feed_listing(event):
+    """True when the row's own page is an artist feed (Bandsintown).
+
+    Qué Hacemos republishes the Bandsintown feed, whose pages are artist
+    pages, so a two-word title there is the artist's name. The same agenda
+    also republishes seller pages (Plateanet obra), whose short titles name
+    the show instead ("CANCIONES DEL ALMA"), so only the artist feed makes a
+    title an artist name.
+    """
+    host = urlparse(event.raw_url or "").netloc.lower()
+    return "bandsintown.com" in host
+
+
+def _bare_artist_name(event):
+    """True when an artist feed lists the event as exactly a two-word name."""
+    if not _artist_feed_listing(event):
+        return False
+    tokens = _significant_tokens(event)
+    if len(tokens) != 2 or any(len(token) < 3 for token in tokens):
+        return False
+    if any(token in _GENRE_WORDS or token in _NIGHT_WRAPPER_WORDS for token in tokens):
+        return False
+    return max(len(token) for token in tokens) >= 5
+
+
+def _ticket_identity_conflict(event, members):
+    """True when the row's own ticket page is absent from every cluster member.
+
+    A row that carries its own sale page is not a discovery-only row: when no
+    member shares that page, it is a second show at the same venue and date
+    (Auditorium 20/12: Plateanet 33381 vs 32489). A row without a known page
+    adds no evidence either way.
+    """
+    own = extract_slug(event.ticket_url)
+    if own is None:
+        return False
+    return own not in {extract_slug(member.ticket_url) for member in members}
+
+
+def _same_source_artist_conflict(event, members):
+    """True when the cluster already holds another artist-only row of its source.
+
+    The agenda publishing the event and the artist alone ("Sunset Night -
+    Nick Warren" plus "Nicolas Rada") is the case the join exists for. Two
+    artist-only rows of the same agenda are two shows, unless the event's own
+    title names the joining artist too (CCAVE 11/12: "Isla Mujeres, Mora y los
+    Metegoles" holds both acts).
+    """
+    same_source = [
+        member
+        for member in members
+        if member.source == event.source and _bare_artist_name(member)
+    ]
+    if not same_source:
+        return False
+    if all(
+        normalize_text(strip_title_noise(member.title))
+        == normalize_text(strip_title_noise(event.title))
+        for member in same_source
+    ):
+        return False
+    return not any(
+        member.source not in AGGREGATOR_SOURCES
+        and _core_title_match(member, event) is not None
+        for member in members
+    )
+
+
 def venue_group_key(event):
     """Grouping key: canonical venue fingerprint."""
     return canonical_venue(event.venue_name or event.venue_raw)
@@ -357,6 +569,32 @@ def _dates_match(event_a, event_b):
     if occurrences_a and occurrences_b:
         return bool(occurrences_a & occurrences_b)
     return bool(event_a.date_start) and event_a.date_start == event_b.date_start
+
+
+def _minutes_of_day(value):
+    """Minutes since midnight for an "HH:MM" start time, None when absent."""
+    if not value or ":" not in value:
+        return None
+    hour, minute = value.split(":", 1)
+    try:
+        return int(hour) * 60 + int(minute)
+    except ValueError:
+        return None
+
+
+def _times_compatible(event_a, event_b):
+    """Two start times do not contradict one event unless they are far apart.
+
+    Sources disagree by minutes (doors 23:30, start 23:55) and past midnight
+    ("01:00" is the night of the same date), but four hours apart is a second
+    function at a venue that runs two. A missing time leaves the question
+    open; this is a guard for the artist-only join, not a date rule.
+    """
+    first, second = _minutes_of_day(event_a.time), _minutes_of_day(event_b.time)
+    if first is None or second is None:
+        return True
+    difference = abs(first - second)
+    return min(difference, 24 * 60 - difference) <= 120
 
 
 def _slug_dates_compatible(event_a, event_b):
@@ -407,6 +645,9 @@ def _pair_evidence(event_a, event_b, threshold):
         return None
     if series_prefix_conflict(event_a, event_b):
         return None
+    credit_score = _credit_title_match(event_a, event_b)
+    if credit_score is not None:
+        return {"kind": "title_credit", "score": credit_score}
     concatenated_score = _concatenated_title_match(event_a, event_b)
     if concatenated_score is not None:
         return {"kind": "title_core", "score": concatenated_score}
@@ -546,6 +787,8 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                 continue
             if _single_token_match(event, other_event) is not None:
                 continue
+            if _credit_title_match(event, other_event) is not None:
+                continue
             # Two titles from the same source can still name one event when
             # one reduces to a single artist token and a shared third source
             # in the two clusters corroborates both (Qué Hacemos publishes
@@ -617,6 +860,42 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                     }
                 )
 
+    # Cross-venue title identities: billing order and bare series rows. The
+    # venue field can be a zone ("Playa Grande") or an event name, so a title
+    # that is exactly the same set of words on the same night is stronger
+    # evidence than the venue spelling; the series rule needs the bare title
+    # to name only the brand plus a format or the other row's venue word.
+    by_date = {}
+    for index, event in indexed:
+        by_date.setdefault(event.date_start, []).append(index)
+    for positions in by_date.values():
+        for left_position, left in enumerate(positions):
+            for right in positions[left_position + 1 :]:
+                left_event = indexed[left][1]
+                right_event = indexed[right][1]
+                if not _dates_match(left_event, right_event):
+                    continue
+                evidence = None
+                for rule, kind in (
+                    (_permuted_title_match, "title_permuted"),
+                    (_series_title_match, "title_series"),
+                ):
+                    score = rule(left_event, right_event)
+                    if score is not None:
+                        evidence = {"kind": kind, "score": score}
+                        break
+                if evidence is None:
+                    continue
+                if not union(left, right):
+                    continue
+                pairs.append(
+                    {
+                        "a": _event_ref(left_event),
+                        "b": _event_ref(right_event),
+                        **evidence,
+                    }
+                )
+
     # Venue edges: title evidence inside the same canonical venue.
     groups = {}
     for index, event in indexed:
@@ -665,15 +944,88 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                     }
                 )
 
+    named_roots = {
+        find(index) for index, event in indexed if _names_an_event(event)
+    }
+
+    # A row that is only an artist's name carries no event name. When the
+    # competitor agenda republishes a discovery feed (Bandsintown, AllMusic
+    # Parties) it publishes the artist alone; that row belongs to the only
+    # event of its venue and date when the event carries a real listing and
+    # the start times do not contradict it (Nicolas Rada is billed inside the
+    # only Sunset Night at La Normandina on 02/01). It cannot contradict a
+    # name it does not carry, so the join skips `compatible()` like the
+    # date-only pass below; two named events leave it unanswered, a root with
+    # only competitor agendas proves nothing, times hours apart are a second
+    # function, and the two negative identities below (its own ticket page and
+    # another artist-only row of the same agenda) keep a second sale page out.
+    members_by_root = {}
+    for index in range(len(indexed)):
+        members_by_root.setdefault(find(index), []).append(index)
+    for group in groups.values():
+        for position in sorted(group):
+            event = indexed[position][1]
+            if event.source not in AGGREGATOR_SOURCES or not _bare_artist_name(event):
+                continue
+            own = find(position)
+            if members_by_root.get(own) != [position]:
+                continue
+            group_roots = {find(other) for other in group}
+            candidates = set()
+            for root in group_roots:
+                if root == own or root not in named_roots:
+                    continue
+                members = members_by_root.get(root)
+                if not members:
+                    continue
+                if all(_bare_artist_name(indexed[member][1]) for member in members):
+                    continue
+                root_sources = {indexed[member][1].source for member in members}
+                if not root_sources - set(AGGREGATOR_SOURCES):
+                    continue
+                if root_sources <= {event.source}:
+                    continue
+                member_events = [indexed[member][1] for member in members]
+                if _ticket_identity_conflict(event, member_events):
+                    continue
+                if _same_source_artist_conflict(event, member_events):
+                    continue
+                matching = [
+                    indexed[member][1]
+                    for member in members
+                    if _dates_match(event, indexed[member][1])
+                ]
+                if matching and all(
+                    _times_compatible(event, other) for other in matching
+                ):
+                    candidates.add(root)
+            if len(candidates) != 1:
+                continue
+            target = candidates.pop()
+            parent[own] = target
+            titles[target] = {**titles[own], **titles[target]}
+            slugs[target] = slugs[target] | slugs[own]
+            joined = members_by_root.pop(own)
+            members_by_root[target] = members_by_root[target] + joined
+            anchor = min(
+                (indexed[member][1] for member in members_by_root[target]),
+                key=_event_ref,
+            )
+            pairs.append(
+                {
+                    "a": _event_ref(event),
+                    "b": _event_ref(anchor),
+                    "kind": "title_artist_only",
+                    "score": 100.0,
+                }
+            )
+
     # A title that names only its date ("08 enero 2027") carries no name
     # evidence, so no title rule can pair it: it would publish its own card
     # beside the event the venue and date already offer. It joins one of them,
     # never several, because a nameless row must not bridge two real events.
     # The rule is symmetric: which side carries the date does not matter, and
     # it cannot fire between two named titles.
-    named_roots = {
-        find(index) for index, event in indexed if _names_an_event(event)
-    }
     for group in groups.values():
         for position in sorted(group, key=lambda index: _event_ref(indexed[index][1])):
             event = indexed[position][1]

@@ -12,8 +12,11 @@ when a source is added or retired:
   and it never names a seller (`POINTER_SOURCES`).
 * **What the visitor sees.** `AGGREGATOR_SOURCES` holds the competitor agendas:
   they still feed discovery, event fields and the external buy link they point
-  at, but they are never shown or linked as the «Fuente». `SOURCE_LABELS` maps
-  a source id to the name the site prints.
+  at, but they are never shown or linked as the «Fuente». `AGGREGATOR_HOSTS`
+  marks the pages those agendas own, and `PRIMARY_SOURCE_LABELS` names the
+  upstream listings their fichas point at: the site links that original for a
+  thin event («Ver en Bandsintown»), and only links it — the page is never
+  read. `SOURCE_LABELS` maps a source id to the name the site prints.
 * **What counts as evidence.** `NO_RELEVANCE_SOURCES` lists the discovery-only
   agendas —the competitor ones plus the municipal tourism agenda—: being there
   is how a show is found, not proof that the city cares, so they add no
@@ -68,6 +71,27 @@ AGGREGATOR_SOURCES = (
     # Dogma never sells: its fichas only point at the real seller.
     "dogma",
 )
+# A competitor's own domain: its ficha is the competitor's page, not the
+# primary source of the show, so it is never linked as one either. A pointer
+# source's ficha is excluded by `POINTER_TICKET_HOSTS`.
+AGGREGATOR_HOSTS = (
+    "cualpinta.com",
+    "elevenflow.app",
+    "elevenflow.com",
+    "quehacemos.com.ar",
+)
+# Primary listing a competitor's ficha points at, for the thin events that have
+# no other link. The site only links it («Ver en Bandsintown»); it never reads
+# the page (see fuentes-sin-link.md, S3). A host outside this map prints as its
+# host, and whatever host it is, the competitor that revealed it is never
+# named.
+PRIMARY_SOURCE_LABELS = {
+    "bandsintown.com": "Bandsintown",
+    "allmusicparties.com": "AllMusicParties",
+    "allaccess.com.ar": "AllAccess",
+    "alternativateatral.com": "AlternativaTeatral",
+    "planout.ar": "Planout",
+}
 # Ranking is about the show, not about who found it: the competitor agendas and
 # the municipal tourism agenda only discover shows, so `relevance()` gives them
 # no cross-listing points. Municipal is not a competitor: unlike the others it

@@ -48,11 +48,13 @@ from zoneinfo import ZoneInfo
 from lib.sellers import seller_from_url
 from lib.site_urls import venue_site_url
 from lib.sources import (
+    AGGREGATOR_HOSTS,
     AGGREGATOR_SOURCES,
     NO_RELEVANCE_SOURCES,
     POINTER_SELLER_NAMES,
     POINTER_SOURCES,
     POINTER_TICKET_HOSTS,
+    PRIMARY_SOURCE_LABELS,
     SELLER_SOURCES,
     SOURCE_LABELS,
     SOURCE_ORDER,
@@ -511,9 +513,14 @@ def pick_field(members: list[dict], field: str):
     return None
 
 
+def _host_matches(host: str, domains) -> bool:
+    """True when `host` is one of `domains` or a subdomain of one."""
+    return any(host == domain or host.endswith("." + domain) for domain in domains)
+
+
 def _is_pointer_host(url: str) -> bool:
     host = ticket_host(url) or ""
-    return any(host == blocked or host.endswith("." + blocked) for blocked in POINTER_TICKET_HOSTS)
+    return _host_matches(host, POINTER_TICKET_HOSTS)
 
 
 def _source_rank(member: dict) -> int:
@@ -575,6 +582,35 @@ def pick_ticket_info(members: list[dict]) -> tuple[str | None, str | None, dict 
         if is_usable(seller) and seller.strip().casefold() not in POINTER_SELLER_NAMES:
             return None, seller, member
     return None, None, None
+
+
+def primary_source_label(host: str) -> str:
+    """The primary listing's name; a host outside the map prints as its host."""
+    for domain, label in PRIMARY_SOURCE_LABELS.items():
+        if _host_matches(host, (domain,)):
+            return label
+    return host
+
+
+def primary_source(members: list[dict], verdicts: dict) -> tuple[str | None, str | None]:
+    """(url, label) of the upstream listing a competitor's ficha points at.
+
+    Qué Hacemos stores the primary page in `raw_url`; the other competitors
+    store their own ficha, which is not a primary source. The page is only
+    linked for an event with no other route to it, never read, and the
+    competitor that revealed it is never named (S3b).
+    """
+    for member in sorted(members, key=_source_rank):
+        if member.get("source") not in AGGREGATOR_SOURCES:
+            continue
+        url = member.get("raw_url")
+        if not linkable_source(url, verdicts):
+            continue
+        host = ticket_host(url) or ""
+        if _is_pointer_host(url) or _host_matches(host, AGGREGATOR_HOSTS):
+            continue
+        return url, primary_source_label(host)
+    return None, None
 
 
 def slugify(value: str) -> str:
@@ -717,6 +753,11 @@ def merge_members(
             if linkable_source(candidate, verdicts or {}):
                 source_url = candidate
                 break
+    # S3b: only an event with no other route to the show links the primary
+    # listing a competitor's ficha points at.
+    primary_url = primary_label = None
+    if not ticket_url and not source_url:
+        primary_url, primary_label = primary_source(members, verdicts or {})
     event = {
         "title": pick_field(members, "title") or venue_name,
         "venue_id": venue_id,
@@ -739,6 +780,8 @@ def merge_members(
         "sources": sorted({member.get("source", "") for member in members}),
         "source_name": (source_member or {}).get("source"),
         "source_url": source_url,
+        "primary_url": primary_url,
+        "primary_label": primary_label,
         "category": pick_field(members, "category"),
     }
     event["price_label"] = price_label(event)
@@ -1116,6 +1159,25 @@ def sale_label(event: dict) -> str | None:
     if name == "En puerta":
         return "En puerta"
     return f"Venta en {name}"
+
+
+NO_PRICE_LABEL = "Sin info de precio"
+
+
+def price_note(event: dict) -> str | None:
+    """The small line under an unknown price that opens the ticket page.
+
+    'Ver precio' says where the price lives without claiming one: «en Bombo»,
+    «en boletería». S2: «en puerta» only when the source's price text says so.
+    """
+    name = sale_name(event)
+    if not name:
+        return None
+    if name.casefold() == "en puerta":
+        return "en puerta"
+    if name.casefold() in {"boletería", "boleteria"}:
+        return "en boletería"
+    return f"en {name}"
 
 
 def group_by_date(events: list[dict]) -> list[tuple[str, list[dict]]]:
@@ -1769,6 +1831,18 @@ def render_featured_slide(event: dict, position: int = 1, total: int = 1) -> str
         suffix = f"<small>{esc(note)}</small>" if note else ""
         free_class = " feature__price--free" if event["is_free"] else ""
         price_html = f'<p class="feature__price{free_class}">{esc(value)}{suffix}</p>'
+    elif event.get("ticket_url"):
+        # S1: with a buy link the price slot opens that page instead of
+        # claiming a price; S2: it never invents a sale channel.
+        note = price_note(event)
+        note_html = f"<small>{esc(note)}</small>" if note else ""
+        price_html = (
+            f'<a class="feature__price feature__price--link" href="{esc(event["ticket_url"])}" '
+            f'target="_blank" rel="noopener" data-outbound="ticket" data-event-id="{esc(event["slug"])}">'
+            f"Ver precio{note_html}</a>"
+        )
+    else:
+        price_html = f'<p class="feature__price feature__price--dim">{NO_PRICE_LABEL}</p>'
     actions = []
     if event.get("ticket_url"):
         actions.append(
@@ -2045,8 +2119,18 @@ def render_rail_card(event: dict) -> str:
             value, note = price
             note_html = f"<small>{esc(note)}</small>" if note else ""
             price_html = f'<span class="rail-card__price">{esc(value)}{note_html}</span>'
+        elif event.get("ticket_url"):
+            note = price_note(event)
+            note_html = f"<small>{esc(note)}</small>" if note else ""
+            price_html = (
+                f'<a class="rail-card__price rail-card__price--link" href="{esc(event["ticket_url"])}" '
+                f'target="_blank" rel="noopener" data-outbound="ticket" data-event-id="{esc(event["slug"])}">'
+                f"Ver precio{note_html}</a>"
+            )
         else:
-            price_html = '<span class="rail-card__price rail-card__price--dim">Consultar</span>'
+            price_html = (
+                f'<span class="rail-card__price rail-card__price--dim">{NO_PRICE_LABEL}</span>'
+            )
     if event.get("ticket_url"):
         action = (
             f'<a class="rail-card__cta" href="{esc(event["ticket_url"])}" target="_blank" rel="noopener" '
@@ -2201,11 +2285,20 @@ def render_row_details(event: dict) -> str:
         facts.append(f"<p><b>Fuente:</b> {esc(labels)}</p>")
     actions = []
     if event.get("ticket_url"):
-        host = ticket_host(event["ticket_url"])
-        label = f"Comprar en {host}" if host else "Comprar"
+        # S1: the button names the seller, not the raw host; `sale_name` falls
+        # back to the host only when the pipeline knows no seller.
+        name = sale_name(event)
+        label = f"Comprar en {name}" if name else "Comprar"
         actions.append(
             f'<a class="btn btn--primary" href="{esc(event["ticket_url"])}" target="_blank" rel="noopener" '
             f'data-outbound="ticket" data-event-id="{esc(event["slug"])}">{esc(label)} ↗</a>'
+        )
+    elif event.get("primary_url"):
+        # S3b: a link to the original listing, never a read. The competitor
+        # that revealed it stays unnamed.
+        actions.append(
+            f'<a class="btn btn--ghost" href="{esc(event["primary_url"])}" target="_blank" rel="noopener">'
+            f"Ver en {esc(event["primary_label"])} ↗</a>"
         )
     if event.get("address"):
         actions.append(
@@ -2237,9 +2330,23 @@ def render_row(event: dict, today: date, big: bool = False) -> str:
             note = sale
         note_html = f"<small>{esc(note)}</small>" if note else ""
         price_html = f'<span class="row__price">{esc(value)}{note_html}</span>'
+    elif event.get("ticket_url"):
+        # S1: a buy link never sits next to a "Consultar". The price cell opens
+        # the same ticket page and names where the price lives.
+        note = price_note(event)
+        note_html = f"<small>{esc(note)}</small>" if note else ""
+        price_html = (
+            f'<a class="row__price row__price--link" href="{esc(event["ticket_url"])}" target="_blank" '
+            f'rel="noopener" data-outbound="ticket" data-event-id="{slug}">'
+            f"Ver precio{note_html}</a>"
+        )
     else:
-        note = sale or ("según la fuente" if event.get("source_url") else "en puerta")
-        price_html = f'<span class="row__price row__price--dim">Consultar<small>{esc(note)}</small></span>'
+        # S2: no price is stated as such; "en puerta" only when the source says it.
+        note = sale or ("según la fuente" if event.get("source_url") else None)
+        note_html = f"<small>{esc(note)}</small>" if note else ""
+        price_html = (
+            f'<span class="row__price row__price--dim">{NO_PRICE_LABEL}{note_html}</span>'
+        )
 
     if event.get("ticket_url"):
         cta = (
@@ -2257,11 +2364,12 @@ def render_row(event: dict, today: date, big: bool = False) -> str:
         time_html = '<b class="row__time--none">—</b>'
     venue = esc(event["venue_name"])
     address = f'<i>·</i>{esc(event["address"])}' if event.get("address") else ""
-    # The seller only earns a second line when there is a link to buy from:
-    # otherwise the price already carries the sale hint.
+    # The seller only earns a second line when the price cell does not already
+    # name it: a row with a buy link but no price says "en Bombo" under the
+    # price, so the meta line would repeat it.
     sale_html = (
         f'<span class="row__sale">{esc(sale)}</span>'
-        if event.get("ticket_url") and sale
+        if event.get("ticket_url") and sale and price
         else ""
     )
     attrs = (
