@@ -81,11 +81,11 @@
   "totals": {
     "raw": 758,
     "normalized": 756,
-    "unique": 405
+    "unique": 406
   },
   "duplicates": {
     "clusters": 206,
-    "events_in_clusters": 557
+    "events_in_clusters": 556
   },
   "occurrences": {
     "multi_date_events": 18,

@@ -1,8 +1,8 @@
 {
   "total_normalized": 756,
-  "unique_events": 405,
+  "unique_events": 406,
   "duplicate_clusters": 206,
-  "events_in_clusters": 557,
+  "events_in_clusters": 556,
   "clusters": [
     {
       "venue": "mute-club-de-mar",
@@ -14194,33 +14194,6 @@
         },
         {
           "source": "quehacemos",
-          "source_event_id": "81364",
-          "title": "Miguelle and Tons",
-          "venue_name": "UMN",
-          "venue_raw": "UMN, Av. de los Trabajadores 4044, B7600 Mar del Plata, Provincia de Buenos Aires",
-          "date_start": "2027-01-22",
-          "date_end": "2027-01-22",
-          "occurrences": [
-            "2027-01-22"
-          ],
-          "recurrence_unknown": false,
-          "multi_date_incomplete": false,
-          "time": null,
-          "is_free": null,
-          "price_text": null,
-          "price_min": null,
-          "currency": null,
-          "ticket_url": null,
-          "seller": null,
-          "image_url": "https://allmusicparties.com/api/media/file/ALLMusicParties%20-%20La%20Juanita%20Mar%20del%20Plata-1044x1294.png",
-          "venue_url": null,
-          "city": "Mar del Plata",
-          "raw_url": "https://allmusicparties.com/es/evento/miguelle-and-tons-umn-mar-del-plata",
-          "collected_at": "2026-12-12T15:30:09+00:00",
-          "category": null
-        },
-        {
-          "source": "quehacemos",
           "source_event_id": "83124",
           "title": "La Juanita - Mar del Plata",
           "venue_name": "UMANO",
@@ -14293,12 +14266,6 @@
           "a": "quehacemos:83124",
           "b": "dogma:kV4GG8mYwVCo",
           "kind": "title_fuzzy",
-          "score": 100.0
-        },
-        {
-          "a": "quehacemos:81364",
-          "b": "dogma:kV4GG8mYwVCo",
-          "kind": "title_artist_only",
           "score": 100.0
         },
         {
