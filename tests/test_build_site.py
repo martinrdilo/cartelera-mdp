@@ -524,7 +524,8 @@ class TestTicketLinkSelection:
         )
         event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
         row = build_site.render_row(event, SNAPSHOT_TODAY)
-        assert "Consultar" in row
+        # S2: no price is stated as such, never as "en puerta".
+        assert "Sin info de precio" in row
         assert "según la fuente" in row
 
     def test_row_without_price_shows_the_sale_channel(self):
@@ -593,7 +594,8 @@ class TestTicketLinkSelection:
         assert "Fuente:</b> Articket" in details
         assert 'class="btn btn--source"' not in details
         assert details.count('href="https://articket.com.ar/AN-ESPIL/"') == 1
-        assert "Comprar en articket.com.ar" in details
+        # S1: the button names the seller, not the raw host.
+        assert "Comprar en Articket ↗" in details
 
     def test_source_differing_from_the_buy_page_stays_a_link(self):
         # PRESERVE: two different URLs are two affordances, not a duplicate.
@@ -2836,7 +2838,7 @@ class TestCompetitorAggregators:
         details = build_site.render_row_details(event)
         assert "Cual Pinta" not in details
         assert "cualpinta.com" not in details
-        assert "Comprar en cultutickets.com" in details
+        assert "Comprar en CultuTickets" in details
 
     def test_competitor_only_event_keeps_the_buy_link_but_never_names_the_competitor(self):
         member = make_member(
@@ -2850,7 +2852,7 @@ class TestCompetitorAggregators:
         assert "Cual Pinta" not in details
         assert "cualpinta.com" not in details
         assert "Fuente:" not in details
-        assert "Comprar en cultutickets.com" in details
+        assert "Comprar en CultuTickets" in details
 
     def test_competitor_page_pointing_at_a_seller_is_not_the_fuente(self):
         # quehacemos stores the seller page as raw_url: still its listing.
@@ -2861,7 +2863,7 @@ class TestCompetitorAggregators:
         assert event["source_name"] is None
         details = build_site.render_row_details(event)
         assert "Qué Hacemos" not in details
-        assert "Comprar en cultutickets.com" in details
+        assert "Comprar en CultuTickets" in details
 
     def test_competitor_only_event_without_a_link_names_no_source(self):
         member = make_member(
@@ -3116,3 +3118,172 @@ def test_a_pointer_source_never_names_the_seller():
     event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
     assert event["seller"] is None
     assert "Dogma" not in build_site.render_row_details(event)
+
+
+class TestHonestPriceAndDirectCta:
+    """S1/S2: a known buy link is the CTA on every surface, and an unknown
+    price never invents a sale channel ("en puerta") nor says "Consultar"."""
+
+    BOMBO = "https://wearebombo.app.link/phcIE59e47b"
+
+    def massano(self):
+        # The reported case: MASSANO & KEVIN DE VRIES at MUTE, 23/01, Bombo.
+        member = make_member(
+            "bombo",
+            title="MASSANO & KEVIN DE VRIES at MUTE",
+            venue_name="Mute Club de Mar",
+            ticket_url=self.BOMBO,
+            seller="Bombo",
+            price_text="en venta en aplicación Bombo",
+        )
+        return build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+
+    def thin(self):
+        # No price, no seller and no link: the row has nothing to claim.
+        member = make_member("municipal", raw_url=None, price_text=None, seller=None)
+        return build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+
+    def test_row_with_a_ticket_link_never_says_consultar(self):
+        row = build_site.render_row(self.massano(), SNAPSHOT_TODAY)
+        assert "Consultar" not in row
+        assert 'class="row__price row__price--link"' in row
+        assert "Ver precio" in row
+        assert "<small>en Bombo</small>" in row
+        # The price cell and the Entradas CTA open the same ticket page.
+        assert f'<a class="row__price row__price--link" href="{self.BOMBO}"' in row
+        assert f'<a class="row__cta row__cta--buy" href="{self.BOMBO}"' in row
+
+    def test_rail_card_with_a_ticket_link_never_says_consultar(self):
+        card = build_site.render_rail_card(self.massano())
+        assert "Consultar" not in card
+        assert 'class="rail-card__price rail-card__price--link"' in card
+        assert "Ver precio" in card
+        assert "<small>en Bombo</small>" in card
+        assert card.count(f'href="{self.BOMBO}"') == 2
+
+    def test_hero_with_a_ticket_link_never_says_consultar(self):
+        slide = build_site.render_featured_slide(self.massano())
+        assert "Consultar" not in slide
+        assert 'class="feature__price feature__price--link"' in slide
+        assert "Ver precio" in slide
+        assert "<small>en Bombo</small>" in slide
+        assert slide.count(f'href="{self.BOMBO}"') == 2
+
+    def test_detail_buy_button_names_the_seller_not_the_host(self):
+        details = build_site.render_row_details(self.massano())
+        assert "Comprar en Bombo ↗" in details
+        assert "Comprar en wearebombo.app.link" not in details
+        # PRESERVE: without a known seller the raw host is still named.
+        member = make_member(
+            "articket",
+            ticket_url="https://publico.alternativateatral.com/entradas93748-pasajero-en-transito",
+            seller=None,
+        )
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        assert event["seller"] is None
+        assert "Comprar en publico.alternativateatral.com ↗" in build_site.render_row_details(event)
+
+    def test_a_known_price_is_still_a_price_on_every_surface(self):
+        # PRESERVE: only the unknown-price cell changes.
+        member = make_member(
+            "articket",
+            ticket_url="https://articket.com.ar/AN-ESPIL/",
+            seller="Articket",
+            price_min=12000,
+            price_text="$12000",
+        )
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        for html in (
+            build_site.render_row(event, SNAPSHOT_TODAY),
+            build_site.render_rail_card(event),
+            build_site.render_featured_slide(event),
+        ):
+            assert "$12.000" in html
+            assert "Ver precio" not in html
+            assert "Sin info de precio" not in html
+
+    def test_row_without_price_seller_or_link_says_no_price_info(self):
+        row = build_site.render_row(self.thin(), SNAPSHOT_TODAY)
+        assert "Sin info de precio" in row
+        assert "Consultar" not in row
+        assert "puerta" not in row.casefold()
+
+    def test_rail_card_without_price_says_no_price_info(self):
+        card = build_site.render_rail_card(self.thin())
+        assert "Sin info de precio" in card
+        assert "Consultar" not in card
+        assert "puerta" not in card.casefold()
+
+    def test_hero_without_price_says_no_price_info(self):
+        slide = build_site.render_featured_slide(self.thin())
+        assert "Sin info de precio" in slide
+        assert "Consultar" not in slide
+        assert "puerta" not in slide.casefold()
+
+    def test_en_puerta_survives_only_when_the_source_says_it(self):
+        member = make_member("municipal", raw_url=None, seller=None, price_text="Sólo en puerta")
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        row = build_site.render_row(event, SNAPSHOT_TODAY)
+        assert "Sin info de precio" in row
+        assert "<small>En puerta</small>" in row
+
+
+class TestPrimarySourceLink:
+    """S3(b): a competitor's upstream listing is a link for the thin events.
+
+    Qué Hacemos stores the primary page in `raw_url`; the site only links it
+    («Ver en Bandsintown»), never reads it, and never names the competitor.
+    """
+
+    VICTOR = "https://www.bandsintown.com/e/109135616-victor-ruiz-at-el-destino"
+    SANTIAGO = "https://www.bandsintown.com/e/109218742-santiago-molina-at-casa-chasqui"
+
+    @pytest.mark.parametrize("raw_url", [VICTOR, SANTIAGO])
+    def test_a_thin_quehacemos_event_links_its_primary_source(self, raw_url):
+        member = make_member(
+            "quehacemos", title="Victor Ruiz", venue_name="El destino", raw_url=raw_url
+        )
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        assert event["primary_url"] == raw_url
+        details = build_site.render_row_details(event)
+        assert f'href="{raw_url}"' in details
+        assert "Ver en Bandsintown ↗" in details
+        assert "Qué Hacemos" not in details
+        assert "Fuente:" not in details
+        assert "Comprar" not in details
+
+    def test_an_unmapped_primary_host_prints_its_host(self):
+        member = make_member("quehacemos", raw_url="https://www.example.com/evento/x")
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        details = build_site.render_row_details(event)
+        assert "Ver en example.com ↗" in details
+
+    def test_a_ticket_link_keeps_the_buy_cta_and_drops_the_extra_link(self):
+        member = make_member(
+            "quehacemos",
+            raw_url=self.VICTOR,
+            ticket_url="https://cultutickets.com/LOS-BONYS/",
+            seller="CultuTickets",
+        )
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        assert event["primary_url"] is None
+        details = build_site.render_row_details(event)
+        assert "Ver en Bandsintown" not in details
+        assert "Comprar en CultuTickets" in details
+
+    @pytest.mark.parametrize(
+        "source,raw_url",
+        [
+            # Each competitor's own ficha is not a primary source of the show.
+            ("cualpinta", "https://www.cualpinta.com/mar-del-plata/eventos/victor-ruiz"),
+            ("elevenflow", "https://elevenflow.app/recitales-en-mar-del-plata/victor-ruiz"),
+            ("quehacemos", "https://api.quehacemos.com.ar/api/v1/events/78266"),
+            # A pointer agenda's ficha only reveals the seller page.
+            ("dogma", "https://getdogma.app/web/event/HzaWnuRsdyzB"),
+        ],
+    )
+    def test_a_competitors_own_page_is_never_a_primary_link(self, source, raw_url):
+        member = make_member(source, raw_url=raw_url)
+        event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
+        assert event["primary_url"] is None
+        assert "Ver en" not in build_site.render_row_details(event)

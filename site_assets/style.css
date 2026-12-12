@@ -1007,6 +1007,14 @@ img { max-width: 100%; }
   color: var(--dim);
 }
 .feature__price--free { color: var(--foam); }
+.feature__price--dim { color: var(--dim); font-size: 0.86rem; font-weight: 600; }
+.feature__price--link {
+  display: inline-block;
+  color: var(--coral-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.feature__price--link:hover { color: var(--coral); }
 
 .featured__foot {
   display: flex;
@@ -1256,7 +1264,15 @@ img { max-width: 100%; }
   color: var(--dim);
 }
 .rail-card__price--free { color: var(--foam); }
-.rail-card__price--dim { color: var(--dim); font-size: 0.76rem; }
+.rail-card__price--dim { color: var(--dim); font-size: 0.76rem; white-space: normal; }
+.rail-card__price--link {
+  display: inline-block;
+  color: var(--coral-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: normal;
+}
+.rail-card__price--link:hover { color: var(--coral); }
 .rail-card__cta {
   display: inline-flex;
   align-items: center;
@@ -1576,7 +1592,15 @@ img { max-width: 100%; }
   text-align: right;
 }
 .row__price--free { color: var(--foam); }
-.row__price--dim { color: var(--dim); font-weight: 500; }
+.row__price--dim { color: var(--dim); font-weight: 500; white-space: normal; }
+.row__price--link {
+  display: inline-block;
+  color: var(--coral-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: normal;
+}
+.row__price--link:hover { color: var(--coral); }
 
 .row__cta {
   display: inline-flex;
