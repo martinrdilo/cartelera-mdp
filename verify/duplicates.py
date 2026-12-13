@@ -9,15 +9,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 # Module handle for the rule lib.dedupe owns: the verifier looks it up by name
 # at call time instead of binding a copy, so a change there reaches both paths.
 from lib import dedupe
 from lib.dedupe import (
-    canonical_seller_id,
-    extract_slug,
+    event_record_identity,
     normalize_text,
     occurrences_of,
     series_prefix_conflict,
@@ -85,12 +84,21 @@ def _rows_compatible_by_known_dates(first_row, second_row) -> bool:
 
 
 def _slug_findings(events, cluster_of) -> list[Finding]:
+    """One event page in two clusters, on nights the date cannot explain.
+
+    The page identity is `lib.dedupe`'s (`_event_pages`): the seller's own
+    event id when it has one, else the readable slug, plus the record a source
+    names in the page it publishes. So a row whose ticket page is another
+    row's own page is judged here too: Dogma keeps the ficha at
+    `/web/event/<id>`, Qué Hacemos links it as its ticket, and Venti's
+    `/evento/<urlName>` is the event whatever organiser segment follows it
+    (S2-A).
+    """
     by_slug: dict[str, dict[str, dict]] = defaultdict(dict)
     for event in events:
         row = event_dict(event)
-        slug = extract_slug(row.get("ticket_url"))
-        if slug:
-            by_slug[slug][event_ref(event)] = row
+        for page, _kind in dedupe._event_pages(_as_event(row)):
+            by_slug[page][event_ref(event)] = row
 
     findings = []
     for slug, rows in sorted(by_slug.items()):
@@ -195,45 +203,27 @@ def find_candidates(normalized, deduped, threshold: float = DEFAULT_THRESHOLD) -
 # S4(a): the rows the site publishes, judged as the visitor sees them.
 # ---------------------------------------------------------------------------
 
-# A function that starts between 00:00 and 05:59 belongs to the previous
-# night's party (S2 class A): the calendar date the seller writes is not the
-# night the visitor plans for.
-NIGHT_CUTOFF_MINUTES = 6 * 60
+# The night rule belongs to `lib.dedupe` (`night_date`, `_nights_match`): the
+# guard hands it the published row as an `Event` instead of restating the
+# cut-off, so a change there reaches both paths at once.
+def _site_event(row) -> Event:
+    """The published row as an `Event`, so the night rule has one owner.
 
-
-def _site_start_minutes(row):
-    """Minutes since midnight for a site row's start time, None when absent."""
-    value = row.get("time")
-    if not value or ":" not in value:
-        return None
-    hour, minute = value.split(":", 1)
-    try:
-        return int(hour) * 60 + int(minute)
-    except ValueError:
-        return None
-
-
-def _site_night(day, row) -> date:
-    """The night a function belongs to, from its date and start time."""
-    parsed = date.fromisoformat(day)
-    minutes = _site_start_minutes(row)
-    if minutes is not None and minutes < NIGHT_CUTOFF_MINUTES:
-        return parsed - timedelta(days=1)
-    return parsed
-
-
-def _site_nights(row) -> set[date]:
-    return {_site_night(day, row) for day in row.get("dates") or []}
-
-
-def _site_date_gap(first_row, second_row):
-    """Smallest distance in days between the two rows' sessions, else None."""
-    gaps = [
-        abs((date.fromisoformat(left) - date.fromisoformat(right)).days)
-        for left in first_row.get("dates") or []
-        for right in second_row.get("dates") or []
-    ]
-    return min(gaps) if gaps else None
+    The row's sources are its publisher for the rule's own-calendar clause: a
+    published row is a merge of sources, so two rows with the same source set
+    are one publisher's calendar, and any other pair is cross-source.
+    """
+    days = [day for day in row.get("dates") or []]
+    publishers = "|".join(sorted(row.get("sources") or []))
+    return Event(
+        source=publishers or row.get("source_name") or "",
+        source_event_id=row.get("slug") or "",
+        title=_visible_title(row),
+        venue_name=row.get("venue_name") or "",
+        date_start=days[0] if days else None,
+        occurrences=days,
+        time=row.get("time"),
+    )
 
 
 def _visible_title(row) -> str:
@@ -276,50 +266,68 @@ def _same_room(first_row, second_row, resolved_ids: set[str]) -> bool:
     return bool(_venue_tokens(first_row) & _venue_tokens(second_row))
 
 
-def _separate_functions(first_row, second_row) -> bool:
+def _separate_functions(first_event, second_event) -> bool:
     """Two published functions of one seller page, not a duplicate.
 
     Sellers reuse one page for every function of a show. Known times on
-    nights that never meet prove two cards; a night crossing (01:00 belongs
-    to the night before) or an unknown time leaves the pair suspect.
+    nights that never meet prove two cards (`lib.dedupe._nights_match`, the
+    one night rule); an unknown time leaves the pair suspect.
     """
-    if _site_start_minutes(first_row) is None or _site_start_minutes(second_row) is None:
+    if (
+        dedupe._minutes_of_day(first_event.time) is None
+        or dedupe._minutes_of_day(second_event.time) is None
+    ):
         return False
-    first, second = _site_nights(first_row), _site_nights(second_row)
-    return bool(first) and bool(second) and not (first & second)
+    return not dedupe._nights_match(first_event, second_event)
+
+
+def _row_event_records(row) -> set[str]:
+    """The event records the row's own pages name.
+
+    The ticket page ("Comprar") and the page the row publishes as its source
+    ("Fuente"): Dogma publishes the ficha and Qué Hacemos links that page as
+    its ticket, so a row whose ticket page is another row's own page is that
+    row's event.
+    """
+    return {
+        record
+        for record in (
+            event_record_identity(row.get("ticket_url")),
+            event_record_identity(row.get("source_url")),
+        )
+        if record
+    }
 
 
 def _site_pair_reasons(first_row, second_row, resolved_ids: set[str]) -> list[dict]:
     """Every S4(a) signal that makes two published rows one show."""
     reasons = []
-    first_id = canonical_seller_id(first_row.get("ticket_url"))
-    second_id = canonical_seller_id(second_row.get("ticket_url"))
-    if first_id and first_id == second_id and not _separate_functions(first_row, second_row):
-        reasons.append({"rule": "canonical_seller_id", "id": first_id})
+    first_event = _site_event(first_row)
+    second_event = _site_event(second_row)
+    shared_records = _row_event_records(first_row) & _row_event_records(second_row)
+    if shared_records and not _separate_functions(first_event, second_event):
+        reasons.append(
+            {"rule": "canonical_seller_id", "ids": sorted(shared_records)}
+        )
 
     if _same_room(first_row, second_row, resolved_ids):
-        gap = _site_date_gap(first_row, second_row)
-        starts_at_night = any(
-            minutes is not None and minutes < NIGHT_CUTOFF_MINUTES
-            for minutes in (
-                _site_start_minutes(first_row),
-                _site_start_minutes(second_row),
-            )
+        crosses = dedupe._crosses_midnight(first_event) or dedupe._crosses_midnight(
+            second_event
         )
-        if gap is not None and gap <= 1 and starts_at_night:
+        if crosses and dedupe._nights_match(first_event, second_event):
             shared = _visible_tokens(first_row) & _visible_tokens(second_row)
             if shared:
                 reasons.append(
-                    {"rule": "night_crossing", "tokens": sorted(shared), "gap_days": gap}
+                    {"rule": "night_crossing", "tokens": sorted(shared)}
                 )
 
     first_title = _visible_title_key(first_row)
     second_title = _visible_title_key(second_row)
     if first_title and first_title == second_title:
-        shared_nights = _site_nights(first_row) & _site_nights(second_row)
-        if shared_nights:
+        nights = dedupe._exact_nights(first_event) | dedupe._exact_nights(second_event)
+        if nights and dedupe._nights_match(first_event, second_event):
             reasons.append(
-                {"rule": "same_night_title", "night": min(shared_nights).isoformat()}
+                {"rule": "same_night_title", "night": min(nights).isoformat()}
             )
     return reasons
 

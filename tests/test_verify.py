@@ -283,6 +283,59 @@ def test_duplicate_slug_across_clusters_is_an_error():
     assert "duplicates.slug_across_clusters" in refs(findings, "error")
 
 
+def test_a_ticket_page_that_is_another_rows_own_page_is_an_error():
+    # S2-A identity edge: Dogma publishes the ficha at `/web/event/<id>` and
+    # Qué Hacemos links that page as its ticket, so the two rows name one
+    # event record even though their `ticket_url`s differ.
+    agenda = make_event(
+        source="quehacemos",
+        source_event_id="74223",
+        ticket_url="https://getdogma.app/web/event/jhKVM8zbwhnK",
+        raw_url="https://getdogma.app/web/event/jhKVM8zbwhnK",
+    )
+    dogma = make_event(
+        source="dogma",
+        source_event_id="jhKVM8zbwhnK",
+        ticket_url="https://wearebombo.app.link/YS7BN01TD7b",
+        raw_url="https://getdogma.app/web/event/jhKVM8zbwhnK",
+    )
+    cluster_one = make_cluster(agenda)
+    cluster_two = make_cluster(dogma)
+    events = cluster_one["events"] + cluster_two["events"]
+    findings = duplicates.find_candidates(
+        events, make_deduped(events, [cluster_one, cluster_two])
+    )
+    assert "duplicates.slug_across_clusters" in refs(findings, "error")
+
+
+def test_a_venti_page_is_the_event_not_the_organiser_segment():
+    # The same identity on a Venti page: Dogma links `/evento/<event>/umano`
+    # and Venti publishes `/evento/<event>`, one event.
+    venti_row = make_event(
+        source="venti",
+        source_event_id="12462",
+        ticket_url=(
+            "https://venti.live/evento/umano-x-nomade-summer-opening-s-bado-26-12"
+        ),
+    )
+    dogma = make_event(
+        source="dogma",
+        source_event_id="WbITULctflup",
+        ticket_url=(
+            "https://venti.live/evento/"
+            "umano-x-nomade-summer-opening-s-bado-26-12/umano"
+        ),
+        raw_url="https://getdogma.app/web/event/WbITULctflup",
+    )
+    cluster_one = make_cluster(venti_row)
+    cluster_two = make_cluster(dogma)
+    events = cluster_one["events"] + cluster_two["events"]
+    findings = duplicates.find_candidates(
+        events, make_deduped(events, [cluster_one, cluster_two])
+    )
+    assert "duplicates.slug_across_clusters" in refs(findings, "error")
+
+
 def test_slug_across_clusters_on_disjoint_dates_is_not_an_error():
     # Sellers reuse one ticket page for every function of a show: Club TRI's
     # Cumbia Grande page served the 19/12 and the 22/11 night. Dedupe splits
@@ -682,6 +735,58 @@ def test_site_rows_one_day_gap_is_in_scope_and_two_days_is_not(tmp_path):
     assert site_findings(tmp_path / "two-days", [late, two_days]) == []
 
 
+def test_site_rows_reads_midnight_as_a_placeholder_between_two_nights(tmp_path):
+    # R1-002: two 00:00 rows on consecutive dates share the calendar date
+    # between them but never one night; the same placeholder does name the
+    # night of a timed row of its own date (the guard asks the dedupe rule).
+    def pair(second_source, second_day, second_time, second_title="Cachengue Fest"):
+        return [
+            site_row(
+                "passline", "p1", "Cachengue Fest", "La Carpa", "2027-01-02",
+                "00:00",
+            ),
+            site_row(
+                second_source, "p2", second_title, "La Carpa", second_day,
+                second_time,
+            ),
+        ]
+
+    assert site_findings(
+        tmp_path / "two-midnights", pair("venti", "2027-01-03", "00:00")
+    ) == []
+    assert site_findings(
+        tmp_path / "same-source", pair("passline", "2027-01-03", "00:00")
+    ) == []
+    assert site_rule_names(
+        site_findings(
+            tmp_path / "evening",
+            pair("venti", "2027-01-02", "23:30", "Cachengue Fiesta"),
+        )
+    ) == ["night_crossing"]
+
+
+def test_site_rows_reads_a_venti_page_as_its_event_not_the_organiser(tmp_path):
+    # S2-A: Dogma links Venti's event with the organiser appended; the event
+    # is the segment after `/evento/`, so both rows publish one Venti event.
+    venti_row = site_row(
+        "venti", "12462", "UMANO X NOMADE | summer opening sábado 26/12",
+        "Horizonte Club de Playa", "2026-12-26", "23:00",
+        ticket_url=(
+            "https://venti.live/evento/umano-x-nomade-summer-opening-s-bado-26-12"
+        ),
+    )
+    dogma_row = site_row(
+        "dogma", "WbITULctflup", "Nómade 26/12",
+        "Balneario Horizonte Del Sol", "2026-12-26", "23:00",
+        ticket_url=(
+            "https://venti.live/evento/"
+            "umano-x-nomade-summer-opening-s-bado-26-12/umano"
+        ),
+    )
+    findings = site_findings(tmp_path, [venti_row, dogma_row])
+    assert site_rule_names(findings) == ["canonical_seller_id"]
+
+
 def test_site_rows_flags_an_identical_title_on_the_same_night_across_venues(tmp_path):
     # S2 class B: the municipal agenda spells the room "radio-city" and
     # Eleven Flow "teatro roxy centro de arte"; the title is identical.
@@ -842,9 +947,12 @@ def test_cli_duplicates_exits_one_on_a_site_row_error(tmp_path, capsys):
     data_dir = write_site_snapshot(tmp_path, MISS_MONIQUE)
     assert cli.main(["duplicates", "--json", "--data-dir", str(data_dir)]) == 1
     payload = json.loads(capsys.readouterr().out)
-    assert payload["summary"]["errors"] == 1
-    finding = payload["findings"][0]
-    assert finding["check"] == "duplicates.site_rows"
+    # Both layers see the pair: one Bombo event in two groups (the page
+    # identity, `duplicates.slug_across_clusters`) and two published rows.
+    assert payload["summary"]["errors"] == 2
+    finding = [
+        item for item in payload["findings"] if item["check"] == "duplicates.site_rows"
+    ][0]
     assert finding["severity"] == "error"
 
 

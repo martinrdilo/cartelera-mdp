@@ -169,6 +169,17 @@ class TestExtractSlug:
             "www.ticketek.com.ar:abel-pintos"
         )
 
+    def test_venti_event_survives_the_organiser_segment(self):
+        # Venti appends the organiser to its event page; the event is the
+        # segment after `/evento/`, the same one `collectors/venti.py` builds
+        # from the record's own `urlName`.
+        assert extract_slug(
+            "https://venti.live/evento/umano-x-nomade-summer-opening-s-bado-26-12/umano"
+        ) == "venti.live:umano-x-nomade-summer-opening-s-bado-26-12"
+        assert extract_slug(
+            "https://venti.live/evento/umano-x-nomade-summer-opening-s-bado-26-12"
+        ) == "venti.live:umano-x-nomade-summer-opening-s-bado-26-12"
+
     def test_instagram_is_not_a_ticket_slug(self):
         assert extract_slug("https://www.instagram.com/p/Dd7bsectNjW/") is None
 
@@ -2156,6 +2167,92 @@ class TestUndatedEvents:
         assert [sorted(e["source_event_id"] for e in c["events"]) for c in clusters] == [["a1", "m1"]]
 
 
+class TestEventRecordEdge:
+    """S2-A: a page that names one event record is that event.
+
+    Dogma publishes the ficha (`/web/event/<id>`) and Qué Hacemos links that
+    page as its own `ticket_url`, so the two rows name one event even when the
+    venue string differs and no title rule can see the pair.
+    """
+
+    def agenda_row(self, **overrides):
+        fields = dict(
+            title="CAMELPHAT",
+            venue="Mute, Ruta Provincial 11",
+            date_start="2027-01-09",
+            event_id="74223",
+            occurrences=["2027-01-09"],
+            venue_raw="Mute, Ruta Provincial 11",
+            ticket_url="https://getdogma.app/web/event/jhKVM8zbwhnK",
+        )
+        fields.update(overrides)
+        return make_event("quehacemos", **fields)
+
+    def dogma_row(self, **overrides):
+        fields = dict(
+            title="CAMELPHAT VOLKODER, SON OF SON",
+            venue="Ruta Provincial 11",
+            date_start="2027-01-09",
+            event_id="jhKVM8zbwhnK",
+            occurrences=["2027-01-09"],
+            venue_raw="Ruta Provincial 11, Mar del Plata",
+            time="23:00",
+            ticket_url="https://wearebombo.app.link/YS7BN01TD7b",
+            raw_url="https://getdogma.app/web/event/jhKVM8zbwhnK",
+        )
+        fields.update(overrides)
+        return make_event("dogma", **fields)
+
+    def test_the_ficha_and_the_row_that_links_it_join(self):
+        # The Camelphat night: the agenda rows holds the Dogma page as its
+        # ticket, the Dogma row publishes that page, and their venue strings
+        # never meet as one room.
+        cluster = only_cluster([self.agenda_row(), self.dogma_row()])
+        assert any(pair["kind"] == "event_record" for pair in cluster["pairs"])
+
+    def test_one_record_on_two_nights_is_two_functions(self):
+        # Sellers reuse one ficha for every function: the record identity still
+        # needs one night (S3).
+        assert cluster_events(
+            [self.agenda_row(), self.dogma_row(occurrences=["2027-01-16"], date_start="2027-01-16")]
+        ) == []
+
+    def test_a_venti_page_is_its_event_not_the_organiser(self):
+        # The same identity on the ticket side: Dogma links Venti's event with
+        # the organiser appended (`/evento/<event>/umano`), and the event is
+        # the segment after `/evento/`, so both rows name one Venti event.
+        venti_row = make_event(
+            "venti",
+            "UMANO X NOMADE | summer opening | sábado 26/12",
+            "Horizonte Club de Playa",
+            "2026-12-26",
+            event_id="12462",
+            occurrences=["2026-12-26"],
+            time="23:00",
+            ticket_url=(
+                "https://venti.live/evento/"
+                "umano-x-nomade-summer-opening-s-bado-26-12"
+            ),
+        )
+        dogma_row = make_event(
+            "dogma",
+            "Nómade",
+            "Balneario Horizonte Del Sol",
+            "2026-12-26",
+            event_id="WbITULctflup",
+            occurrences=["2026-12-26"],
+            time="23:00",
+            venue_raw="Balneario Horizonte Del Sol, Mar del Plata",
+            raw_url="https://getdogma.app/web/event/WbITULctflup",
+            ticket_url=(
+                "https://venti.live/evento/"
+                "umano-x-nomade-summer-opening-s-bado-26-12/umano"
+            ),
+        )
+        cluster = only_cluster([venti_row, dogma_row])
+        assert any(pair["kind"] == "ticket_slug" for pair in cluster["pairs"])
+
+
 class TestOperatingNight:
     """S2-A: a function that starts after midnight belongs to the night before.
 
@@ -2441,6 +2538,76 @@ class TestOperatingNight:
             event_id="v1", occurrences=["2027-01-02"], time="05:59",
         )
         assert len(cluster_events([late, early])) == 1
+
+    def test_two_midnight_placeholders_on_consecutive_nights_stay_apart(self):
+        # R1-002: 00:00 is a placeholder for "that night", so a 00:00 row on D
+        # and one on D+1 both name the date between them and would merge by
+        # sharing it. Only a row with a real time (or no time) may read the
+        # ambiguity; two placeholders match on their own date alone, same
+        # source or not.
+        def pair(second_source):
+            return [
+                make_event(
+                    "municipal", "Cachengue Fest", "La Carpa", "2027-01-02",
+                    event_id="m1", occurrences=["2027-01-02"], time="00:00",
+                ),
+                make_event(
+                    second_source, "Cachengue Fest", "LA CARPA", "2027-01-03",
+                    event_id="m2", occurrences=["2027-01-03"], time="00:00",
+                ),
+            ]
+
+        assert cluster_events(pair("venti")) == []
+        assert cluster_events(pair("municipal")) == []
+
+    def test_a_midnight_placeholder_reads_the_night_of_a_timed_row(self):
+        # The other half of that rule: the placeholder may mean the night of
+        # its own date, which the evening row of that date names.
+        placeholder = make_event(
+            "municipal", "Cachengue Fest", "La Carpa", "2027-01-07",
+            event_id="m1", occurrences=["2027-01-07"], time="00:00",
+        )
+        evening = make_event(
+            "venti", "Cachengue Fest", "LA CARPA", "2027-01-07",
+            event_id="v1", occurrences=["2027-01-07"], time="23:30",
+        )
+        assert len(cluster_events([placeholder, evening])) == 1
+
+    def test_one_seller_keeps_its_own_calendar_exact(self):
+        # R1-003: one source writes its own calendar consistently, so its rows
+        # join on the exact night only. Its untimed row and its 01:00 row of
+        # one date are two listings, and its 00:00 and 23:00 rows of one date
+        # are two nights — the ambiguities belong to cross-source pairs.
+        untimed = make_event(
+            "quehacemos", "CAMELPHAT", "Mute", "2027-01-09",
+            event_id="q1", occurrences=["2027-01-09"],
+        )
+        crossing = make_event(
+            "quehacemos", "CAMELPHAT", "Mute", "2027-01-09",
+            event_id="q2", occurrences=["2027-01-09"], time="01:00",
+        )
+        midnight = make_event(
+            "quehacemos", "CAMELPHAT", "Mute", "2027-01-09",
+            event_id="q3", occurrences=["2027-01-09"], time="00:00",
+        )
+        evening = make_event(
+            "quehacemos", "CAMELPHAT", "Mute", "2027-01-09",
+            event_id="q4", occurrences=["2027-01-09"], time="23:00",
+        )
+        assert cluster_events([untimed, crossing]) == []
+        assert cluster_events([midnight, evening]) == []
+
+    def test_one_seller_still_joins_the_exact_same_night(self):
+        # PRESERVE: two rows of one source on one exact night still meet.
+        first = make_event(
+            "passline", "Cachengue Fest", "La Carpa", "2027-01-06",
+            event_id="p1", occurrences=["2027-01-06"], time="23:30",
+        )
+        second = make_event(
+            "passline", "Cachengue Fest", "La Carpa", "2027-01-07",
+            event_id="p2", occurrences=["2027-01-07"], time="00:15",
+        )
+        assert len(cluster_events([first, second])) == 1
 
     def test_a_crossing_function_joins_only_its_own_night(self):
         # A 01:30 function on D+2 and a 23:00 function on D are two nights
@@ -3050,6 +3217,54 @@ class TestVenueSpellingClassB:
         cluster = only_cluster([city_row, mute_row, municipal_row])
         assert len(cluster["events"]) == 3
 
+    def test_identical_titles_across_midnight_are_one_show(self):
+        # R3-003: the identity edge reads the operating night, not the
+        # calendar date the seller wrote. 23:30 on D and 00:30 on D+1 are one
+        # night at one room spelled two ways, and the identical title is the
+        # evidence; the old date bucket never put them side by side.
+        first = make_event(
+            "municipal",
+            "Faro Sessions",
+            "Faro Norte",
+            "2027-01-09",
+            event_id="1",
+            occurrences=["2027-01-09"],
+            time="23:30",
+        )
+        second = make_event(
+            "elevenflow",
+            "Faro Sessions",
+            "Microdestileria Restinga Gin - Faro Norte",
+            "2027-01-10",
+            event_id="2",
+            occurrences=["2027-01-10"],
+            time="00:30",
+        )
+        assert len(cluster_events([first, second])) == 1
+
+    def test_identical_titles_on_two_real_nights_stay_apart(self):
+        # PRESERVE: the night, not the day of slack. The same title at 23:30 on
+        # D and at 23:30 on D+1 is two parties.
+        first = make_event(
+            "municipal",
+            "Faro Sessions",
+            "Faro Norte",
+            "2027-01-09",
+            event_id="1",
+            occurrences=["2027-01-09"],
+            time="23:30",
+        )
+        second = make_event(
+            "elevenflow",
+            "Faro Sessions",
+            "Microdestileria Restinga Gin - Faro Norte",
+            "2027-01-10",
+            event_id="2",
+            occurrences=["2027-01-10"],
+            time="23:30",
+        )
+        assert cluster_events([first, second]) == []
+
 
 class TestClassBApartGuards:
     """S3: the identity edge joins one show, never two parties that read alike.
@@ -3539,6 +3754,33 @@ class TestSharedBrandClassC:
         assert len(cluster_events(pair("23:00"))) == 1  # exactly two hours
         assert cluster_events(pair("01:00")) == []  # four hours
 
+    def test_the_brand_join_needs_both_start_times(self):
+        # R2-002: a priced "Candlelight: Vivaldi" with no time and
+        # "Candlelight: Coldplay" at 21:30 on one night at the Colón are two
+        # setlists, not one show. Without both hours the only datum left is
+        # the brand, and one brand with two tails on one night is also what a
+        # series that runs several programmes looks like.
+        untimed = make_event(
+            "municipal",
+            "Candlelight: Vivaldi",
+            "Teatro Municipal Colón",
+            "2027-02-13",
+            event_id="candlelight-vivaldi",
+            occurrences=["2027-02-13"],
+            price_min=17000.0,
+        )
+        coldplay = make_event(
+            "elevenflow",
+            "Candlelight: Coldplay",
+            "Teatro Municipal Colón",
+            "2027-02-13",
+            event_id="candlelight-coldplay",
+            occurrences=["2027-02-13"],
+            time="21:30",
+            price_min=21000.0,
+        )
+        assert cluster_events([untimed, coldplay]) == []
+
     def test_prices_beyond_the_spread_stay_apart(self):
         # dedupe accepts up to four times between two sellers of one show
         # (`MAX_PRICE_RATIO`); five times contradicts one night.
@@ -3830,6 +4072,48 @@ class TestProgramLineUpClassD:
             for cluster in clusters
             for member in cluster["events"]
         } == set()
+
+    def test_a_line_up_the_identity_edge_already_joined_still_competes(self):
+        # The corpus shape of that night: the Dogma ficha of one line-up links
+        # the Venti page of the UMN night, so the page identity puts it inside
+        # the series row's cluster before this rule runs. The other line-up is
+        # still a line-up of that night, so the series row joins neither.
+        two_of_a_kind = make_event(
+            "dogma",
+            "TWO OF A KIND",
+            "Umano",
+            "2027-01-29",
+            event_id="NPltCONrjsHv",
+            occurrences=["2027-01-29"],
+            venue_raw="Umano",
+            time="23:00",
+            raw_url="https://getdogma.app/web/event/NPltCONrjsHv",
+            ticket_url=(
+                "https://venti.live/evento/"
+                "umn-electronik-vie-29-de-enero/Reasonmusicproductions"
+            ),
+        )
+        guy_j = make_event(
+            "quehacemos",
+            "Guy J B2B Guy Mantzur",
+            "UMN",
+            "2027-01-29",
+            event_id="79492",
+            occurrences=["2027-01-29"],
+            venue_raw=(
+                "UMN, Av. de los Trabajadores 4044, B7600 Mar del Plata, "
+                "Provincia de Buenos Aires"
+            ),
+        )
+        rows = self._venti_rows(["08", "15", "22", "29"]) + [two_of_a_kind, guy_j]
+        clusters = cluster_events(rows)
+        joined = {
+            member["source_event_id"]
+            for cluster in clusters
+            for member in cluster["events"]
+        }
+        assert "NPltCONrjsHv" in joined
+        assert "79492" not in joined
 
     def test_two_nights_are_not_a_program(self):
         # The threshold the rule names: the same skeleton on two nights is a
