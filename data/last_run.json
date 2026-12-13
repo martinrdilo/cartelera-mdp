@@ -1,6 +1,6 @@
 {
-  "finished_at": "2026-12-13T16:04:21+00:00",
-  "duration_seconds": 631.0,
+  "finished_at": "2026-12-13T17:59:00+00:00",
+  "duration_seconds": 621.5,
   "sources": {
     "articket": {
       "raw": 54,
@@ -35,8 +35,8 @@
       "normalized": 17
     },
     "dogma": {
-      "raw": 26,
-      "normalized": 26
+      "raw": 27,
+      "normalized": 27
     },
     "elevenflow": {
       "raw": 100,
@@ -74,13 +74,13 @@
   "stale_sources": {},
   "shrunk_sources": {},
   "totals": {
-    "raw": 723,
-    "normalized": 721,
-    "unique": 356
+    "raw": 724,
+    "normalized": 722,
+    "unique": 353
   },
   "duplicates": {
-    "clusters": 197,
-    "events_in_clusters": 562
+    "clusters": 195,
+    "events_in_clusters": 564
   },
   "occurrences": {
     "multi_date_events": 18,
@@ -89,7 +89,7 @@
     "enriched_from_detail": 7
   },
   "venues": {
-    "resolved": 637,
+    "resolved": 638,
     "unknown": 84
   }
 }
