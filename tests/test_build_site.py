@@ -1148,17 +1148,12 @@ class TestDeterministicBuild:
         assert ids
         assert len(set(ids)) == len(ids)
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="duplicados-integral: dedupe classes A-D pending, T5 flips it",
-    )
     def test_snapshot_has_no_duplicate_rows(self):
         """S4(b): the verifier's site-row invariant over the committed snapshot.
 
         Same check the offline verifier runs (`duplicates.site_rows`), so the
-        committed data is held to the rule the build would fail on. Expected
-        to fail until T2-T4 close the dedupe classes and T5 regroups the
-        snapshot; the assertion lists every pair it finds.
+        committed data is held to the rule the build would fail on; the
+        assertion lists every pair it finds.
         """
         from verify import duplicates as verify_duplicates
 
