@@ -43,6 +43,18 @@ Strategy:
    (the municipal agenda names the party, the seller the occasion), when
    start times and prices agree. The same predicate the site guard
    (`verify.duplicates.site_row_findings`) reports as `night_crossing`.
+9. Shared brand: one room and one night are one show when both titles open
+   with the same brand and only the tail differs (“Caudillo - Homenaje a
+   Ricardo Iorio” against the night's bill), or when a cycle prefix bills the
+   other row's name at its tail (“CICLO ROCK A BUEN PUERTO - … - ULTRASAW”),
+   and the pair names a price inside the spread dedupe accepts. Genre, wrapper
+   and occasion words are never the brand; a title that names one function of
+   the show (“1er FUNCIÓN”, “19hs”) stands aside, so a series that runs
+   several programmes a night stays apart.
+10. Program row: a series the room publishes night by night (the same title
+   skeleton, weekday and date tokens removed, on three or more nights) joins
+   the only line-up row of one of those nights; with two or more line-ups
+   competing the night is ambiguous and the rule joins none.
 
 Returns clusters of >= 2 events with per-pair evidence.
 """
@@ -881,6 +893,178 @@ def _cross_venue_title_match(event_a, event_b):
     return 100.0
 
 
+# --- One brand, two tails (S2 class C) -------------------------------------
+# The municipal agenda bills a show by its headliner plus what the night is
+# ("Caudillo - Homenaje a Ricardo Iorio"); the seller bills the same night by
+# the headliner plus the rest of the bill ("CAUDILLO - PARCAS SANGRIENTAS -
+# MUTILACION NACIONAL"). One room and one night already hold (the venue gate
+# and the date gate of the caller); the shared brand is what says the two
+# bills are one show.
+
+_WEEKDAY_WORDS = {
+    "lun", "lunes", "mar", "martes", "mie", "miercoles", "jue", "jueves",
+    "vie", "viernes", "sab", "sabado", "dom", "domingo",
+}
+_MONTH_WORDS = {
+    "ene", "enero", "feb", "febrero", "abr", "abril", "may", "mayo", "jun",
+    "junio", "jul", "julio", "ago", "agosto", "sep", "sept", "set",
+    "setiembre", "septiembre", "oct", "okt", "octubre", "nov", "noviembre",
+    "dic", "diciembre",
+}
+
+# Words that name a kind of night, the occasion, or the listing itself: they
+# cannot be the brand that identifies one show (S3: two New Year's Eve parties
+# are not one party). `_TITLE_STOPWORDS` already drops the connectors, and the
+# genre/wrapper lists already hold "fiesta" and the format words.
+_GENERIC_BRAND_WORDS = (
+    set(_GENRE_WORDS)
+    | set(_NIGHT_WRAPPER_WORDS)
+    | set(_OCCASION_WORDS)
+    | _WEEKDAY_WORDS
+    | _MONTH_WORDS
+    | {"ciclo"}
+)
+
+# A decade is one brand in every spelling the sources use: "80´s", "80's",
+# "80s" and "80" all reach the token list as the digits plus an optional
+# plural, so the comparison reads the digits alone.
+_DECADE_TOKEN_RE = re.compile(r"^(\d{2})s?$")
+
+# One function of a show, not the show: an ordinal entry ("1er", "2da"), the
+# word itself ("primera función"), or the start hour written in the title
+# ("19hs", "23hs").
+_FUNCTION_TOKEN_RE = re.compile(
+    r"^(?:\d{1,2}(?:er|ra|ro|da|do|ta|to|mo|vo|no)|funcion|funciones|\d{1,2}hs?)$"
+)
+
+
+def _brand_token(event):
+    """The title's first name token, skipping the words that name a kind of night."""
+    for token in _significant_tokens(event):
+        if token in _GENERIC_BRAND_WORDS:
+            continue
+        return token
+    return None
+
+
+def _brand_key(token):
+    """One brand in every spelling: a decade keeps only its digits."""
+    match = _DECADE_TOKEN_RE.match(token)
+    return match.group(1) if match else token
+
+
+def _names_a_function(title):
+    """True when the title names one function of a show instead of the show."""
+    tokens = normalize_text(title).split()
+    return any(_FUNCTION_TOKEN_RE.match(token) for token in tokens)
+
+
+def _brand_score(event_a, event_b):
+    """Both bills open with the same brand, or None."""
+    first, second = _brand_token(event_a), _brand_token(event_b)
+    if not first or not second:
+        return None
+    score = fuzz.ratio(_brand_key(first), _brand_key(second))
+    return round(float(score), 1) if score >= 90 else None
+
+
+def _start_and_price_hold(event_a, event_b):
+    """Class C's own guards: one night's start window and one price spread.
+
+    The premise of the rule is a *sale* listing: the seller bills one night and
+    an agenda names it. A price is what makes a row that listing, and every
+    pair of the corpus that this rule joins names one. Without it, the only
+    datum left is the brand, and a brand that comes back with different tails
+    on one night is also what a series with several programmes looks like
+    (Candlelight runs different setlists the same night at the Colón, VINMUSIC
+    two editions of one hotel evening), so the brand alone stands aside.
+    """
+    if not (event_a.price_min or event_b.price_min):
+        return False
+    return _times_compatible(event_a, event_b) and _prices_compatible(event_a, event_b)
+
+
+def _shared_brand_match(event_a, event_b):
+    """One brand at the head of two bills of one night (S2 class C).
+
+    "Caudillo - Homenaje a Ricardo Iorio" and "CAUDILLO - PARCAS SANGRIENTAS -
+    MUTILACION NACIONAL" are the tribute and the bill of one Abbey Road night;
+    the tails diverge, the brand does not. Start times and prices still have
+    to agree, and a title that names one function of the show stands aside: a
+    shared brand cannot say which function a row is, and the seller writes the
+    hour into the title ("1er. Función - 19HS.") while the venue writes it in
+    its own time field (S3: Boom Boom Kid's two functions stay two cards).
+    """
+    if _names_a_function(event_a.title) or _names_a_function(event_b.title):
+        return None
+    if not _start_and_price_hold(event_a, event_b):
+        return None
+    return _brand_score(event_a, event_b)
+
+
+_CYCLE_MARKERS = {"ciclo"}
+
+
+def _cycle_billing_match(event_a, event_b):
+    """A cycle title whose tail bills the other row's name (S2 class C).
+
+    "CICLO ROCK A BUEN PUERTO - NICOLAS CENTURION - ULTRASAW" is the cycle's
+    night for Ultrasaw, and the other row says exactly that ("Ultrasaw presenta
+    su propuesta..."). The cycle words name the series, so the name that
+    identifies the show sits at the tail: a title that opens with the marker
+    joins the row whose brand the tail bills, and a tail that does not name it
+    (": ... - NICOLAS CENTURION" alone) is the cycle's other night.
+    """
+    if not _start_and_price_hold(event_a, event_b):
+        return None
+    tokens_a = _significant_tokens(event_a)
+    tokens_b = _significant_tokens(event_b)
+    for cycle_tokens, other in ((tokens_a, event_b), (tokens_b, event_a)):
+        if not cycle_tokens or cycle_tokens[0] not in _CYCLE_MARKERS:
+            continue
+        brand = _brand_token(other)
+        if not brand:
+            continue
+        key = _brand_key(brand)
+        if any(fuzz.ratio(key, _brand_key(token)) >= 90 for token in cycle_tokens[1:]):
+            return 100.0
+    return None
+
+
+# --- A program row and its line-up (S2 class D) ----------------------------
+# A club publishes its weekly night as a dated row per date ("UMN ELECTRONIK |
+# Vie 15 de Enero") while an agenda publishes that night's line-up alone
+# ("Sasha y John Digweed, 15.01.2027"). The series row is the one whose title
+# skeleton, weekday and date tokens removed, comes back on three or more
+# nights at that room; its night's only line-up row is that night's bill.
+PROGRAM_MIN_NIGHTS = 3
+
+
+def _title_skeleton(title):
+    """The title with weekday and date tokens removed (a program's own name)."""
+    tokens = normalize_text(strip_title_noise(title)).split()
+    return " ".join(
+        token
+        for token in tokens
+        if token not in _WEEKDAY_WORDS and token not in _MONTH_WORDS
+    )
+
+
+def _names_its_own_night(event):
+    """True when the title carries a weekday or the row's own room.
+
+    "MARTES 05/1 JONES X PULEM" at Jones lists the date and the room itself, so
+    it is a parallel listing of the night, not a line-up billing; a billing
+    names the artists alone ("Sasha y John Digweed, 15.01.2027"). S3's Jones
+    night sells two different parties, and this is what keeps the second one
+    out of the series' card.
+    """
+    tokens = normalize_text(event.title).split()
+    return any(token in _WEEKDAY_WORDS for token in tokens) or bool(
+        set(tokens) & _venue_tokens(event)
+    )
+
+
 def _dates_at_most_one_day_apart(event_a, event_b):
     """Whether the two rows' published sessions are a calendar day apart at most."""
     gaps = [
@@ -977,9 +1161,18 @@ def _pair_evidence(event_a, event_b, threshold):
     single_score = _single_token_match(event_a, event_b)
     if single_score is not None:
         return {"kind": "title_core", "score": single_score}
+    # Same room, same night, one brand and two tails (S2 class C), after the
+    # night-crossing edge: that edge's evidence is what the site guard already
+    # reports for the pairs it covers, so it keeps the pair when both apply.
     crossing_score = _night_crossing_match(event_a, event_b)
     if crossing_score is not None:
         return {"kind": "night_crossing", "score": crossing_score}
+    cycle_score = _cycle_billing_match(event_a, event_b)
+    if cycle_score is not None:
+        return {"kind": "title_cycle", "score": cycle_score}
+    brand_score = _shared_brand_match(event_a, event_b)
+    if brand_score is not None:
+        return {"kind": "title_brand", "score": brand_score}
     return None
 
 
@@ -1393,6 +1586,73 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                     "a": _event_ref(event),
                     "b": _event_ref(indexed[target][1]),
                     "kind": "title_absent",
+                    "score": 100.0,
+                }
+            )
+
+    # A recurring program row (S2 class D) is the series a room publishes night
+    # by night; the only line-up row of one of those nights is its bill. Three
+    # separate rows on three nights make a program: a single row listing
+    # several dates is already one card, so it never becomes one.
+    program_rows = set()
+    for group in groups.values():
+        by_skeleton = {}
+        for position in group:
+            skeleton = _title_skeleton(indexed[position][1].title)
+            if skeleton:
+                by_skeleton.setdefault(skeleton, []).append(position)
+        for positions in by_skeleton.values():
+            nights = {
+                night
+                for position in positions
+                for night in _nights_of(indexed[position][1])
+            }
+            if len(positions) >= PROGRAM_MIN_NIGHTS and len(nights) >= PROGRAM_MIN_NIGHTS:
+                program_rows.update(positions)
+    for _venue, group in sorted(groups.items()):
+        ordered = sorted(group, key=lambda index: _event_ref(indexed[index][1]))
+        for position in ordered:
+            if position not in program_rows:
+                continue
+            event = indexed[position][1]
+            own = find(position)
+            candidates = {}
+            for other in ordered:
+                other_event = indexed[other][1]
+                root = find(other)
+                if root == own or other in program_rows:
+                    continue
+                # A second program is not a line-up, and one source that lists
+                # the night twice is listing two shows, not one billing.
+                if other_event.source == event.source:
+                    continue
+                if not _dates_match(event, other_event):
+                    continue
+                if not _times_compatible(event, other_event):
+                    continue
+                # A line-up bills artists, so it names an event: a row whose
+                # title is only its date is the date-only pass's business.
+                if not _names_an_event(other_event):
+                    continue
+                if _names_its_own_night(other_event):
+                    continue
+                candidates.setdefault(root, other_event)
+            if len(candidates) != 1:
+                # Two or more line-ups of one night: the series row cannot say
+                # which one it is, so none of them joins (no guessing).
+                continue
+            target, line_up = next(iter(candidates.items()))
+            # A program title names the series, not the show, so it cannot veto
+            # the line-up's own name: `compatible()` compares titles and would
+            # refuse the pair this rule exists for.
+            parent[own] = target
+            titles[target] = {**titles[own], **titles[target]}
+            pages[target] = pages[target] | pages[own]
+            pairs.append(
+                {
+                    "a": _event_ref(event),
+                    "b": _event_ref(line_up),
+                    "kind": "program_line_up",
                     "score": 100.0,
                 }
             )

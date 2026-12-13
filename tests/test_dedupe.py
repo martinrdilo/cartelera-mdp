@@ -3253,3 +3253,828 @@ class TestClassBApartGuards:
             price_min=10000.0,
         )
         assert cluster_events([mardelpop, wild_nothing]) == []
+
+
+class TestSharedBrandClassC:
+    """S2-C: one brand, two tails — one night at one room is one show.
+
+    The municipal agenda bills the headliner plus what the night is, the seller
+    bills the same headliner plus the rest of the bill. Every positive case is
+    the published snapshot row (`data/events_normalized.json`) on both sides.
+    """
+
+    def test_caudillo_tribute_and_billing_join(self):
+        # "Caudillo - Homenaje a Ricardo Iorio" (municipal 08/01 21:00, $10000)
+        # and "CAUDILLO - PARCAS SANGRIENTAS - MUTILACION NACIONAL" (Articket,
+        # same night and price) are the tribute and the bill of one night.
+        municipal_row = make_event(
+            "municipal",
+            "Caudillo - Homenaje a Ricardo Iorio",
+            "Abbey Road - Concert Bar",
+            "2027-01-08",
+            event_id="46541",
+            occurrences=["2027-01-08"],
+            venue_raw="Abbey Road - Concert Bar, Av. Juan B. Justo 620",
+            time="21:00",
+            price_min=10000.0,
+        )
+        seller_row = make_event(
+            "articket",
+            "CAUDILLO - PARCAS SANGRIENTAS - MUTILACION NACIONAL",
+            "Abbey Road",
+            "2027-01-08",
+            event_id="CAUDILLO---PARCAS-SANGRIENTAS---MUTILACION-NACIONAL",
+            occurrences=["2027-01-08"],
+            venue_raw="Abbey Road, Mar del Plata, Buenos Aires",
+            time="21:00",
+            price_min=10000.0,
+            ticket_url=(
+                "https://articket.com.ar/"
+                "CAUDILLO---PARCAS-SANGRIENTAS---MUTILACION-NACIONAL/"
+            ),
+        )
+        cluster = only_cluster([municipal_row, seller_row])
+        assert any(pair["kind"] == "title_brand" for pair in cluster["pairs"])
+
+    def test_nos_gustan_los_80_joins_its_fiesta_wrapper(self):
+        # The municipal row wraps the same party ("Fiesta Nos Gustan los 80´s",
+        # $11250) and the seller bills the DJ and the band of the night.
+        municipal_row = make_event(
+            "municipal",
+            "Fiesta Nos Gustan los 80´s",
+            "Abbey Road - Concert Bar",
+            "2027-01-16",
+            event_id="49993",
+            occurrences=["2027-01-16"],
+            venue_raw="Abbey Road - Concert Bar, Av. Juan B. Justo 620",
+            time="21:00",
+            price_min=11250.0,
+        )
+        seller_row = make_event(
+            "articket",
+            "Nos Gustan los 80 - DJ Javier Marx - en vivo de La Motorband",
+            "Abbey Road",
+            "2027-01-16",
+            event_id="Nos-Gustan-los-80---DJ-Javier-Marx---en-vivo-de-La-Motorband",
+            occurrences=["2027-01-16"],
+            venue_raw="Abbey Road, Mar del Plata, Buenos Aires",
+            time="21:00",
+            price_min=11250.0,
+            ticket_url=(
+                "https://articket.com.ar/"
+                "Nos-Gustan-los-80---DJ-Javier-Marx---en-vivo-de-La-Motorband/"
+            ),
+        )
+        cluster = only_cluster([municipal_row, seller_row])
+        assert any(pair["kind"] == "title_brand" for pair in cluster["pairs"])
+
+    def test_asspera_tour_and_its_bill_join(self):
+        municipal_row = make_event(
+            "municipal",
+            "Asspera ReboludacionTur 2027",
+            "Abbey Road - Concert Bar",
+            "2027-01-30",
+            event_id="46184",
+            occurrences=["2027-01-30"],
+            venue_raw="Abbey Road - Concert Bar, Av. Juan B. Justo 620",
+            time="21:00",
+            price_min=25000.0,
+        )
+        seller_row = make_event(
+            "articket",
+            "ASSPERA - TUR 2027 - TORO - VULGAR - BRAINEATERS",
+            "Abbey Road",
+            "2027-01-30",
+            event_id="ASSPERA---TUR-2027---TORO---VULGAR---BRAINEATERS",
+            occurrences=["2027-01-30"],
+            venue_raw="Abbey Road, Mar del Plata, Buenos Aires",
+            time="21:00",
+            price_min=25000.0,
+            ticket_url=(
+                "https://articket.com.ar/ASSPERA---TUR-2027---TORO---VULGAR---BRAINEATERS/"
+            ),
+        )
+        cluster = only_cluster([municipal_row, seller_row])
+        assert any(pair["kind"] == "title_brand" for pair in cluster["pairs"])
+
+    def test_a_cycle_prefix_joins_the_row_its_tail_bills(self):
+        # "CICLO MUJERES DE LA GUITARRA - ENSAMBLE ..." (Qué Hacemos, $20000)
+        # names the cycle first and the night's bill after it; the Auditorium's
+        # own row names that bill ("Mujeres de la Guitarra") for 18/12, one of
+        # the three encuentros it lists.
+        cycle_row = make_event(
+            "quehacemos",
+            "CICLO MUJERES DE LA GUITARRA - ENSAMBLE GUITARRERAS Y GUITARRISTAS INVITADAS",
+            "Auditorium",
+            "2026-12-18",
+            event_id="85352",
+            occurrences=["2026-12-18"],
+            venue_raw=(
+                "Auditorium, Boulevard Maritimo Patricio Peralta Ramos 2280, "
+                "Mar del Plata, Buenos Aires, Argentina"
+            ),
+            price_min=20000.0,
+            ticket_url=(
+                "https://www.plateanet.com/obra/36198"
+                "?obra=CICLO-MUJERES-DE-LA-GUITARRA---ENSAMBLE-GUITA"
+            ),
+        )
+        bill_row = make_event(
+            "auditorium",
+            '"Mujeres de la Guitarra": tres encuentros musicales en la Sala Gregorio Nachman',
+            "Teatro Auditorium",
+            "2026-12-04",
+            event_id=(
+                "mujeres-de-la-guitarra-tres-encuentros-musicales-en-la-sala-gregorio-nachman"
+            ),
+            occurrences=["2026-12-04", "2026-12-11", "2026-12-18"],
+            venue_raw="Sala Gregorio Nachman",
+            time="20:30",
+        )
+        cluster = only_cluster([cycle_row, bill_row])
+        assert any(pair["kind"] == "title_cycle" for pair in cluster["pairs"])
+
+    def test_a_cycle_bills_the_name_at_its_tail(self):
+        # "CICLO ROCK A BUEN PUERTO - NICOLAS CENTURION - ULTRASAW" bills
+        # Ultrasaw last; the Puerto's own row sells exactly that proposal.
+        cycle_row = make_event(
+            "quehacemos",
+            "CICLO ROCK A BUEN PUERTO - NICOLAS CENTURION - ULTRASAW",
+            "Auditorium Laureti Puerto",
+            "2026-12-20",
+            event_id="83418",
+            occurrences=["2026-12-20"],
+            venue_raw=(
+                "Auditorium Laureti Puerto, Comercial del Puerto Local - "
+                "Diagonal Centro 9, Mar del Plata, Buenos Aires, Argentina"
+            ),
+            price_min=18000.0,
+            ticket_url=(
+                "https://www.plateanet.com/obra/36145"
+                "?obra=CICLO-ROCK-A-BUEN-PUERTO---NICOLAS-CENTURION"
+            ),
+        )
+        bill_row = make_event(
+            "auditorium",
+            "Ultrasaw presenta su propuesta de música electrónica en vivo en el Puerto",
+            "Teatro Auditorium Laureti Puerto",
+            "2026-12-20",
+            event_id=(
+                "ultrasaw-presenta-su-propuesta-de-musica-electronica-en-vivo-en-el-puerto"
+            ),
+            occurrences=["2026-12-20"],
+            venue_raw="Sala Jorge Laureti - Puerto",
+            time="21:00",
+        )
+        cluster = only_cluster([cycle_row, bill_row])
+        assert any(pair["kind"] == "title_cycle" for pair in cluster["pairs"])
+
+    def test_a_cycle_tail_without_that_name_stays_apart(self):
+        # The same cycle published for another night bills only Nicolás
+        # Centurión: Ultrasaw is not that night's show.
+        cycle_row = make_event(
+            "quehacemos",
+            "CICLO ROCK A BUEN PUERTO - NICOLAS CENTURION",
+            "Auditorium Laureti Puerto",
+            "2026-12-20",
+            event_id="83418",
+            occurrences=["2026-12-20"],
+            venue_raw=(
+                "Auditorium Laureti Puerto, Comercial del Puerto Local - "
+                "Diagonal Centro 9, Mar del Plata, Buenos Aires, Argentina"
+            ),
+            price_min=18000.0,
+        )
+        bill_row = make_event(
+            "auditorium",
+            "Ultrasaw presenta su propuesta de música electrónica en vivo en el Puerto",
+            "Teatro Auditorium Laureti Puerto",
+            "2026-12-20",
+            event_id=(
+                "ultrasaw-presenta-su-propuesta-de-musica-electronica-en-vivo-en-el-puerto"
+            ),
+            occurrences=["2026-12-20"],
+            venue_raw="Sala Jorge Laureti - Puerto",
+            time="21:00",
+        )
+        assert cluster_events([cycle_row, bill_row]) == []
+
+    def test_two_start_times_within_the_two_hour_window_join(self):
+        # Sources disagree by minutes and by doors/start; the class-C rule
+        # accepts up to two hours and calls four hours a second function.
+
+        def pair(hour):
+            return [
+                make_event(
+                    "municipal",
+                    "Caudillo - Homenaje a Ricardo Iorio",
+                    "Abbey Road - Concert Bar",
+                    "2027-01-08",
+                    event_id="46541",
+                    occurrences=["2027-01-08"],
+                    time="21:00",
+                    price_min=10000.0,
+                ),
+                make_event(
+                    "articket",
+                    "CAUDILLO - PARCAS SANGRIENTAS - MUTILACION NACIONAL",
+                    "Abbey Road",
+                    "2027-01-08",
+                    event_id="caudillo-bill",
+                    occurrences=["2027-01-08"],
+                    time=hour,
+                    price_min=10000.0,
+                ),
+            ]
+
+        assert len(cluster_events(pair("21:00"))) == 1
+        assert len(cluster_events(pair("23:00"))) == 1  # exactly two hours
+        assert cluster_events(pair("01:00")) == []  # four hours
+
+    def test_prices_beyond_the_spread_stay_apart(self):
+        # dedupe accepts up to four times between two sellers of one show
+        # (`MAX_PRICE_RATIO`); five times contradicts one night.
+
+        def pair(price):
+            return [
+                make_event(
+                    "municipal",
+                    "Caudillo - Homenaje a Ricardo Iorio",
+                    "Abbey Road - Concert Bar",
+                    "2027-01-08",
+                    event_id="46541",
+                    occurrences=["2027-01-08"],
+                    time="21:00",
+                    price_min=10000.0,
+                ),
+                make_event(
+                    "articket",
+                    "CAUDILLO - PARCAS SANGRIENTAS - MUTILACION NACIONAL",
+                    "Abbey Road",
+                    "2027-01-08",
+                    event_id="caudillo-bill",
+                    occurrences=["2027-01-08"],
+                    time="21:00",
+                    price_min=price,
+                ),
+            ]
+
+        assert len(cluster_events(pair(40000.0))) == 1
+        assert cluster_events(pair(50000.0)) == []
+
+    def test_a_genre_or_wrapper_is_not_the_brand(self):
+        # "Fiesta Rock" and "Rock de Cámara" at one room on one night (the
+        # shape `_GENRE_WORDS` documents) name a kind of night: no brand.
+        first = make_event(
+            "municipal",
+            "Fiesta Rock",
+            "Abbey Road - Concert Bar",
+            "2027-01-16",
+            event_id="fiesta-rock",
+            occurrences=["2027-01-16"],
+            time="21:00",
+            price_min=10000.0,
+        )
+        second = make_event(
+            "articket",
+            "Rock de Cámara",
+            "Abbey Road",
+            "2027-01-16",
+            event_id="rock-de-camara",
+            occurrences=["2027-01-16"],
+            time="21:00",
+            price_min=10000.0,
+        )
+        assert cluster_events([first, second]) == []
+
+    def test_a_decade_is_one_brand_in_every_spelling(self):
+        # S2-C writes the party "Nos Gustan los 80´s"; the same brand reaches a
+        # title as "80", "80s" or "80´s", and all of them are one name.
+
+        def pair(title):
+            return [
+                make_event(
+                    "municipal",
+                    title,
+                    "Abbey Road - Concert Bar",
+                    "2027-01-16",
+                    event_id="decade-1",
+                    occurrences=["2027-01-16"],
+                    time="21:00",
+                    price_min=10000.0,
+                ),
+                make_event(
+                    "articket",
+                    "80s - DJ Javier Marx",
+                    "Abbey Road",
+                    "2027-01-16",
+                    event_id="decade-2",
+                    occurrences=["2027-01-16"],
+                    time="21:00",
+                    price_min=10000.0,
+                ),
+            ]
+
+        assert len(cluster_events(pair("80´s - La Motorband"))) == 1
+        assert len(cluster_events(pair("80 - La Motorband"))) == 1
+        assert cluster_events(pair("90 - La Motorband")) == []
+
+    def test_a_title_that_names_a_function_stands_aside(self):
+        # S3: Boom Boom Kid plays twice on 09/01. The seller rows know the hour
+        # in the title ("1er. Función - 19HS."), the venue's own row in the
+        # `time` field; a shared brand cannot say which function a row is.
+        first_function = make_event(
+            "clubtri",
+            "BOOM BOOM KID - 1er FUNCIÓN ATP - 19hs",
+            "Club TRI",
+            "2027-01-09",
+            event_id="758",
+            occurrences=["2027-01-09"],
+            venue_raw="Club TRI, XX de Septiembre 2650, Mar del Plata",
+            time="19:00",
+            ticket_url=(
+                "https://www.passline.com/eventos/"
+                "0901-boom-boom-kid-en-el-club-tri-mar-del-plata-1er-funcion-19hs-atp"
+            ),
+        )
+        second_function = make_event(
+            "clubtri",
+            "BOOM BOOM KID - 2da FUNCIÓN / +18 - 23hs",
+            "Club TRI",
+            "2027-01-09",
+            event_id="759",
+            occurrences=["2027-01-09"],
+            venue_raw="Club TRI, XX de Septiembre 2650, Mar del Plata",
+            time="23:00",
+            ticket_url=(
+                "https://www.passline.com/eventos/"
+                "0901-boom-boom-kid-en-el-club-tri-mar-del-plata-solo-mayores-18-anos-23hs"
+            ),
+        )
+        agenda_late = make_event(
+            "quehacemos",
+            "09/01 - BOOM BOOM KID en el Club Tri - Mar del Plata - Solo Mayores 18 años - 23hs.",
+            "CLUB TRI",
+            "2027-01-09",
+            event_id="84760",
+            occurrences=["2027-01-09"],
+            venue_raw="CLUB TRI",
+            price_min=20000.0,
+            ticket_url=(
+                "https://www.passline.com/eventos/"
+                "0901-boom-boom-kid-en-el-club-tri-mar-del-plata-solo-mayores-18-anos-23hs"
+            ),
+        )
+        agenda_first = make_event(
+            "quehacemos",
+            "09/01 - BOOM BOOM KID en el CLUB TRI - Mar del Plata - 1er. Función - 19HS. - ATP",
+            "CLUB TRI",
+            "2027-01-09",
+            event_id="84756",
+            occurrences=["2027-01-09"],
+            venue_raw="CLUB TRI, 20 de Septiembre 2650",
+            price_min=20000.0,
+            ticket_url=(
+                "https://www.passline.com/eventos/"
+                "0901-boom-boom-kid-en-el-club-tri-mar-del-plata-1er-funcion-19hs-atp"
+            ),
+        )
+        agenda_late_row = make_event(
+            "elevenflow",
+            "BOOM BOOM KID en el Club Tri - Mar del Plata - Solo Mayores 18 años - 23hs.",
+            "CLUB TRI - MAR DEL PLATA",
+            "2027-01-09",
+            event_id=(
+                "boom-boom-kid-en-el-club-tri-mar-del-plata-solo-mayores-18-anos-"
+                "23hs-20270109-fcry"
+            ),
+            occurrences=["2027-01-09"],
+            venue_raw="CLUB TRI - MAR DEL PLATA, 20 de Septiembre 2650",
+            time="23:00",
+            price_min=20000.0,
+            ticket_url=(
+                "https://www.passline.com/eventos/"
+                "0901-boom-boom-kid-en-el-club-tri-mar-del-plata-solo-mayores-18-anos-23hs"
+            ),
+        )
+        clusters = cluster_events(
+            [
+                first_function,
+                second_function,
+                agenda_late,
+                agenda_first,
+                agenda_late_row,
+            ]
+        )
+        # One card per function: the 19:00 rows stay together, so do the
+        # 23:00 ones, and no cluster holds both.
+        assert len(clusters) == 2, cluster_refs(clusters)
+        functions = sorted(
+            sorted(member["source_event_id"] for member in cluster["events"])
+            for cluster in clusters
+        )
+        assert functions == [
+            ["758", "84756"],
+            [
+                "759",
+                "84760",
+                "boom-boom-kid-en-el-club-tri-mar-del-plata-solo-mayores-18-anos-"
+                "23hs-20270109-fcry",
+            ],
+        ]
+
+
+class TestProgramLineUpClassD:
+    """S2-D: a series row and the night's single line-up row are one card.
+
+    A club publishes its weekly night as a dated row per date ("UMN ELECTRONIK
+    | Vie 15 de Enero"); an agenda publishes the night's line-up alone. The
+    series row is the one whose title skeleton comes back on three or more
+    nights at that room, and its night has to carry exactly one line-up.
+    """
+
+    def _venti_rows(self, days):
+        return [
+            make_event(
+                "venti",
+                f"UMN ELECTRONIK | Vie {day} de Enero",
+                "UMANO",
+                f"2027-01-{day}",
+                event_id=f"1173{index}",
+                occurrences=[f"2027-01-{day}"],
+                venue_raw="UMANO, Av. de los Trabajadores 6230, Mar del Plata",
+                time="23:00",
+                ticket_url=(
+                    f"https://venti.live/evento/umn-electronik-vie-{day}-de-enero"
+                ),
+            )
+            for index, day in enumerate(days)
+        ]
+
+    def test_the_15_january_series_row_joins_the_sasha_night(self):
+        sasha = make_event(
+            "quehacemos",
+            "Sasha y John Digweed, 15.01.2027",
+            "UMN",
+            "2027-01-15",
+            event_id="78897",
+            occurrences=["2027-01-15"],
+            venue_raw=(
+                "UMN, Av. de los Trabajadores 4044, B7600 Mar del Plata, "
+                "Provincia de Buenos Aires"
+            ),
+        )
+        miguelle = make_event(
+            "quehacemos",
+            "Miguelle and Tons",
+            "UMN",
+            "2027-01-22",
+            event_id="81364",
+            occurrences=["2027-01-22"],
+            venue_raw=(
+                "UMN, Av. de los Trabajadores 4044, B7600 Mar del Plata, "
+                "Provincia de Buenos Aires"
+            ),
+        )
+        clusters = cluster_events(self._venti_rows(["08", "15", "22"]) + [sasha, miguelle])
+        joined = {
+            member["source_event_id"]
+            for cluster in clusters
+            for member in cluster["events"]
+        }
+        assert "78897" in joined
+        assert "81364" in joined
+        assert any(
+            pair["kind"] == "program_line_up"
+            for cluster in clusters
+            for pair in cluster["pairs"]
+        )
+
+    def test_two_line_ups_of_one_night_stay_apart(self):
+        # UMANO 29/01 publishes two line-ups; the series row cannot say which
+        # night it is, so the rule joins neither (curation, not a guess).
+        two_of_a_kind = make_event(
+            "quehacemos",
+            "TWO OF A KIND",
+            "Umano",
+            "2027-01-29",
+            event_id="81371",
+            occurrences=["2027-01-29"],
+            venue_raw="Umano",
+            ticket_url="https://getdogma.app/web/event/NPltCONrjsHv",
+        )
+        guy_j = make_event(
+            "quehacemos",
+            "Guy J B2B Guy Mantzur",
+            "UMN",
+            "2027-01-29",
+            event_id="79492",
+            occurrences=["2027-01-29"],
+            venue_raw=(
+                "UMN, Av. de los Trabajadores 4044, B7600 Mar del Plata, "
+                "Provincia de Buenos Aires"
+            ),
+        )
+        rows = self._venti_rows(["08", "15", "22", "29"]) + [two_of_a_kind, guy_j]
+        clusters = cluster_events(rows)
+        assert {
+            member["source_event_id"]
+            for cluster in clusters
+            for member in cluster["events"]
+        } == set()
+
+    def test_two_nights_are_not_a_program(self):
+        # The threshold the rule names: the same skeleton on two nights is a
+        # pair of dates, on three it is the room's series.
+        miguelle = make_event(
+            "quehacemos",
+            "Miguelle and Tons",
+            "UMN",
+            "2027-01-22",
+            event_id="81364",
+            occurrences=["2027-01-22"],
+            venue_raw=(
+                "UMN, Av. de los Trabajadores 4044, B7600 Mar del Plata, "
+                "Provincia de Buenos Aires"
+            ),
+        )
+        assert cluster_events(self._venti_rows(["15", "22"]) + [miguelle]) == []
+        assert len(cluster_events(self._venti_rows(["15", "22", "29"]) + [miguelle])) == 1
+
+    def test_a_line_up_hours_apart_is_a_second_function(self):
+        def rows(hour):
+            line_up = make_event(
+                "quehacemos",
+                "Sasha y John Digweed, 15.01.2027",
+                "UMN",
+                "2027-01-15",
+                event_id="78897",
+                occurrences=["2027-01-15"],
+                time=hour,
+            )
+            return self._venti_rows(["15", "22", "29"]) + [line_up]
+
+        assert len(cluster_events(rows("21:00"))) == 1  # two hours
+        assert cluster_events(rows("20:00")) == []  # three hours
+
+    def test_a_row_that_lists_its_own_night_is_not_a_line_up(self):
+        # S3's Jones night: both rows name the date and the room ("MARTES 05/1
+        # JONES ..."), so the second one is a parallel listing, not a billing.
+        assert cluster_events(self._jones_rows("MARTES 05/1 JONES X PULEM")) == []
+        # A bare billing on that night is the one the rule joins.
+        assert len(cluster_events(self._jones_rows("X PULEM"))) == 1
+
+    def _jones_rows(self, second_title):
+        perro_negro = [
+            make_event(
+                "passline",
+                f"MARTES {day}/1 JONES | PERRO NEGRO",
+                "Jones",
+                f"2027-01-{day}",
+                event_id=f"martes-{day}1-jones-perro-negro",
+                occurrences=[f"2027-01-{day}"],
+                venue_raw="Jones, Mar del Plata Buenos Aires AR",
+                time="23:55",
+                price_min=10000.0,
+                ticket_url=(
+                    f"https://www.passline.com/eventos/"
+                    f"martes-{day}1-jones-perro-negro"
+                ),
+            )
+            for day in ("05", "12", "26")
+        ]
+        second = make_event(
+            "quehacemos",
+            second_title,
+            "Mr. Jones",
+            "2027-01-05",
+            event_id="84749",
+            occurrences=["2027-01-05"],
+            venue_raw="Mr. Jones",
+            price_min=10000.0,
+            ticket_url="https://www.passline.com/eventos/martes-051-jones-x-pulem",
+        )
+        return perro_negro + [second]
+
+
+class TestClassCAndDApartGuards:
+    """S3: the C and D rules join one show, never two nights that read alike.
+
+    The last cases are the snapshot's own S3 pairs, one row from
+    `data/events_normalized.json` on each side.
+    """
+
+    def test_candlelight_functions_stay_apart(self):
+        # S3: Candlelight 19:00/$17.000 against 21:30/$21.000. Both rows are
+        # the municipal agenda (one source publishes its own functions apart)
+        # and the two functions are 150 minutes and a different night apart.
+        early = make_event(
+            "municipal",
+            "Candlelight : Especial San Valentín",
+            "Teatro Municipal Colón",
+            "2027-02-13",
+            event_id="mdp-34a2be4594",
+            occurrences=["2027-02-13"],
+            venue_raw="Teatro Municipal Colón, H. Yrigoyen 1665",
+            time="19:00",
+            price_min=17000.0,
+        )
+        late = make_event(
+            "municipal",
+            "Candlelight: Lo Mejor de Hans Zimmer",
+            "Teatro Municipal Colón",
+            "2027-01-16",
+            event_id="mdp-a499ae6db1",
+            occurrences=["2027-01-16"],
+            venue_raw="Teatro Municipal Colón, H. Yrigoyen 1665",
+            time="21:30",
+            price_min=17500.0,
+        )
+        on_one_night = [
+            make_event(
+                "municipal",
+                early.title,
+                "Teatro Municipal Colón",
+                "2027-01-16",
+                event_id="candlelight-early",
+                occurrences=["2027-01-16"],
+                time="19:00",
+                price_min=17000.0,
+            ),
+            make_event(
+                "elevenflow",
+                late.title,
+                "Teatro Municipal Colón",
+                "2027-01-16",
+                event_id="candlelight-late",
+                occurrences=["2027-01-16"],
+                time="21:30",
+                price_min=21000.0,
+            ),
+        ]
+        assert cluster_events([early, late]) == []
+        assert cluster_events(on_one_night) == []
+
+    def test_jones_mdq_baila_is_not_rooster(self):
+        # S3: two parties on the same Jones night. The brand differs, and the
+        # date+room in both titles makes neither a line-up billing.
+        baila = make_event(
+            "passline",
+            "MIERCOLES 6/1 JONES | MDQ BAILA",
+            "Jones",
+            "2027-01-06",
+            event_id="miercoles-61-jones-rooster",
+            occurrences=["2027-01-06"],
+            venue_raw="Jones, Mar del Plata Buenos Aires AR",
+            time="23:55",
+            price_min=15000.0,
+            ticket_url="https://www.passline.com/eventos/miercoles-61-jones-rooster",
+        )
+        baila_agenda = make_event(
+            "quehacemos",
+            "MIERCOLES 6/1 JONES | MDQ BAILA",
+            "Mr. Jones",
+            "2027-01-06",
+            event_id="83815",
+            occurrences=["2027-01-06"],
+            venue_raw="Mr. Jones",
+            price_min=15000.0,
+        )
+        rooster = make_event(
+            "passline",
+            "MIERCOLES 6.1 JONES | ROOSTER (+18)",
+            "JONES",
+            "2027-01-06",
+            event_id="miercoles-61-jones-rooster-585157",
+            occurrences=["2027-01-06"],
+            venue_raw="JONES, Buenos Aires 7600, B7602CLN Mar del Plata",
+            time="23:30",
+            price_min=15000.0,
+            ticket_url=(
+                "https://www.passline.com/eventos/miercoles-61-jones-rooster-585157"
+            ),
+        )
+        rooster_agenda = make_event(
+            "quehacemos",
+            "MIERCOLES 6.1 JONES | ROOSTER",
+            "Mr. Jones",
+            "2027-01-06",
+            event_id="83814",
+            occurrences=["2027-01-06"],
+            venue_raw="Mr. Jones",
+            price_min=15000.0,
+        )
+        clusters = cluster_events([baila, baila_agenda, rooster, rooster_agenda])
+        parties = sorted(
+            sorted(member["source_event_id"] for member in cluster["events"])
+            for cluster in clusters
+        )
+        assert parties == [
+            ["83814", "miercoles-61-jones-rooster-585157"],
+            ["83815", "miercoles-61-jones-rooster"],
+        ], cluster_refs(clusters)
+
+    def test_perro_negro_is_not_x_pulem(self):
+        # S3: the same Jones night sells two different parties. The second row
+        # names the date and the room itself, so it is not a line-up billing.
+        perro_negro = [
+            make_event(
+                "passline",
+                f"MARTES {day}/1 JONES | PERRO NEGRO",
+                "Jones",
+                f"2027-01-{day}",
+                event_id=f"martes-{day}1-jones-perro-negro",
+                occurrences=[f"2027-01-{day}"],
+                venue_raw="Jones, Mar del Plata Buenos Aires AR",
+                time="23:55",
+                price_min=10000.0,
+                ticket_url=(
+                    f"https://www.passline.com/eventos/"
+                    f"martes-{day}1-jones-perro-negro"
+                ),
+            )
+            for day in ("05", "12", "26")
+        ]
+        perro_negro_agenda = make_event(
+            "quehacemos",
+            "MARTES 05/1 JONES | PERRO NEGRO",
+            "Mr. Jones",
+            "2027-01-05",
+            event_id="81016",
+            occurrences=["2027-01-05"],
+            venue_raw="Mr. Jones",
+            price_min=10000.0,
+        )
+        x_pulem = make_event(
+            "quehacemos",
+            "MARTES 05/1 JONES X PULEM",
+            "Mr. Jones",
+            "2027-01-05",
+            event_id="84749",
+            occurrences=["2027-01-05"],
+            venue_raw="Mr. Jones",
+            price_min=10000.0,
+            ticket_url="https://www.passline.com/eventos/martes-051-jones-x-pulem",
+        )
+        clusters = cluster_events(perro_negro + [perro_negro_agenda, x_pulem])
+        refs = {member["source_event_id"] for cluster in clusters for member in cluster["events"]}
+        assert "84749" not in refs, cluster_refs(clusters)
+
+    def test_franky_rizardo_is_not_the_mute_listing(self):
+        # S3: "Franky Rizardo" (municipal) and the venue's own listing row
+        # ("EL @ Mute Mar Del Plata") share the room and the night; the
+        # listing names no show, so there is no brand to join on.
+        franky = make_event(
+            "municipal",
+            "Franky Rizardo",
+            "Mute",
+            "2027-01-03",
+            event_id="49900",
+            occurrences=["2027-01-03"],
+            venue_raw="Mute, Paseo Costanero Sur Presidente Illia",
+        )
+        listing = make_event(
+            "dogma",
+            "EL @ Mute Mar Del Plata",
+            "Mute Club de Mar",
+            "2027-01-03",
+            event_id="V52KVWGuKKEc",
+            occurrences=["2027-01-03"],
+            venue_raw="Ruta Provincial 11, Mar del Plata",
+            time="18:00",
+        )
+        assert cluster_events([franky, listing]) == []
+
+    def test_seven_auras_is_one_card_per_night(self):
+        # S3: 7 Auras plays five nights. The same title on two of them is not
+        # one card: the rules never cross a night.
+        rows = []
+        for index, day in enumerate(("25", "26")):
+            rows.append(
+                make_event(
+                    "venti",
+                    f"7 Auras - Flavio Mendoza | {day}-12 - Arena Mardel Plata",
+                    "Arena Mardel Plata",
+                    f"2026-12-{day}",
+                    event_id=f"1214{index}",
+                    occurrences=[f"2026-12-{day}"],
+                    time="21:30",
+                )
+            )
+            rows.append(
+                make_event(
+                    "elevenflow",
+                    "7 Auras",
+                    "Arena Mardel Plata",
+                    f"2026-12-{day}",
+                    event_id=f"7-auras-202612{day}",
+                    occurrences=[f"2026-12-{day}"],
+                    time="21:30",
+                    price_min=80000.0,
+                )
+            )
+        clusters = cluster_events(rows)
+        assert sorted(cluster["dates"] for cluster in clusters) == [
+            ["2026-12-25"],
+            ["2026-12-26"],
+        ]
