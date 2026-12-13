@@ -23,7 +23,11 @@ Strategy:
    order, or a bare series title (brand plus a format word or the other
    row's venue word) against a title that opens with that brand, join across
    venue spellings when the night matches. The venue field can be a zone or
-   an event name, so the title is the stronger evidence there.
+   an event name, so the title is the stronger evidence there. A venue string
+   is free text (class B): the registry learns every spelling the corpus
+   proves is one room (`data/venues.json`), and an identical title on one
+   night still joins across two different strings when the row names the
+   artist, a city or no room at all, guarded by start time and price.
 6. Artist-only row: a discovery row from a competitor agenda that
    republishes an artist feed (Bandsintown) and whose title is exactly a
    two-word artist name joins the only event at its venue and date when that
@@ -33,6 +37,12 @@ Strategy:
 7. Date-only title: a title that names only its date ("08 enero 2027")
    carries no name evidence, so it joins one venue+date candidate instead of
    opening a second card beside the real event.
+8. Midnight window: two rows of one room whose published sessions are at
+   most a calendar day apart, one of which starts between 00:00 and 05:59,
+   and whose titles share a title token are one function under two names
+   (the municipal agenda names the party, the seller the occasion), when
+   start times and prices agree. The same predicate the site guard
+   (`verify.duplicates.site_row_findings`) reports as `night_crossing`.
 
 Returns clusters of >= 2 events with per-pair evidence.
 """
@@ -744,6 +754,169 @@ def _names_only_its_venue(event):
     return bool(tokens) and tokens <= _venue_tokens(event)
 
 
+# --- The room is a string (S2 class B) -----------------------------------
+# A venue field is free text, so one room reaches dedupe under several
+# spellings: the registry alias, the beach strip and the room together
+# ("Playas Alfar - Balneario 11 - Samsara Beach"), the artist's own name, or
+# the bare city. The gate compares one fingerprint, so two rows of one show
+# never met. The registry learns every spelling the corpus proves is the same
+# room (`data/venues.json`, via lib.venues); what no entry can prove is closed
+# by the two rules below.
+
+# Occasion words name the night, not the show: "NEW YEAR'S EVE" at two beach
+# clubs is two parties (S3), so a title made only of them is not name evidence.
+_OCCASION_WORDS = {
+    "ano", "nuevo", "new", "year", "years", "eve", "nye", "navidad",
+    "christmas", "xmas", "nochebuena",
+}
+
+# What dedupe already accepts as one show's seller spread reaches 3.75x in
+# this corpus (140 clusters with two prices: p95 3.12x), so four times is the
+# first factor outside it: a wider gap contradicts one event.
+MAX_PRICE_RATIO = 4.0
+
+
+def _prices_compatible(event_a, event_b):
+    """Two prices do not contradict one show unless far outside its spread."""
+    first, second = event_a.price_min, event_b.price_min
+    if not first or not second:
+        return True
+    low, high = sorted((float(first), float(second)))
+    return high <= low * MAX_PRICE_RATIO
+
+
+def _venue_names_a_room(event):
+    """True when the venue field names a room the other row can contradict.
+
+    A blank field, the bare city and the event's own title (the band's name in
+    the venue field of its own show) name no room at all, so they cannot stand
+    as a *different* room beside the other row's venue.
+    """
+    raw = event.venue_name or event.venue_raw or ""
+    if not normalize_text(raw):
+        return False
+    if normalize_text(raw) == normalize_text(event.city or ""):
+        return False
+    return not _names_only_its_venue(event)
+
+
+def _title_name_tokens(event):
+    """The title's own words, keeping a room the title also names.
+
+    `_significant_tokens` drops the row's venue words, which is wrong here: an
+    artist-as-venue row carries its own title in the venue field, so every
+    token would disappear. Connectors still go.
+    """
+    tokens = normalize_text(strip_title_noise(event.title)).split()
+    return [token for token in tokens if token not in _TITLE_STOPWORDS]
+
+
+def _names_a_show(tokens):
+    """True when the tokens hold a word that names a show, not a kind of night."""
+    return any(
+        len(token) >= 3
+        and token not in _GENRE_WORDS
+        and token not in _NIGHT_WRAPPER_WORDS
+        and token not in _FORMAT_WORDS
+        and token not in _OCCASION_WORDS
+        for token in tokens
+    )
+
+
+def _venue_spellings_meet(event_a, event_b):
+    """Whether two different venue strings can still be one room.
+
+    Two strings name one room when one of them spells the other out ("Faro
+    Norte" inside "Microdestileria Restinga Gin - Faro Norte"), or when a side
+    names no room at all. Two rooms the registry knows, and two unrelated
+    unknown strings, stay two rooms: a title alone cannot overrule a venue,
+    because a tour plays two theatres the same night.
+    """
+    if not (_venue_names_a_room(event_a) and _venue_names_a_room(event_b)):
+        return True
+    words_a = _venue_word_tokens(event_a)
+    words_b = _venue_word_tokens(event_b)
+    return bool(words_a) and bool(words_b) and (
+        words_a <= words_b or words_b <= words_a
+    )
+
+
+def _cross_venue_title_match(event_a, event_b):
+    """One visible title on one night, whatever room each row names.
+
+    The municipal agenda sells Fiestom Festival at the zone ("Faro Norte"),
+    the seller at the microdestilería in it; ElevenFlow publishes El Plan de
+    La Mariposa with the band's name in the venue field. Two different strings
+    of one show, so the venue gate keeps them apart for ever. Identical
+    normalized titles on the same night are the same show when the strings can
+    still be one room (`_venue_spellings_meet`), the title names a show, and
+    start times and prices do not contradict it. Two rows that both name real
+    rooms need at least two words of title before this edge overrules the
+    venue gate.
+    """
+    if venue_group_key(event_a) == venue_group_key(event_b):
+        # One canonical room: the venue pass owns the pair and every title
+        # rule it already has, so this edge would only record it twice.
+        return None
+    title_a = normalize_text(strip_title_noise(event_a.title))
+    title_b = normalize_text(strip_title_noise(event_b.title))
+    if not title_a or title_a != title_b:
+        return None
+    if not _venue_spellings_meet(event_a, event_b):
+        return None
+    tokens = _title_name_tokens(event_a)
+    if not _names_a_show(tokens):
+        return None
+    if len(tokens) < 2 and _venue_names_a_room(event_a) and _venue_names_a_room(event_b):
+        return None
+    # Two identical titles never share a prefix with different tails, so the
+    # series guard cannot fire today; it stays as the guard on the day this
+    # identity widens from whole titles to names.
+    if series_prefix_conflict(event_a, event_b):
+        return None
+    if not _times_compatible(event_a, event_b):
+        return None
+    if not _prices_compatible(event_a, event_b):
+        return None
+    return 100.0
+
+
+def _dates_at_most_one_day_apart(event_a, event_b):
+    """Whether the two rows' published sessions are a calendar day apart at most."""
+    gaps = [
+        abs((date.fromisoformat(day) - date.fromisoformat(other)).days)
+        for day in occurrences_of(event_a)
+        for other in occurrences_of(event_b)
+    ]
+    return bool(gaps) and min(gaps) <= 1
+
+
+def _night_crossing_match(event_a, event_b):
+    """One function published under two names across the same midnight window.
+
+    The municipal agenda names the party it knows ("Saoko Fiesta Post Brindis")
+    and the seller names the occasion ("SAOKO NAVIDAD"), both at Casa del Mar
+    on Christmas night at 00:30. What makes them one row is what the site guard
+    already treats as a duplicate: one room, sessions at most a calendar day
+    apart, a side that starts between 00:00 and 05:59, and a shared title
+    token. Start times and prices still have to agree, and a weekday apart is
+    not the same night (La Carpa's Cachengue Fest against the WASABI of two
+    nights before).
+    """
+    if not (_crosses_midnight(event_a) or _crosses_midnight(event_b)):
+        return None
+    if not _dates_at_most_one_day_apart(event_a, event_b):
+        return None
+    shared = set(_significant_tokens(event_a)) & set(_significant_tokens(event_b))
+    if not shared:
+        return None
+    if not _times_compatible(event_a, event_b):
+        return None
+    if not _prices_compatible(event_a, event_b):
+        return None
+    return 100.0
+
+
 def _pair_evidence(event_a, event_b, threshold):
     slug_a = extract_slug(event_a.ticket_url)
     slug_b = extract_slug(event_b.ticket_url)
@@ -804,6 +977,9 @@ def _pair_evidence(event_a, event_b, threshold):
     single_score = _single_token_match(event_a, event_b)
     if single_score is not None:
         return {"kind": "title_core", "score": single_score}
+    crossing_score = _night_crossing_match(event_a, event_b)
+    if crossing_score is not None:
+        return {"kind": "night_crossing", "score": crossing_score}
     return None
 
 
@@ -999,11 +1175,12 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                     }
                 )
 
-    # Cross-venue title identities: billing order and bare series rows. The
-    # venue field can be a zone ("Playa Grande") or an event name, so a title
-    # that is exactly the same set of words on the same night is stronger
-    # evidence than the venue spelling; the series rule needs the bare title
-    # to name only the brand plus a format or the other row's venue word.
+    # Cross-venue title identities: one visible title on one night (the class-B
+    # edge), billing order and bare series rows. The venue field can be a zone
+    # ("Playa Grande"), an event name or the artist, so a title that is exactly
+    # the same words on the same night is stronger evidence than the venue
+    # spelling; the series rule needs the bare title to name only the brand
+    # plus a format or the other row's venue word.
     by_date = {}
     for index, event in indexed:
         by_date.setdefault(event.date_start, []).append(index)
@@ -1016,6 +1193,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                     continue
                 evidence = None
                 for rule, kind in (
+                    (_cross_venue_title_match, "title_identical"),
                     (_permuted_title_match, "title_permuted"),
                     (_series_title_match, "title_series"),
                 ):

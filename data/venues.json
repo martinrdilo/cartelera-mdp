@@ -82,7 +82,8 @@
         "Teatro Roxy Radio City",
         "Roxy Radio City",
         "Teatro Roxy - Radio City",
-        "RADIO CITY / ROXY / MELANY"
+        "RADIO CITY / ROXY / MELANY",
+        "Teatro Roxy – Centro de Arte"
       ],
       "address": "San Luis 1752",
       "tier": "grande"
@@ -270,7 +271,9 @@
       "id": "casa-del-mar",
       "name": "Casa del Mar",
       "aliases": [
-        "Casa del Mar"
+        "Casa del Mar",
+        "Casa del Mar - Villa García Uriburu",
+        "Casa del Mar. Villa García Uriburu - Salón de la Casa Antigua"
       ]
     },
     {
@@ -747,13 +750,23 @@
       "tier": "media"
     },
     {
+      "id": "gap",
+      "name": "GAP",
+      "aliases": [
+        "GAP",
+        "GAP arquitectos"
+      ],
+      "address": "Av. Constitución 5780"
+    },
+    {
       "id": "la-carpa",
       "name": "La Carpa",
       "aliases": [
         "La Carpa",
         "La Carpa Mar del Plata",
         "Playas Alfar - Balneario 10 - La Carpa",
-        "Ruta 11 km 10,5- LA CARPA"
+        "Ruta 11 km 10,5- LA CARPA",
+        "La Caseta"
       ],
       "address": "",
       "tier": "media"
@@ -763,18 +776,12 @@
       "name": "UMANO",
       "aliases": [
         "UMANO",
-        "UMN"
+        "UMN",
+        "Horizonte Club de Playa",
+        "Playas Alfar - Balneario 1 - Horizonte Club de Playa"
       ],
       "address": "Av. de los Trabajadores 6230",
       "tier": "media"
-    },
-    {
-      "id": "la-caseta",
-      "name": "La Caseta",
-      "aliases": [
-        "La Caseta"
-      ],
-      "address": "RP11 4774"
     },
     {
       "id": "cars-coffee-mdp",
@@ -948,7 +955,8 @@
       "name": "Samsara Beach",
       "aliases": [
         "Samsara Beach",
-        "SAMSARA BEACH"
+        "SAMSARA BEACH",
+        "Playas Alfar - Balneario 11 - Samsara Beach"
       ],
       "address": "Ruta Provincial 11 4866"
     },
