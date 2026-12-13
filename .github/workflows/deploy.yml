@@ -22,6 +22,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      has_data: ${{ steps.pipeline-data.outputs.has_data }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -34,26 +36,76 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # The pipeline's outputs left git, so a runner starts with nothing. The
+      # cache carries the previous run's raw dumps, snapshot, counters and
+      # Dogma index: a down source still falls back to its last good data, the
+      # shrink guard compares against the previous run and Dogma keeps its
+      # incremental index. Each run saves its own key, so entries are immutable
+      # and concurrent runs (the 10:10 social check warms the same prefix)
+      # cannot corrupt each other; the prefix restores the most recent one.
+      - name: Restore the previous pipeline data
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+            data/dogma_index.json
+            data/events_normalized.json
+            data/events_deduped.json
+            data/last_run.json
+          key: pipeline-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pipeline-data-
+
       # Best effort: a down source reuses its last good raw data and is flagged
       # stale in data/last_run.json, so the other sources still publish. The
-      # runner exits 1 only on a total outage, which keeps the committed data.
+      # runner exits 1 only on a total outage, when there is nothing to publish.
       - name: Run pipeline
         run: python run_pipeline.py
         continue-on-error: true
 
+      # The only sign that the run has something to publish: on a total outage
+      # or a parser bug the runner writes no outputs and exits 1. A shell test,
+      # not hashFiles, so an entry in .gitignore (the snapshot is untracked now)
+      # can never make the guard read as "no data".
+      - name: Did the pipeline produce data?
+        id: pipeline-data
+        run: |
+          if [ -s data/events_normalized.json ]; then
+            echo "has_data=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_data=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only a run that produced a snapshot is worth the next run's restore.
+      - name: Save the pipeline data
+        if: steps.pipeline-data.outputs.has_data == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/raw
+            data/dogma_index.json
+            data/events_normalized.json
+            data/events_deduped.json
+            data/last_run.json
+          key: pipeline-data-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Build site
+        if: steps.pipeline-data.outputs.has_data == 'true'
         run: python build_site.py
 
       - name: Configure Pages
         uses: actions/configure-pages@v6
 
       - name: Upload artifact
+        if: steps.pipeline-data.outputs.has_data == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
   deploy:
     needs: build
+    # A run that published nothing must not replace the live site with an empty
+    # one: skipping leaves the previous Pages deployment intact.
+    if: needs.build.outputs.has_data == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
