@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 
 import pytest
 
+import build_site
 from lib import dedupe
 from lib.schema import Event
 from verify import cli, core, duplicates, rebuild, snapshot
@@ -543,6 +545,332 @@ def test_series_entries_are_not_candidates():
     )
     findings = duplicates.find_candidates([first, second], make_deduped([first, second]))
     assert "duplicates.title_candidate" not in refs(findings)
+
+
+# --- duplicates.site_rows (S4a): the rows the site would publish ----------------
+
+SITE_TODAY = date(2026, 12, 13)
+SITE_VENUES = {
+    "venues": [
+        {"id": "mute-club-de-mar", "name": "Mute Club de Mar", "aliases": ["Mute", "Mute Club de Mar"]},
+        {"id": "club-tri", "name": "Club TRI", "aliases": ["Club TRI"]},
+        {"id": "arena-mar-del-plata", "name": "Arena Mar del Plata", "aliases": ["Arena Mar del Plata"]},
+        {"id": "el-calamar-loco", "name": "El Calamar Loco", "aliases": ["El Calamar Loco - Casa Pampa Playa"]},
+        {"id": "teatro-auditorium", "name": "Teatro Auditorium", "aliases": ["Teatro Auditorium"]},
+        {"id": "teatro-municipal-colon", "name": "Teatro Municipal Colón", "aliases": ["Teatro Municipal Colón"]},
+        {"id": "mr-jones", "name": "Mr. Jones", "aliases": ["Mr. Jones"]},
+        {"id": "la-carpa", "name": "La Carpa", "aliases": ["La Carpa"]},
+        {"id": "ciudad-cultural-brew-house", "name": "Ciudad Cultural Brew House", "aliases": ["Ciudad Cultural Brew House"]},
+        {"id": "radio-city", "name": "Centro de Arte Radio City", "aliases": ["Centro de Arte Radio City - Roxy - Melany"]},
+        {"id": "teatro-roxy", "name": "Teatro Roxy", "aliases": ["Teatro Roxy – Centro de Arte"]},
+    ]
+}
+
+
+def site_row(source, event_id, title, venue, day, time, ticket_url=None, **overrides):
+    """One normalized event shaped like the pipeline's own snapshot rows."""
+    fields = dict(
+        source=source,
+        source_event_id=event_id,
+        title=title,
+        venue_name=venue,
+        venue_raw=venue,
+        date_start=day,
+        occurrences=[day],
+        time=time,
+        ticket_url=ticket_url,
+    )
+    fields.update(overrides)
+    return make_event(**fields)
+
+
+def write_site_snapshot(directory, rows, venues=None):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "venues.json").write_text(
+        json.dumps(venues or SITE_VENUES), encoding="utf-8"
+    )
+    (directory / "events_normalized.json").write_text(json.dumps(rows), encoding="utf-8")
+    (directory / "events_deduped.json").write_text(
+        json.dumps(make_deduped(rows)), encoding="utf-8"
+    )
+    return directory
+
+
+def site_findings(directory, rows, venues=None):
+    data_dir = write_site_snapshot(directory, rows, venues)
+    events, _, _ = build_site.collect_site_events(data_dir, SITE_TODAY)
+    # No vacuous pass: every fixture row has to reach the catalog.
+    assert len(events) == len(rows), [event["title"] for event in events]
+    return duplicates.site_row_findings(data_dir, SITE_TODAY)
+
+
+def site_rule_names(findings):
+    return sorted({reason["rule"] for finding in findings for reason in finding.evidence["reasons"]})
+
+
+MISS_MONIQUE = [
+    site_row(
+        "quehacemos",
+        "72174",
+        "MISS MONIQUE at MUTE",
+        "Mute Club de Mar",
+        "2026-12-31",
+        "20:00",
+        "https://wearebombo.com/evento/6ac79220821e4edecab2305a?utm_source=app&utm_medium=sharing",
+        price_min=92000.0,
+        price_text="$92.000",
+    ),
+    site_row(
+        "bombo",
+        "6ac79220821e4edecab2305a",
+        "AÑO NUEVO EN MUTE MISS MONIQUE",
+        "Mute Club de Mar",
+        "2027-01-01",
+        "01:00",
+        "https://wearebombo.com/evento/ano-nuevo-en-mute-miss-monique-6ac79220821e4edecab2305a",
+        price_min=102000.0,
+        price_text="Desde $102.000",
+    ),
+]
+
+
+def test_site_rows_flags_the_miss_monique_pair(tmp_path):
+    findings = site_findings(tmp_path, MISS_MONIQUE)
+    assert [finding.check for finding in findings] == ["duplicates.site_rows"]
+    assert all(finding.severity == "error" for finding in findings)
+    evidence = findings[0].evidence
+    assert evidence["a"]["title"] == "MISS MONIQUE at MUTE"
+    # The card shows the readable form build_site derives from the source title.
+    assert evidence["b"]["title"] == "Año Nuevo en Mute Miss Monique"
+    assert evidence["b"]["time"] == "01:00"
+    # Both S4(a) signals are named for the same pair: one finding, not two.
+    assert site_rule_names(findings) == ["canonical_seller_id", "night_crossing"]
+
+
+def test_site_rows_night_crossing_cutoff_is_0600(tmp_path):
+    early = [
+        site_row(
+            "quehacemos", "q1", "MISS MONIQUE at MUTE", "Mute Club de Mar",
+            "2026-12-31", "20:00",
+        ),
+        site_row(
+            "bombo", "b1", "AÑO NUEVO EN MUTE MISS MONIQUE", "Mute Club de Mar",
+            "2027-01-01", "05:59",
+        ),
+    ]
+    findings = site_findings(tmp_path / "at-0559", early)
+    assert site_rule_names(findings) == ["night_crossing"]
+
+    six = [early[0], dict(early[1], time="06:00")]
+    assert site_findings(tmp_path / "at-0600", six) == []
+
+
+def test_site_rows_one_day_gap_is_in_scope_and_two_days_is_not(tmp_path):
+    late = site_row(
+        "quehacemos", "q1", "MISS MONIQUE at MUTE", "Mute Club de Mar",
+        "2026-12-31", "20:00",
+    )
+    next_day = site_row(
+        "bombo", "b1", "AÑO NUEVO EN MUTE MISS MONIQUE", "Mute Club de Mar",
+        "2027-01-01", "01:00",
+    )
+    assert site_rule_names(site_findings(tmp_path / "one-day", [late, next_day])) == [
+        "night_crossing"
+    ]
+
+    two_days = dict(next_day, date_start="2027-01-02", occurrences=["2027-01-02"])
+    assert site_findings(tmp_path / "two-days", [late, two_days]) == []
+
+
+def test_site_rows_flags_an_identical_title_on_the_same_night_across_venues(tmp_path):
+    # S2 class B: the municipal agenda spells the room "radio-city" and
+    # Eleven Flow "teatro roxy centro de arte"; the title is identical.
+    rows = [
+        site_row(
+            "municipal", "50001", "DM Experience",
+            "Centro de Arte Radio City - Roxy - Melany", "2027-01-05", "21:30",
+        ),
+        site_row(
+            "elevenflow", "e1", "DM Experience",
+            "Teatro Roxy – Centro de Arte", "2027-01-05", "21:30",
+        ),
+    ]
+    findings = site_findings(tmp_path, rows)
+    assert site_rule_names(findings) == ["same_night_title"]
+
+
+def test_site_rows_keeps_two_functions_of_one_seller_page_apart(tmp_path):
+    # Sellers reuse one page for every function; different known nights that
+    # are not a night crossing are two cards, not a duplicate.
+    rows = [
+        site_row(
+            "bombo", "6ac79220821e4edecab2305a", "MISS MONIQUE at MUTE",
+            "Mute Club de Mar", "2027-01-10", "21:00",
+            "https://wearebombo.com/evento/6ac79220821e4edecab2305a",
+        ),
+        site_row(
+            "bombo", "6ac79220821e4edecab2305a", "AÑO NUEVO EN MUTE MISS MONIQUE",
+            "Mute Club de Mar", "2027-01-17", "22:00",
+            "https://wearebombo.com/evento/ano-nuevo-en-mute-miss-monique-6ac79220821e4edecab2305a",
+        ),
+    ]
+    assert site_findings(tmp_path, rows) == []
+
+
+S3_COUNTER_EXAMPLES = {
+    "boom_boom_kid_two_functions_same_night": [
+        site_row(
+            "clubtri", "c1", "BOOM BOOM KID - 1er FUNCIÓN ATP - 19hs", "Club TRI",
+            "2027-01-09", "19:00",
+            "https://www.passline.com/eventos/0901-boom-boom-kid-en-el-club-tri-mar-del-plata-1er-funcion-19hs-atp",
+        ),
+        site_row(
+            "elevenflow", "e1", "BOOM BOOM KID - 2da FUNCIÓN / +18 - 23hs", "Club TRI",
+            "2027-01-09", "23:00",
+            "https://www.passline.com/eventos/0901-boom-boom-kid-en-el-club-tri-mar-del-plata-solo-mayores-18-anos-23hs",
+        ),
+    ],
+    "seven_auras_five_dates": [
+        site_row(
+            "venti", f"v{day}", "7 Auras - Flavio Mendoza", "Arena Mar del Plata",
+            f"2026-12-{day}", "21:30",
+            f"https://venti.live/evento/s7-auras-{day}-12-arena-mardel-plata",
+        )
+        for day in (25, 26, 27, 29, 30)
+    ],
+    "sunset_cachengue_distinct_ids_and_nights": [
+        site_row(
+            "flashpass", f"id{n}", "SUNSET CACHENGUE", "El Calamar Loco",
+            f"2027-01-0{n}", "18:00",
+            f"https://events.flashpass.com.ar/eventos/sunset-cachengue-{number}",
+        )
+        for n, number in ((1, 1881), (2, 3932), (3, 963))
+    ],
+    "la_llamada_and_ellas_son_tango_are_different_works": [
+        site_row(
+            "quehacemos", "35860", "LA LLAMADA", "Mar Del Plata", "2027-01-02",
+            None, "https://www.plateanet.com/obra/35860?obra=LA-LLAMADA",
+        ),
+        site_row(
+            "quehacemos", "36029", "ELLAS SON TANGO.", "Teatro Auditorium",
+            "2027-01-03", None,
+            "https://www.plateanet.com/obra/36029?obra=ELLAS-SON-TANGO_",
+        ),
+    ],
+    "candlelight_two_functions_and_prices": [
+        site_row(
+            "municipal", "m1", "Candlelight : Especial San Valentín",
+            "Teatro Municipal Colón", "2027-02-13", "19:00",
+            price_min=17000.0, price_text="$17.000",
+        ),
+        site_row(
+            "elevenflow", "e1", "Candlelight: Coldplay & Ed Sheeran",
+            "Teatro Municipal Colón", "2027-02-13", "21:30",
+            "https://feverup.com/m/384932", price_min=21000.0, price_text="$21.000",
+        ),
+    ],
+    "jones_mdq_baila_and_rooster": [
+        site_row(
+            "passline", "miercoles-61-jones-rooster", "MIÉRCOLES 6/1 JONES | MDQ BAILA",
+            "Mr. Jones", "2027-01-06", "23:55",
+            "https://www.passline.com/eventos/miercoles-61-jones-rooster",
+        ),
+        site_row(
+            "elevenflow", "e1", "ROOSTER", "Mr. Jones", "2027-01-06", "23:30",
+            "https://www.passline.com/eventos/miercoles-61-jones-rooster",
+        ),
+    ],
+    "xmas_sinergia_and_christmas_party": [
+        site_row(
+            "dogma", "d1", "JUE 24.12 - XMAS Sinergia x big family (+18)", "La Carpa",
+            "2026-12-24", "23:30",
+            "https://www.passline.com/eventos/jue-2412-xmas-sinergia-x-big-family",
+        ),
+        site_row(
+            "passline", "jue-2412-christmas-party", "JUE 24.12 - Christmas Party (+18)",
+            "La Carpa", "2026-12-24", "23:30",
+            "https://www.passline.com/eventos/jue-2412-christmas-party",
+        ),
+    ],
+    "perro_negro_and_x_pulem": [
+        site_row(
+            "passline", "martes-051-jones-perro-negro", "MARTES 05/1 JONES | PERRO NEGRO",
+            "Mr. Jones", "2027-01-05", "23:55",
+            "https://www.passline.com/eventos/martes-051-jones-perro-negro",
+        ),
+        site_row(
+            "quehacemos", "84749", "MARTES 05/1 JONES X PULEM", "Mr. Jones",
+            "2027-01-05", None,
+            "https://www.passline.com/eventos/martes-051-jones-x-pulem",
+        ),
+    ],
+    "franky_rizardo_and_el_at_mute": [
+        site_row(
+            "bombo", "6ae0ab406ce969ac202aa251",
+            "FRANKY RIZARDO, JUAAN, MARICHE, LATENTE - MUTE", "Mute Club de Mar",
+            "2027-01-03", "18:00",
+            "https://wearebombo.com/evento/franky-rizardo-juaan-mariche-latente-mute-6ae0ab406ce969ac202aa251",
+        ),
+        site_row(
+            "dogma", "V52KVWGuKKEc", "EL @ Mute Mar Del Plata", "Mute Club de Mar",
+            "2027-01-03", "18:00", "https://wearebombo.app.link/dIFLqDn5A8b",
+        ),
+    ],
+    "wild_nothing_and_mardelpop": [
+        site_row(
+            "municipal", "m1", "Wild Nothing", "Ciudad Cultural Brew House",
+            "2027-02-12", "18:00",
+            occurrences=["2027-02-12", "2027-02-13"],
+        ),
+        site_row(
+            "cultutickets", "MARDELPOP-2027-EARLY-BIRD", "MARDELPOP 2027 EARLY BIRD",
+            "Ciudad Cultural Brew House", "2027-02-12", "18:00",
+            "https://cultutickets.com/MARDELPOP-2027-EARLY-BIRD/",
+        ),
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "rows", list(S3_COUNTER_EXAMPLES.values()), ids=list(S3_COUNTER_EXAMPLES)
+)
+def test_site_rows_does_not_flag_the_s3_counter_examples(tmp_path, rows):
+    assert site_findings(tmp_path, rows) == []
+
+
+def test_cli_duplicates_exits_one_on_a_site_row_error(tmp_path, capsys):
+    data_dir = write_site_snapshot(tmp_path, MISS_MONIQUE)
+    assert cli.main(["duplicates", "--json", "--data-dir", str(data_dir)]) == 1
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["errors"] == 1
+    finding = payload["findings"][0]
+    assert finding["check"] == "duplicates.site_rows"
+    assert finding["severity"] == "error"
+
+
+def test_cli_duplicates_is_clean_without_duplicate_rows(tmp_path, capsys):
+    # The command's previous behaviour: distinct events, no findings, exit 0.
+    rows = [
+        site_row("ticketek", "t1", "Hairspray", "Club TRI", "2026-12-20", "21:00"),
+        site_row("venti", "v1", "Solomun", "Mute Club de Mar", "2027-01-15", "22:00"),
+    ]
+    data_dir = write_site_snapshot(tmp_path, rows)
+    assert cli.main(["duplicates", "--json", "--data-dir", str(data_dir)]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["summary"]["findings"] == 0
+
+
+# `duplicates` on a data dir the pipeline never wrote (no venues.json) is an
+# input error, not a traceback.
+def test_cli_duplicates_reports_a_missing_site_registry(tmp_path, capsys):
+    rows = MISS_MONIQUE
+    (tmp_path / "events_normalized.json").write_text(json.dumps(rows), encoding="utf-8")
+    (tmp_path / "events_deduped.json").write_text(
+        json.dumps(make_deduped(rows)), encoding="utf-8"
+    )
+    assert cli.main(["duplicates", "--json", "--data-dir", str(tmp_path)]) == 2
+    assert "venues.json" in capsys.readouterr().err
+
 
 
 def test_rebuild_compare_reports_missing_extra_and_changed():

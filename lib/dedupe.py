@@ -86,13 +86,23 @@ def normalize_text(value):
     return normalize_name(value)
 
 
-def extract_slug(url):
-    """Return "<host>:<event-slug>" for known ticket hosts, else None.
+def _event_segment(host, segments):
+    """The URL segment naming the seller's event page (not its venue/lineup).
 
     Ticketek puts the event first and the venue second
     (`/hairspray/teatro-tronador`), so its event slug is the first segment;
-    the other sellers end their URLs with the event slug.
+    the other sellers end their URLs with the event slug. Flashpass can
+    append a seller segment after it (`.../eventos/<event>/<vendedor>`).
     """
+    if "ticketek.com.ar" in host:
+        return segments[0]
+    if "flashpass.com.ar" in host and "eventos" in segments:
+        return segments[segments.index("eventos") + 1]
+    return segments[-1]
+
+
+def extract_slug(url):
+    """Return "<host>:<event-slug>" for known ticket hosts, else None."""
     if not url:
         return None
     parsed = urlparse(url)
@@ -102,16 +112,48 @@ def extract_slug(url):
     segments = [segment for segment in parsed.path.strip("/").split("/") if segment]
     if not segments:
         return None
-    if "ticketek.com.ar" in host:
-        slug = segments[0]
-    elif "flashpass.com.ar" in host and "eventos" in segments:
-        # Flashpass can append a seller segment after the event slug
-        # (".../eventos/<event>/federico-ciappina-5895"): the event is the
-        # first segment after /eventos/, not the last one.
-        slug = segments[segments.index("eventos") + 1]
-    else:
-        slug = segments[-1]
-    return f"{host}:{slug.lower()}"
+    return f"{host}:{_event_segment(host, segments).lower()}"
+
+
+# The seller's own event id, which outlives the readable slug placed around
+# it. Bombo serves one event under both `/evento/<hex>` and
+# `/evento/<readable-slug>-<hex>` (Cual Pinta links the first, Bombo the
+# second); Flashpass and Alpogo append a numeric id to the slug. The query
+# string and fragment only carry tracking, never another event.
+HEX_ID_HOSTS = ("wearebombo.com",)
+NUMERIC_ID_HOSTS = ("flashpass.com.ar", "alpogo.com")
+_HEX_EVENT_ID_RE = re.compile(r"(?<![0-9a-f])([0-9a-f]{16,64})$", re.IGNORECASE)
+_NUMERIC_EVENT_ID_RE = re.compile(r"-(\d{3,})$")
+
+
+def canonical_seller_id(url):
+    """Return "<host>:<the seller's event id>" for that event, else None.
+
+    Two rows of the same seller event must share one identity even when the
+    readable slug or the query string differs: `/evento/6ac79...` and
+    `/evento/ano-nuevo-en-mute-miss-monique-6ac79...` are one Bombo event,
+    and a Flashpass/Alpogo page keeps its trailing numeric id. Sellers
+    without an opaque id (Passline, Ticketek) return None: their readable
+    slug names the page, not the event, so it cannot prove two rows are one
+    show.
+    """
+    if not url:
+        return None
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    segments = [segment for segment in parsed.path.strip("/").split("/") if segment]
+    if not segments:
+        return None
+    segment = _event_segment(host, segments)
+    if any(known in host for known in HEX_ID_HOSTS):
+        match = _HEX_EVENT_ID_RE.search(segment)
+        if match:
+            return f"{host}:{match.group(1).lower()}"
+    if any(known in host for known in NUMERIC_ID_HOSTS):
+        match = _NUMERIC_EVENT_ID_RE.search(segment)
+        if match:
+            return f"{host}:{match.group(1)}"
+    return None
 
 
 # Standalone numeric date tokens ("22.10", "31/10", "16-10-2026") appear in

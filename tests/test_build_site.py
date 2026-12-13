@@ -1148,15 +1148,32 @@ class TestDeterministicBuild:
         assert ids
         assert len(set(ids)) == len(ids)
 
-    def test_snapshot_has_no_exact_duplicate_rows(self):
-        events, _, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
-        triples = [
-            (event["venue_id"], build_site.normalize_key(event["title"]), day)
-            for event in events
-            for day in event["dates"]
+    @pytest.mark.xfail(
+        strict=True,
+        reason="duplicados-integral: dedupe classes A-D pending, T5 flips it",
+    )
+    def test_snapshot_has_no_duplicate_rows(self):
+        """S4(b): the verifier's site-row invariant over the committed snapshot.
+
+        Same check the offline verifier runs (`duplicates.site_rows`), so the
+        committed data is held to the rule the build would fail on. Expected
+        to fail until T2-T4 close the dedupe classes and T5 regroups the
+        snapshot; the assertion lists every pair it finds.
+        """
+        from verify import duplicates as verify_duplicates
+
+        findings = verify_duplicates.site_row_findings(DATA_DIR, BUILD_TODAY)
+        pairs = [
+            (
+                finding.evidence["a"]["title"],
+                finding.evidence["a"]["dates"],
+                finding.evidence["b"]["title"],
+                finding.evidence["b"]["dates"],
+                [reason["rule"] for reason in finding.evidence["reasons"]],
+            )
+            for finding in findings
         ]
-        assert triples
-        assert len(set(triples)) == len(triples)
+        assert pairs == []
 
     def test_day_groups_are_sorted_and_dated(self, tmp_path):
         _, html = self.build(tmp_path)

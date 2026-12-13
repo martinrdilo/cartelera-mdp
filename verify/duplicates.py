@@ -9,15 +9,25 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import replace
+from datetime import date, timedelta
+from pathlib import Path
 
 # Module handle for the rule lib.dedupe owns: the verifier looks it up by name
 # at call time instead of binding a copy, so a change there reaches both paths.
 from lib import dedupe
-from lib.dedupe import extract_slug, occurrences_of, series_prefix_conflict, title_similarity
+from lib.dedupe import (
+    canonical_seller_id,
+    extract_slug,
+    normalize_text,
+    occurrences_of,
+    series_prefix_conflict,
+    strip_title_noise,
+    title_similarity,
+)
 from lib.schema import Event
 from lib.venues import venue_key
 
-from .core import Finding, event_dict, event_ref
+from .core import Finding, VerifyInputError, event_dict, event_ref
 
 DEFAULT_THRESHOLD = 85
 
@@ -178,4 +188,193 @@ def find_candidates(normalized, deduped, threshold: float = DEFAULT_THRESHOLD) -
     cluster_of = _cluster_index(deduped)
     findings = _slug_findings(normalized, cluster_of)
     findings.extend(_title_findings(normalized, cluster_of, threshold))
+    return findings
+
+
+# ---------------------------------------------------------------------------
+# S4(a): the rows the site publishes, judged as the visitor sees them.
+# ---------------------------------------------------------------------------
+
+# A function that starts between 00:00 and 05:59 belongs to the previous
+# night's party (S2 class A): the calendar date the seller writes is not the
+# night the visitor plans for.
+NIGHT_CUTOFF_MINUTES = 6 * 60
+
+
+def _site_start_minutes(row):
+    """Minutes since midnight for a site row's start time, None when absent."""
+    value = row.get("time")
+    if not value or ":" not in value:
+        return None
+    hour, minute = value.split(":", 1)
+    try:
+        return int(hour) * 60 + int(minute)
+    except ValueError:
+        return None
+
+
+def _site_night(day, row) -> date:
+    """The night a function belongs to, from its date and start time."""
+    parsed = date.fromisoformat(day)
+    minutes = _site_start_minutes(row)
+    if minutes is not None and minutes < NIGHT_CUTOFF_MINUTES:
+        return parsed - timedelta(days=1)
+    return parsed
+
+
+def _site_nights(row) -> set[date]:
+    return {_site_night(day, row) for day in row.get("dates") or []}
+
+
+def _site_date_gap(first_row, second_row):
+    """Smallest distance in days between the two rows' sessions, else None."""
+    gaps = [
+        abs((date.fromisoformat(left) - date.fromisoformat(right)).days)
+        for left in first_row.get("dates") or []
+        for right in second_row.get("dates") or []
+    ]
+    return min(gaps) if gaps else None
+
+
+def _visible_title(row) -> str:
+    """The title the visitor reads on the card."""
+    return row.get("display_title") or row.get("title") or ""
+
+
+def _visible_tokens(row) -> set[str]:
+    """Significant title tokens of the visible title (venue and connectors out)."""
+    event = _as_event({**row, "title": _visible_title(row)})
+    return set(dedupe._significant_tokens(event))
+
+
+def _visible_title_key(row) -> str:
+    return normalize_text(strip_title_noise(_visible_title(row)))
+
+
+def _venue_tokens(row) -> set[str]:
+    """Venue-name words that can plausibly spell the same room."""
+    return {
+        token
+        for token in normalize_text(row.get("venue_name")).split()
+        if token not in dedupe._TITLE_STOPWORDS
+    }
+
+
+def _same_room(first_row, second_row, resolved_ids: set[str]) -> bool:
+    """Whether the two rows can still be the same venue.
+
+    Same canonical id always. A row whose venue did not resolve to the
+    registry carries a bare string (class B): only a second spelling that
+    shares a word with it can be that room. Without that word, "one side
+    unresolved" would pair every city-level row with every venue on the same
+    night and the guard would cry wolf on unrelated parties.
+    """
+    if first_row.get("venue_id") == second_row.get("venue_id"):
+        return True
+    if first_row.get("venue_id") in resolved_ids and second_row.get("venue_id") in resolved_ids:
+        return False
+    return bool(_venue_tokens(first_row) & _venue_tokens(second_row))
+
+
+def _separate_functions(first_row, second_row) -> bool:
+    """Two published functions of one seller page, not a duplicate.
+
+    Sellers reuse one page for every function of a show. Known times on
+    nights that never meet prove two cards; a night crossing (01:00 belongs
+    to the night before) or an unknown time leaves the pair suspect.
+    """
+    if _site_start_minutes(first_row) is None or _site_start_minutes(second_row) is None:
+        return False
+    first, second = _site_nights(first_row), _site_nights(second_row)
+    return bool(first) and bool(second) and not (first & second)
+
+
+def _site_pair_reasons(first_row, second_row, resolved_ids: set[str]) -> list[dict]:
+    """Every S4(a) signal that makes two published rows one show."""
+    reasons = []
+    first_id = canonical_seller_id(first_row.get("ticket_url"))
+    second_id = canonical_seller_id(second_row.get("ticket_url"))
+    if first_id and first_id == second_id and not _separate_functions(first_row, second_row):
+        reasons.append({"rule": "canonical_seller_id", "id": first_id})
+
+    if _same_room(first_row, second_row, resolved_ids):
+        gap = _site_date_gap(first_row, second_row)
+        starts_at_night = any(
+            minutes is not None and minutes < NIGHT_CUTOFF_MINUTES
+            for minutes in (
+                _site_start_minutes(first_row),
+                _site_start_minutes(second_row),
+            )
+        )
+        if gap is not None and gap <= 1 and starts_at_night:
+            shared = _visible_tokens(first_row) & _visible_tokens(second_row)
+            if shared:
+                reasons.append(
+                    {"rule": "night_crossing", "tokens": sorted(shared), "gap_days": gap}
+                )
+
+    first_title = _visible_title_key(first_row)
+    second_title = _visible_title_key(second_row)
+    if first_title and first_title == second_title:
+        shared_nights = _site_nights(first_row) & _site_nights(second_row)
+        if shared_nights:
+            reasons.append(
+                {"rule": "same_night_title", "night": min(shared_nights).isoformat()}
+            )
+    return reasons
+
+
+def _site_row_evidence(row) -> dict:
+    return {
+        "ref": row.get("slug"),
+        "title": _visible_title(row),
+        "venue": row.get("venue_name"),
+        "venue_id": row.get("venue_id"),
+        "dates": list(row.get("dates") or []),
+        "time": row.get("time"),
+        "sources": list(row.get("sources") or []),
+        "ticket_url": row.get("ticket_url"),
+    }
+
+
+def site_row_findings(data_dir, today=None) -> list[Finding]:
+    """S4(a): one finding per duplicate pair among the rows the site publishes.
+
+    Builds the real catalog with `build_site.collect_site_events`, so the
+    check judges what a visitor sees: merged clusters, one row per remaining
+    event, past rows already dropped. A shared seller event id, a function
+    crossing midnight next to its same show, or an identical visible title on
+    the same night is an error. `today` is injectable for tests and snapshots.
+    """
+    from build_site import collect_site_events
+
+    try:
+        events, registry, _last_run = collect_site_events(
+            Path(data_dir), today or date.today()
+        )
+    except (OSError, ValueError) as exc:
+        raise VerifyInputError(f"cannot build the site rows from {data_dir}: {exc}") from exc
+
+    resolved_ids = {venue.get("id") for venue in registry}
+    findings = []
+    for index, first_row in enumerate(events):
+        for second_row in events[index + 1 :]:
+            reasons = _site_pair_reasons(first_row, second_row, resolved_ids)
+            if not reasons:
+                continue
+            rules = ", ".join(reason["rule"] for reason in reasons)
+            findings.append(
+                Finding(
+                    "duplicates.site_rows",
+                    "error",
+                    f"{_visible_title(first_row)} ({first_row['dates'][0]}) and "
+                    f"{_visible_title(second_row)} ({second_row['dates'][0]}) "
+                    f"are the same show ({rules})",
+                    {
+                        "a": _site_row_evidence(first_row),
+                        "b": _site_row_evidence(second_row),
+                        "reasons": reasons,
+                    },
+                )
+            )
     return findings

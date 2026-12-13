@@ -79,6 +79,7 @@ def main(argv=None, root=None) -> int:
 
         if args.command in ("duplicates", "all"):
             report.extend(duplicates.find_candidates(normalized, deduped))
+            report.extend(duplicates.site_row_findings(data_dir))
 
         if args.command == "links":
             report.meta["scope"] = f"links: {len(normalized)} events, {args.limit or 'all'} URL cap"

@@ -3,6 +3,7 @@
 from itertools import permutations
 
 from lib.dedupe import (
+    canonical_seller_id,
     cluster_events,
     extract_slug,
     normalize_text,
@@ -165,6 +166,61 @@ class TestExtractSlug:
     def test_empty_url(self):
         assert extract_slug(None) is None
         assert extract_slug("") is None
+
+
+class TestCanonicalSellerId:
+    """S4(a): one seller event, one identity, whatever the readable slug says."""
+
+    def test_bombo_serves_the_same_event_with_and_without_a_readable_slug(self):
+        # S1: Cual Pinta records /evento/<id> and Bombo the titled form; the
+        # trailing hex is the event id in both.
+        bare = "https://wearebombo.com/evento/6ac79220821e4edecab2305a"
+        titled = (
+            "https://wearebombo.com/evento/"
+            "ano-nuevo-en-mute-miss-monique-6ac79220821e4edecab2305a"
+        )
+        assert canonical_seller_id(bare) == "wearebombo.com:6ac79220821e4edecab2305a"
+        assert canonical_seller_id(titled) == canonical_seller_id(bare)
+
+    def test_query_string_and_fragment_do_not_name_another_event(self):
+        base = "https://wearebombo.com/evento/miss-monique-6ac79220821e4edecab2305a"
+        shared = (
+            base
+            + "?_branch_match_id=1627036281384239638&utm_source=app"
+            + "#entradas"
+        )
+        assert canonical_seller_id(shared) == canonical_seller_id(base)
+
+    def test_flashpass_numeric_id_survives_the_trailing_seller_segment(self):
+        assert canonical_seller_id(
+            "https://events.flashpass.com.ar/eventos/sunset-cachengue-1881"
+        ) == "events.flashpass.com.ar:1881"
+        assert canonical_seller_id(
+            "https://events.flashpass.com.ar/eventos/sunset-cachengue-1881/"
+            "federico-ciappina-5895"
+        ) == "events.flashpass.com.ar:1881"
+
+    def test_flashpass_different_numbers_are_different_events(self):
+        first = "https://events.flashpass.com.ar/eventos/sunset-cachengue-1881"
+        second = "https://events.flashpass.com.ar/eventos/sunset-cachengue-3932"
+        assert canonical_seller_id(first) != canonical_seller_id(second)
+
+    def test_alpogo_numeric_id(self):
+        assert canonical_seller_id(
+            "https://alpogo.com/evento/descarnado-en-vorterix-mdq-junto-a-yumhji-makt-y-morir-30327"
+        ) == "alpogo.com:30327"
+
+    def test_a_seller_without_an_opaque_event_id_has_no_canonical_id(self):
+        # The readable Passline slug is the page, not an event key: two
+        # functions of one show have different pages.
+        assert canonical_seller_id(
+            "https://www.passline.com/eventos/miercoles-61-jones-rooster"
+        ) is None
+        assert canonical_seller_id("https://www.instagram.com/p/Dd7bsectNjW/") is None
+
+    def test_missing_url(self):
+        assert canonical_seller_id(None) is None
+        assert canonical_seller_id("") is None
 
 
 class TestTitleSimilarity:

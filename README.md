@@ -65,7 +65,7 @@ La página es una sola vista «Mar de noche»: rieles de intención arriba y la 
 
 ## Verificación de datos
 
-`verify/` audita la fidelidad de lo publicado —precio, fecha y link de compra— contra el payload de origen, y busca duplicados que el dedupe dejó pasar. Es de solo lectura: nunca escribe `data/` ni `site/`.
+`verify/` audita la fidelidad de lo publicado —precio, fecha y link de compra— contra el payload de origen, y busca duplicados que el dedupe dejó pasar, tanto entre eventos como entre las filas ya fusionadas del sitio. Es de solo lectura: nunca escribe `data/` ni `site/`.
 
 ```bash
 .venv/bin/python -m verify                # suite offline: snapshot + rebuild + duplicados
@@ -82,11 +82,11 @@ La página es una sola vista «Mar de noche»: rieles de intención arriba y la 
 | `snapshot` | no | Esquema, fechas, ocurrencias, precio, moneda, link/vendedor, unicidad de `source_event_id`, contadores y membresía del dedupe, y coherencia del merge multi-fuente del sitio (precio de un vendedor con link de otro). |
 | `social` | sí (navegador) | Abre cada permalink de post social del snapshot en un contexto sin cookies y anota en `data/social_post_checks.json` si la página renderiza el post o «Post isn't available». El build publica como «Fuente» solo los posts que ese archivo marca `available`: sin veredicto, el post no es link. Necesita `pip install playwright && playwright install chromium`; los veredictos se versionan, así que el deploy no depende de Instagram. |
 | `rebuild` | no | Re-ejecuta `normalize` sobre `data/raw/*.json` y compara campo por campo contra `events_normalized.json`: detecta ediciones manuales y drift de parsers. Se saltea si `data/raw/` no existe (es gitignored). |
-| `duplicates` | no | Mismo slug de ticket en clusters distintos (error) y mismo venue + fecha + título parecido entre fuentes (warning). Reusa el guard de series del dedupe. |
+| `duplicates` | no | Mismo slug de ticket en clusters distintos (error), mismo venue + fecha + título parecido entre fuentes (warning) y pares duplicados entre las filas que el sitio publicaría (`duplicates.site_rows`, error): id de evento del vendedor compartido (el mismo evento de Bombo con o sin slug; el id numérico final de Flashpass/Alpogo, con query string y fragmento fuera), una función que arranca antes de las 06:00 a ≤1 día de su mismo show en la misma sala, o título visible idéntico en la misma noche aunque la sala se escriba distinto. Arma el catálogo real con `build_site.collect_site_events`, así que juzga la fusión de clusters que ve el visitante y no dispara en las funciones distintas que comparten ficha. Reusa el guard de series del dedupe. |
 | `links` | sí | `HTTP >= 400`, fallos de red, esquemas inválidos y redirecciones que abandonan la ficha. |
 | `live` | sí | Colecta una fuente ahora y la compara con el snapshot; respeta el pacing de cada collector. |
 
-Salida y códigos: `0` sin errores (los warnings no fallan), `1` con al menos un `error`, `2` por fallo interno o entrada inválida. `--strict` promueve los warnings a falla y `--json` emite `version`, `summary` y `findings` con evidencia por hallazgo.
+Salida y códigos: `0` sin errores (los warnings no fallan), `1` con al menos un `error` —incluido `duplicates.site_rows`, el guard de filas del sitio, que corre en la suite offline `python -m verify`—, `2` por fallo interno o entrada inválida. `--strict` promueve los warnings a falla y `--json` emite `version`, `summary` y `findings` con evidencia por hallazgo.
 
 Límites conocidas:
 
@@ -132,7 +132,7 @@ Límites conocidas:
 | `run_pipeline.py` | Orquesta collect → normalize → enrich → dedupe y escribe `data/` (atómico; una fuente caída reutiliza sus datos previos y queda `stale`; una fuente que publica menos de la mitad que en la corrida anterior (con al menos 5 eventos antes) queda en `shrunk_sources` y avisa por stderr sin fallar la corrida; un fallo de parseo o una caída total abortan sin pisar outputs). |
 | `scripts/daily.sh` | Corrida diaria con log; insumo para cron/systemd. |
 | `build_site.py` | Genera el sitio estático en `site/`: merge de clusters, agenda por día, destacado, títulos legibles, SEO y assets. |
-| `verify/` | Verificador de solo lectura: invariantes del snapshot, re-derivación desde `data/raw/`, duplicados no detectados y chequeos de red opt-in. |
+| `verify/` | Verificador de solo lectura: invariantes del snapshot, re-derivación desde `data/raw/`, duplicados no detectados (eventos y filas del sitio) y chequeos de red opt-in. |
 | `site_assets/` | Fuente del CSS (tema único «Mar de noche»), el JS (barra fija de filtros con desplegables de mes, sala y tipo, hoja inferior en el celular, búsqueda, hero, rieles, detalle, compartir) y el favicon; `build_site.py` los copia a `site/`. |
 | `.github/workflows/deploy.yml` | Deploy diario del sitio a GitHub Pages (pipeline best-effort + build + Pages). |
 | `tests/` | Pytest: venues, fechas, ocurrencias, municipal, dedupe, runner y sitio. |
