@@ -2178,8 +2178,8 @@ class TestOperatingNight:
 
     def test_night_date_reads_midnight_as_an_after_midnight_start(self):
         # The whole 00:00-05:59 window shifts. Cual Pinta's "31/12 00:00" new
-        # year page is one such placeholder; `_nights_match` tolerates the one
-        # night it can be off by, never a guess on its own.
+        # year page is one such placeholder: `_nights_of` names both the night
+        # before the date and the date's own, never a guess on its own.
         assert night_date(date(2026, 12, 31), "00:00") == date(2026, 12, 30)
 
     def test_night_date_leaves_an_unknown_time_on_its_own_date(self):
@@ -2442,9 +2442,9 @@ class TestOperatingNight:
         )
         assert len(cluster_events([late, early])) == 1
 
-    def test_one_night_apart_tolerates_a_crossing_but_two_do_not(self):
-        # A 01:30 function on D and a 23:00 function on D-2 are two nights
-        # apart even though one side crosses midnight.
+    def test_a_crossing_function_joins_only_its_own_night(self):
+        # A 01:30 function on D+2 and a 23:00 function on D are two nights
+        # apart: a crossing start buys no day of slack.
         near = make_event(
             "municipal", "Noche Electrónica", "Mute", "2026-12-31",
             event_id="m1", occurrences=["2026-12-31"], time="23:00",
@@ -2459,6 +2459,54 @@ class TestOperatingNight:
         )
         assert len(cluster_events([near, next_night])) == 1
         assert cluster_events([near, two_nights]) == []
+
+    def test_the_same_early_hour_on_consecutive_nights_stays_apart(self):
+        # R1-001: two parties on consecutive nights, both published after
+        # midnight (00:30/00:30 and 01:00/01:00), are two nights.
+        for hour in ("00:30", "01:00"):
+            first = make_event(
+                "municipal", "Noche Electrónica", "Mute", "2027-01-02",
+                event_id="m1", occurrences=["2027-01-02"], time=hour,
+            )
+            second = make_event(
+                "venti", "Noche Electrónica", "Mute Club de Mar", "2027-01-03",
+                event_id="v1", occurrences=["2027-01-03"], time=hour,
+            )
+            assert cluster_events([first, second]) == []
+
+    def test_two_nights_apart_never_join(self):
+        # 23:00 on 01/01 and 01:30 on 03/01 are two nights apart: the 01:30
+        # belongs to the night of the 2nd.
+        first = make_event(
+            "municipal", "Fiesta Electrónica", "Mute", "2027-01-01",
+            event_id="m1", occurrences=["2027-01-01"], time="23:00",
+        )
+        second = make_event(
+            "venti", "Fiesta Electrónica", "Mute Club de Mar", "2027-01-03",
+            event_id="v1", occurrences=["2027-01-03"], time="01:30",
+        )
+        assert cluster_events([first, second]) == []
+
+    def test_two_parties_that_share_only_a_wrapper_word_stay_apart(self):
+        # R3-002: "Fiesta Rock" at 23:00 and "Fiesta Pop" at 01:00 next day
+        # are two shows at one room, and so are two named parties whose only
+        # shared word is the wrapper: "fiesta" names the kind of night.
+        def pair(title_a, title_b):
+            return [
+                make_event(
+                    "municipal", title_a, "Mute", "2027-01-02",
+                    event_id="m1", occurrences=["2027-01-02"], time="23:00",
+                ),
+                make_event(
+                    "venti", title_b, "Mute Club de Mar", "2027-01-03",
+                    event_id="v1", occurrences=["2027-01-03"], time="01:00",
+                ),
+            ]
+
+        assert cluster_events(pair("Fiesta Rock", "Fiesta Pop")) == []
+        assert cluster_events(
+            pair("Fiesta de Aniversario", "Fiesta de Egresados")
+        ) == []
 
     def test_a_date_only_row_joins_the_crossing_night_of_its_date(self):
         # Miss Monique at Mute: Qué Hacemos publishes the artist alone on 01/01

@@ -37,11 +37,11 @@ Strategy:
 7. Date-only title: a title that names only its date ("08 enero 2027")
    carries no name evidence, so it joins one venue+date candidate instead of
    opening a second card beside the real event.
-8. Midnight window: two rows of one room whose published sessions are at
-   most a calendar day apart, one of which starts between 00:00 and 05:59,
-   and whose titles share a title token are one function under two names
-   (the municipal agenda names the party, the seller the occasion), when
-   start times and prices agree. The same predicate the site guard
+8. Midnight window: two rows of one room on one operating night, one of
+   which starts between 00:00 and 05:59, and whose titles share a title token
+   that names the show are one function under two names (the municipal agenda
+   names the party, the seller the occasion), when start times and prices
+   agree. The same predicate the site guard
    (`verify.duplicates.site_row_findings`) reports as `night_crossing`.
 9. Shared brand: one room and one night are one show when both titles open
    with the same brand and only the tail differs (“Caudillo - Homenaje a
@@ -666,8 +666,8 @@ def night_date(day, time):
     """The night a function starts on, from its date and start time.
 
     An unknown time stays on its own date: the row cannot say which night it
-    is, so it is not moved on a guess (see `_nights_match` for the two-source
-    pairs that a crossing start does explain).
+    is, so it is not moved on a guess (see `_nights_match` for the rows that
+    still name both nights: the 00:00 placeholder and the untimed row).
     """
     minutes = _minutes_of_day(time)
     if minutes is not None and minutes < NIGHT_END_MINUTES:
@@ -681,9 +681,23 @@ def _crosses_midnight(event):
     return minutes is not None and minutes < NIGHT_END_MINUTES
 
 
+def _occurrence_dates(event):
+    """The calendar dates the row publishes, whichever night they belong to."""
+    return {date.fromisoformat(day) for day in occurrences_of(event)}
+
+
 def _nights_of(event):
-    """Every night the row's known sessions belong to."""
-    return {night_date(date.fromisoformat(day), event.time) for day in occurrences_of(event)}
+    """Every night the row's known sessions belong to.
+
+    A start of exactly 00:00 is ambiguous: sources use it as a placeholder for
+    "that night", so the row names the night of its own date as well as the
+    night before it.
+    """
+    days = _occurrence_dates(event)
+    nights = {night_date(day, event.time) for day in days}
+    if _minutes_of_day(event.time) == 0:
+        nights |= days
+    return nights
 
 
 def _nights_match(event_a, event_b):
@@ -691,23 +705,20 @@ def _nights_match(event_a, event_b):
 
     The priority is one night, not one calendar day, so the same party written
     "Jue 31 · 20:00" by one source and "Vie 1 · 01:00" by another is one
-    event. One night apart is still the same night when a crossing function
-    explains the offset — Cual Pinta's `31/12 00:00` page against the municipal
-    "01/01 00:45" one, both meaning the new year's night — and only across
-    sources: one seller writes its own calendar consistently, so its two late
-    functions are two functions.
+    event, while two rows on consecutive nights stay two even when one of them
+    starts after midnight. A row with no time cannot say which night it means,
+    so its date may also answer the other row's calendar date: Qué Hacemos
+    publishes "Miss Monique" untimed on 01/01 for the night that began on 31/12.
     """
     nights_a = _nights_of(event_a)
     nights_b = _nights_of(event_b)
     if nights_a & nights_b:
         return True
-    if event_a.source == event_b.source:
-        return False
-    if not (_crosses_midnight(event_a) or _crosses_midnight(event_b)):
-        return False
-    return any(
-        abs((first - second).days) == 1 for first in nights_a for second in nights_b
-    )
+    if _minutes_of_day(event_a.time) is None:
+        return bool(nights_a & _occurrence_dates(event_b))
+    if _minutes_of_day(event_b.time) is None:
+        return bool(nights_b & _occurrence_dates(event_a))
+    return False
 
 
 def _dates_match(event_a, event_b):
@@ -1065,33 +1076,28 @@ def _names_its_own_night(event):
     )
 
 
-def _dates_at_most_one_day_apart(event_a, event_b):
-    """Whether the two rows' published sessions are a calendar day apart at most."""
-    gaps = [
-        abs((date.fromisoformat(day) - date.fromisoformat(other)).days)
-        for day in occurrences_of(event_a)
-        for other in occurrences_of(event_b)
-    ]
-    return bool(gaps) and min(gaps) <= 1
-
-
 def _night_crossing_match(event_a, event_b):
     """One function published under two names across the same midnight window.
 
     The municipal agenda names the party it knows ("Saoko Fiesta Post Brindis")
     and the seller names the occasion ("SAOKO NAVIDAD"), both at Casa del Mar
     on Christmas night at 00:30. What makes them one row is what the site guard
-    already treats as a duplicate: one room, sessions at most a calendar day
-    apart, a side that starts between 00:00 and 05:59, and a shared title
-    token. Start times and prices still have to agree, and a weekday apart is
-    not the same night (La Carpa's Cachengue Fest against the WASABI of two
-    nights before).
+    already treats as a duplicate: one room, one operating night
+    (`_nights_match`), a side that starts between 00:00 and 05:59, and a shared
+    title token that names the show — the wrapper word alone ("Fiesta Rock"
+    against "Fiesta Pop") names no party. Start times and prices still have to
+    agree, and a weekday apart is not the same night (La Carpa's Cachengue Fest
+    against the WASABI of two nights before).
     """
     if not (_crosses_midnight(event_a) or _crosses_midnight(event_b)):
         return None
-    if not _dates_at_most_one_day_apart(event_a, event_b):
+    if not _nights_match(event_a, event_b):
         return None
-    shared = set(_significant_tokens(event_a)) & set(_significant_tokens(event_b))
+    shared = {
+        token
+        for token in set(_significant_tokens(event_a)) & set(_significant_tokens(event_b))
+        if token not in _GENERIC_BRAND_WORDS
+    }
     if not shared:
         return None
     if not _times_compatible(event_a, event_b):
