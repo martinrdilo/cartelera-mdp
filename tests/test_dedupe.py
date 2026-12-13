@@ -1,11 +1,13 @@
 """Tests for cross-source dedupe (venue+date fingerprint, slug join, fuzzy title)."""
 
+from datetime import date
 from itertools import permutations
 
 from lib.dedupe import (
     canonical_seller_id,
     cluster_events,
     extract_slug,
+    night_date,
     normalize_text,
     series_prefix_conflict,
     strip_title_noise,
@@ -2072,7 +2074,9 @@ class TestCorreccionesAgenda:
 
         assert len(clusters) == 1
         assert len(clusters[0]["events"]) == 2
-        assert clusters[0]["pairs"][0]["kind"] == "ticket_slug"
+        # Flashpass ends its page with the seller's own event id, so the page
+        # identity is that id, not the readable slug.
+        assert clusters[0]["pairs"][0]["kind"] == "canonical_seller_id"
 
     def test_two_different_flashpass_pages_stay_apart(self):
         mind = make_event(
@@ -2119,3 +2123,470 @@ class TestUndatedEvents:
         # PRESERVE: the all-dated input clusters exactly as before.
         clusters = cluster_events(self.pair())
         assert [sorted(e["source_event_id"] for e in c["events"]) for c in clusters] == [["a1", "m1"]]
+
+
+class TestOperatingNight:
+    """S2-A: a function that starts after midnight belongs to the night before.
+
+    The calendar date the seller writes is not the night the visitor plans:
+    "Jue 31 · 20:00" and "Vie 1 · 01:00" are one card, not two. The shift is
+    one rule applied by the date gates, with the counter-examples of S3
+    (two functions of one night, two consecutive real nights) staying apart.
+    """
+
+    def test_night_date_shifts_the_early_morning_to_the_previous_day(self):
+        assert night_date(date(2027, 1, 1), "00:01") == date(2026, 12, 31)
+        assert night_date(date(2027, 1, 1), "01:00") == date(2026, 12, 31)
+        assert night_date(date(2027, 1, 1), "05:59") == date(2026, 12, 31)
+
+    def test_night_date_keeps_the_evening_and_the_morning_boundary(self):
+        assert night_date(date(2026, 12, 31), "23:59") == date(2026, 12, 31)
+        # 06:00 is a morning function, not the tail of the night before.
+        assert night_date(date(2027, 1, 1), "06:00") == date(2027, 1, 1)
+        assert night_date(date(2027, 1, 1), "19:00") == date(2027, 1, 1)
+
+    def test_night_date_reads_midnight_as_an_after_midnight_start(self):
+        # The whole 00:00-05:59 window shifts. Cual Pinta's "31/12 00:00" new
+        # year page is one such placeholder; `_nights_match` tolerates the one
+        # night it can be off by, never a guess on its own.
+        assert night_date(date(2026, 12, 31), "00:00") == date(2026, 12, 30)
+
+    def test_night_date_leaves_an_unknown_time_on_its_own_date(self):
+        assert night_date(date(2027, 1, 1), None) == date(2027, 1, 1)
+
+    # --- S1: the reported card, real rows from data/events_normalized.json.
+    def miss_monique(self):
+        return [
+            make_event(
+                "cualpinta",
+                "MISS MONIQUE at MUTE",
+                "Mute Club",
+                "2026-12-31",
+                event_id="miss-monique-at-mute",
+                occurrences=["2026-12-31"],
+                time="20:00",
+                ticket_url=(
+                    "https://wearebombo.com/evento/6ac79220821e4edecab2305a"
+                    "?_branch_match_id=1627036281384239638&utm_source=app"
+                ),
+            ),
+            make_event(
+                "municipal",
+                "Miss Monique en Mute",
+                "Mute",
+                "2026-12-31",
+                event_id="49813",
+                occurrences=["2026-12-31"],
+                time="23:59",
+            ),
+            make_event(
+                "bombo",
+                "AÑO NUEVO EN MUTE MISS MONIQUE",
+                "Mute Club de Mar",
+                "2027-01-01",
+                event_id="6ac79220821e4edecab2305a",
+                occurrences=["2027-01-01"],
+                time="01:00",
+                ticket_url=(
+                    "https://wearebombo.com/evento/"
+                    "ano-nuevo-en-mute-miss-monique-6ac79220821e4edecab2305a"
+                ),
+            ),
+            make_event(
+                "quehacemos",
+                "Miss Monique despedirá el 2026 en MUTE, Mar del Plata.",
+                "Mute, Club de Mar",
+                "2026-12-31",
+                event_id="72174",
+                occurrences=["2026-12-31"],
+                ticket_url="https://getdogma.app/web/event/dv07RWHgtDV8",
+            ),
+            make_event(
+                "quehacemos",
+                "Miss Monique",
+                "Mute",
+                "2027-01-01",
+                event_id="66889",
+                occurrences=["2027-01-01"],
+            ),
+        ]
+
+    def test_miss_monique_night_across_midnight_is_one_card(self):
+        clusters = cluster_events(self.miss_monique())
+        assert len(clusters) == 1
+        assert sorted(e["source_event_id"] for e in clusters[0]["events"]) == [
+            "49813",
+            "66889",
+            "6ac79220821e4edecab2305a",
+            "72174",
+            "miss-monique-at-mute",
+        ]
+
+    # --- Year's Eve at La Normandina: a 00:00 placeholder and a real 00:45.
+    def loco_dice(self):
+        return [
+            make_event(
+                "cualpinta",
+                "Loco Dice - Año Nuevo en Playa Grande",
+                "La normandinda salon de eventos",
+                "2026-12-31",
+                event_id="loco-dice-ano-nuevo-en-playa-grande",
+                occurrences=["2026-12-31"],
+                time="00:00",
+                ticket_url="https://feverup.com/m/746634?utm_medium=paid",
+            ),
+            make_event(
+                "municipal",
+                "Loco Dice - Año Nuevo",
+                "Complejo La Normandina",
+                "2027-01-01",
+                event_id="44841",
+                occurrences=["2027-01-01"],
+                time="00:45",
+            ),
+            make_event(
+                "quehacemos",
+                "LOCO DICE · NYE 2027",
+                "Stadium Complejo La Normandina",
+                "2026-12-31",
+                event_id="72252",
+                occurrences=["2026-12-31"],
+                ticket_url="https://getdogma.app/web/event/xKfMNQ4dp27J",
+            ),
+        ]
+
+    def test_year_eve_placeholders_and_late_starts_are_one_card(self):
+        clusters = cluster_events(self.loco_dice())
+        assert len(clusters) == 1
+        assert len(clusters[0]["events"]) == 3
+
+    # --- Cachengue Fest: the seller lists the same party at 23:30 and 00:00.
+    def cachengue(self):
+        return [
+            make_event(
+                "passline",
+                "Mie 06.01 - Cachengue Fest",
+                "La Carpa",
+                "2027-01-07",
+                event_id="mie-0601-cachengue-fest",
+                occurrences=["2027-01-07"],
+                time="00:00",
+                ticket_url="https://www.passline.com/eventos/mie-0601-cachengue-fest",
+            ),
+            make_event(
+                "passline",
+                "MIE 6-1 - CACHENGUE FEST (+18)",
+                "LA CARPA",
+                "2027-01-06",
+                event_id="mie-61-cachengue-fest",
+                occurrences=["2027-01-06"],
+                time="23:30",
+                ticket_url="https://www.passline.com/eventos/mie-61-cachengue-fest",
+            ),
+            make_event(
+                "quehacemos",
+                "MIE 6-1 - CACHENGUE FEST",
+                "LA CARPA",
+                "2027-01-06",
+                event_id="78624",
+                occurrences=["2027-01-06"],
+                ticket_url="https://www.passline.com/eventos/mie-61-cachengue-fest",
+            ),
+            make_event(
+                "quehacemos",
+                "Mie 06.01 - Cachengue Fest",
+                "La Carpa",
+                "2027-01-07",
+                event_id="77685",
+                occurrences=["2027-01-07"],
+                ticket_url="https://www.passline.com/eventos/mie-0601-cachengue-fest",
+            ),
+        ]
+
+    def test_the_same_party_at_2330_and_midnight_is_one_card(self):
+        clusters = cluster_events(self.cachengue())
+        assert len(clusters) == 1
+        assert len(clusters[0]["events"]) == 4
+
+    # --- S3 counter-examples: the shift must not merge distinct functions.
+    def test_two_functions_of_one_night_stay_apart(self):
+        # Boom Boom Kid: 19:00 and 23:00 at Club TRI, two real functions.
+        first = make_event(
+            "clubtri",
+            "BOOM BOOM KID - 1er FUNCIÓN ATP - 19hs",
+            "Club TRI",
+            "2027-01-09",
+            event_id="758",
+            occurrences=["2027-01-09"],
+            time="19:00",
+            ticket_url=(
+                "https://www.passline.com/eventos/"
+                "0901-boom-boom-kid-en-el-club-tri-mar-del-plata-1er-funcion-19hs-atp"
+            ),
+        )
+        second = make_event(
+            "clubtri",
+            "BOOM BOOM KID - 2da FUNCIÓN / +18 - 23hs",
+            "Club TRI",
+            "2027-01-09",
+            event_id="759",
+            occurrences=["2027-01-09"],
+            time="23:00",
+            ticket_url=(
+                "https://www.passline.com/eventos/"
+                "0901-boom-boom-kid-en-el-club-tri-mar-del-plata-solo-mayores-18-anos-23hs"
+            ),
+        )
+        assert cluster_events([first, second]) == []
+
+    def test_a_sunset_series_on_consecutive_days_stays_apart(self):
+        # SUNSET CACHENGUE publishes one 18:00 party per day, each with its own
+        # ticket page.
+        first = make_event(
+            "flashpass",
+            "SUNSET CACHENGUE",
+            "El Calamar Loco - Casa Pampa Playa",
+            "2027-01-01",
+            event_id="12565",
+            occurrences=["2027-01-01"],
+            time="18:00",
+            ticket_url="https://events.flashpass.com.ar/eventos/sunset-cachengue-1881",
+        )
+        second = make_event(
+            "flashpass",
+            "SUNSET CACHENGUE",
+            "El Calamar Loco - Casa Pampa Playa",
+            "2027-01-02",
+            event_id="12566",
+            occurrences=["2027-01-02"],
+            time="18:00",
+            ticket_url="https://events.flashpass.com.ar/eventos/sunset-cachengue-3932",
+        )
+        assert cluster_events([first, second]) == []
+
+    def test_two_consecutive_real_nights_stay_apart(self):
+        # 7 Auras: 21:30 on 25/12 and 21:30 on 26/12, two real nights.
+        first = make_event(
+            "venti",
+            "7 Auras - Flavio Mendoza | 25-12 - Arena Mardel Plata",
+            "Arena Mardel Plata",
+            "2026-12-25",
+            event_id="12143",
+            occurrences=["2026-12-25"],
+            time="21:30",
+            ticket_url="https://venti.live/evento/s7-auras-25-12-arena-mardel-plata",
+        )
+        second = make_event(
+            "elevenflow",
+            "7 Auras",
+            "Arena Mardel Plata",
+            "2026-12-26",
+            event_id="7-auras-20261226-jjzb",
+            occurrences=["2026-12-26"],
+            time="21:30",
+            ticket_url="https://venti.live/evento/s7-auras-26-12-arena-mardel-plata",
+        )
+        assert cluster_events([first, second]) == []
+
+    def test_a_morning_function_is_not_the_tail_of_the_night_before(self):
+        # 06:00 is the boundary: a morning show is its own date.
+        late = make_event(
+            "municipal", "Fiesta de Cierre", "Mute", "2027-01-01",
+            event_id="m1", occurrences=["2027-01-01"], time="23:00",
+        )
+        morning = make_event(
+            "venti", "Fiesta de Cierre", "Mute Club de Mar", "2027-01-02",
+            event_id="v1", occurrences=["2027-01-02"], time="06:00",
+        )
+        assert cluster_events([late, morning]) == []
+
+    def test_0559_is_the_tail_of_the_night_before(self):
+        late = make_event(
+            "municipal", "Fiesta de Cierre", "Mute", "2027-01-01",
+            event_id="m1", occurrences=["2027-01-01"], time="23:00",
+        )
+        early = make_event(
+            "venti", "Fiesta de Cierre", "Mute Club de Mar", "2027-01-02",
+            event_id="v1", occurrences=["2027-01-02"], time="05:59",
+        )
+        assert len(cluster_events([late, early])) == 1
+
+    def test_one_night_apart_tolerates_a_crossing_but_two_do_not(self):
+        # A 01:30 function on D and a 23:00 function on D-2 are two nights
+        # apart even though one side crosses midnight.
+        near = make_event(
+            "municipal", "Noche Electrónica", "Mute", "2026-12-31",
+            event_id="m1", occurrences=["2026-12-31"], time="23:00",
+        )
+        next_night = make_event(
+            "venti", "Noche Electrónica", "Mute Club de Mar", "2027-01-01",
+            event_id="v1", occurrences=["2027-01-01"], time="01:30",
+        )
+        two_nights = make_event(
+            "venti", "Noche Electrónica", "Mute Club de Mar", "2027-01-03",
+            event_id="v2", occurrences=["2027-01-03"], time="01:30",
+        )
+        assert len(cluster_events([near, next_night])) == 1
+        assert cluster_events([near, two_nights]) == []
+
+    def test_a_date_only_row_joins_the_crossing_night_of_its_date(self):
+        # Miss Monique at Mute: Qué Hacemos publishes the artist alone on 01/01
+        # with no time, and the seller page of the same date starts at 01:00 —
+        # the night that began on 31/12.
+        untimed = make_event(
+            "quehacemos", "MISS MONIQUE at MUTE", "Mute Club", "2027-01-01",
+            event_id="q1", occurrences=["2027-01-01"],
+        )
+        crossing = make_event(
+            "bombo", "MISS MONIQUE at MUTE", "Mute Club de Mar", "2027-01-01",
+            event_id="b1", occurrences=["2027-01-01"], time="01:00",
+        )
+        assert len(cluster_events([untimed, crossing])) == 1
+
+    def test_two_consecutive_named_nights_without_a_time_do_not_merge(self):
+        # The spread is one night, never two: a date-only row two nights away
+        # from the other row is a different party.
+        untimed = make_event(
+            "quehacemos", "Noche Electrónica", "Mute", "2027-01-02",
+            event_id="q1", occurrences=["2027-01-02"],
+        )
+        named = make_event(
+            "venti", "Noche Electrónica", "Mute Club de Mar", "2026-12-31",
+            event_id="v1", occurrences=["2026-12-31"], time="23:00",
+        )
+        assert cluster_events([untimed, named]) == []
+
+    def test_a_venue_name_is_not_a_show_name(self):
+        # S3: "MIÉRCOLES 6/1 JONES MDQ BAILA" vs "ROOSTER". Jones runs a
+        # different party every night of the week under the same bare title, so
+        # a title that only repeats the venue names no party and cannot pair
+        # two rows on its own.
+        thursday_page = make_event(
+            "passline", "JUEVES 7/1 JONES | SAFAERA", "Jones", "2027-01-07",
+            event_id="jueves-71-jones-safaera", occurrences=["2027-01-07"],
+            time="23:55",
+            ticket_url="https://www.passline.com/eventos/jueves-71-jones-safaera",
+        )
+        thursday_agenda = make_event(
+            "quehacemos", "JUEVES 7/1 JONES | SAFAERA", "Mr. Jones", "2027-01-07",
+            event_id="82154", occurrences=["2027-01-07"],
+            ticket_url="https://www.passline.com/eventos/jueves-71-jones-safaera",
+        )
+        friday_page = make_event(
+            "passline", "VIERNES 8/1 JONES", "Jones", "2027-01-08",
+            event_id="viernes-81-jones", occurrences=["2027-01-08"], time="00:00",
+            ticket_url="https://www.passline.com/eventos/viernes-81-jones",
+        )
+        friday_agenda = make_event(
+            "quehacemos", "VIERNES 8/1 JONES", "Mr. Jones", "2027-01-08",
+            event_id="84752", occurrences=["2027-01-08"],
+            ticket_url="https://www.passline.com/eventos/viernes-81-jones",
+        )
+        clusters = cluster_events(
+            [thursday_page, thursday_agenda, friday_page, friday_agenda]
+        )
+        assert cluster_refs(clusters) == [
+            ["passline:jueves-71-jones-safaera", "quehacemos:82154"],
+            ["passline:viernes-81-jones", "quehacemos:84752"],
+        ]
+
+    def test_slug_pages_of_one_show_join_across_midnight(self):
+        # One seller page, 23:30 on D and 00:15 on D+1: the same night.
+        first = make_event(
+            "passline", "MIE 6-1 - CACHENGUE FEST (+18)", "LA CARPA", "2027-01-06",
+            event_id="mie-61", occurrences=["2027-01-06"], time="23:30",
+            ticket_url="https://www.passline.com/eventos/mie-61-cachengue-fest",
+        )
+        second = make_event(
+            "passline", "MIE 6-1 - CACHENGUE FEST (+18)", "LA CARPA", "2027-01-07",
+            event_id="mie-61b", occurrences=["2027-01-07"], time="00:15",
+            ticket_url="https://www.passline.com/eventos/mie-61-cachengue-fest",
+        )
+        assert len(cluster_events([first, second])) == 1
+
+
+class TestSellerEventIdentityEdge:
+    """S2-A: one seller event id is one identity, whatever the slug says.
+
+    Cual Pinta records the bare Bombo page (`/evento/<hex>`) and Bombo the
+    titled one (`/evento/<readable-slug>-<hex>`); the trailing id is the
+    event, so both rows are one show even when their titles do not read
+    alike.
+    """
+
+    def test_bare_and_titled_pages_of_one_event_join(self):
+        bare = make_event(
+            "cualpinta",
+            "Fiesta de Apertura",
+            "Mute Club",
+            "2026-12-31",
+            event_id="fiesta-de-apertura",
+            occurrences=["2026-12-31"],
+            time="20:00",
+            ticket_url="https://wearebombo.com/evento/6ac79220821e4edecab2305a",
+        )
+        titled = make_event(
+            "bombo",
+            "AÑO NUEVO EN MUTE MISS MONIQUE",
+            "Mute Club de Mar",
+            "2027-01-01",
+            event_id="6ac79220821e4edecab2305a",
+            occurrences=["2027-01-01"],
+            time="01:00",
+            ticket_url=(
+                "https://wearebombo.com/evento/"
+                "ano-nuevo-en-mute-miss-monique-6ac79220821e4edecab2305a"
+            ),
+        )
+        clusters = cluster_events([bare, titled])
+        assert len(clusters) == 1
+        assert len(clusters[0]["events"]) == 2
+        assert any(pair["kind"] == "canonical_seller_id" for pair in clusters[0]["pairs"])
+
+    def test_two_ids_of_one_seller_stay_apart(self):
+        first = make_event(
+            "cualpinta",
+            "AÑO NUEVO EN MUTE MISS MONIQUE",
+            "Mute Club",
+            "2027-01-01",
+            event_id="cualpinta-1",
+            occurrences=["2027-01-01"],
+            time="01:00",
+            ticket_url="https://wearebombo.com/evento/6ac79220821e4edecab2305a",
+        )
+        second = make_event(
+            "bombo",
+            "OTRA FIESTA EN MUTE",
+            "Mute Club de Mar",
+            "2027-01-01",
+            event_id="bombo-2",
+            occurrences=["2027-01-01"],
+            time="01:00",
+            ticket_url=(
+                "https://wearebombo.com/evento/"
+                "otra-fiesta-en-mute-111111111111111111111111"
+            ),
+        )
+        assert cluster_events([first, second]) == []
+
+    def test_functions_of_one_theatre_ficha_stay_apart(self):
+        # S3: LA LLAMADA and ELLAS SON TANGO are different works sold on their
+        # own Plateanet pages, each listing several dates.
+        la_llamada_first = make_event(
+            "quehacemos", "LA LLAMADA", "Mar Del Plata", "2027-01-02",
+            event_id="74620", occurrences=["2027-01-02"],
+            ticket_url="https://www.plateanet.com/obra/35860?obra=LA-LLAMADA",
+        )
+        la_llamada_second = make_event(
+            "quehacemos", "LA LLAMADA", "Mar Del Plata", "2027-01-08",
+            event_id="83462", occurrences=["2027-01-08"],
+            ticket_url="https://www.plateanet.com/obra/35860?obra=LA-LLAMADA",
+        )
+        ellas_son_tango = make_event(
+            "quehacemos", "ELLAS SON TANGO.", "Auditorium", "2027-01-06",
+            event_id="79893", occurrences=["2027-01-06"],
+            ticket_url="https://www.plateanet.com/obra/36029?obra=ELLAS-SON-TANGO_",
+        )
+        assert cluster_events(
+            [la_llamada_first, la_llamada_second, ellas_son_tango]
+        ) == []

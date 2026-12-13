@@ -3,16 +3,22 @@
 Strategy:
 1. Gate: events only compare inside the same canonical venue (registry id,
    normalized raw name fallback).
-2. Date match: occurrence sets must intersect; when either side has no
-   known occurrences (range without recurrence info, parse failure), fall
-   back to start-date equality.
-3. Exact join: same ticket slug (host + slug) on both sides, when the known
-   session sets intersect or one side has none (sellers reuse one page for
-   every function of a show).
+2. Night match: a function that starts between 00:00 and 05:59 belongs to
+   the night of the previous calendar day, so the gates compare operating
+   nights instead of calendar dates; one night apart still matches when a
+   crossing start explains the offset and the rows come from two sources.
+   A side without known sessions (range without recurrence info, parse
+   failure) falls back to its start date.
+3. Exact join: the same seller event page on both sides — the seller's own
+   id when it has one (`/evento/<id>` and `/evento/<slug>-<id>` are one
+   Bombo event), else the page slug — when the known nights intersect or one
+   side has none (sellers reuse one page for every function of a show).
 4. Title fallback: exact name evidence first (a title whose tokens spell one
    token of the other, or the same name behind a wrapper noun such as
    "Fiesta"/"Noche"), then rapidfuzz token_set_ratio over normalized titles,
-   threshold ~85 (tuned against the live corpus; see REPORT.md).
+   threshold ~85 (tuned against the live corpus; see REPORT.md). A title that
+   only repeats its own venue ("SABADO 9/1 JONES" at Jones) names no show
+   and is not name evidence.
 5. Cross-venue identities: the same significant tokens in another billing
    order, or a bare series title (brand plus a format word or the other
    row's venue word) against a title that opens with that brand, join across
@@ -32,6 +38,7 @@ Returns clusters of >= 2 events with per-pair evidence.
 """
 
 import re
+from datetime import date, timedelta
 from urllib.parse import urlparse
 
 from rapidfuzz import fuzz
@@ -154,6 +161,17 @@ def canonical_seller_id(url):
         if match:
             return f"{host}:{match.group(1)}"
     return None
+
+
+def seller_identity(url):
+    """One identity for one seller event page, whatever its URL shape.
+
+    The seller's own event id outlives the readable slug it is wrapped in
+    (`/evento/<id>` and `/evento/<slug>-<id>` are one Bombo event), so it is
+    the page identity when the seller has one. Sellers without an opaque id
+    are identified by their page slug alone.
+    """
+    return canonical_seller_id(url) or extract_slug(url)
 
 
 # Standalone numeric date tokens ("22.10", "31/10", "16-10-2026") appear in
@@ -604,15 +622,6 @@ def occurrences_of(event):
     return {event.date_start} if event.date_start else set()
 
 
-def _dates_match(event_a, event_b):
-    """Occurrence sets must intersect; empty sets fall back to date_start."""
-    occurrences_a = set(event_a.occurrences or [])
-    occurrences_b = set(event_b.occurrences or [])
-    if occurrences_a and occurrences_b:
-        return bool(occurrences_a & occurrences_b)
-    return bool(event_a.date_start) and event_a.date_start == event_b.date_start
-
-
 def _minutes_of_day(value):
     """Minutes since midnight for an "HH:MM" start time, None when absent."""
     if not value or ":" not in value:
@@ -622,6 +631,66 @@ def _minutes_of_day(value):
         return int(hour) * 60 + int(minute)
     except ValueError:
         return None
+
+
+# The operating night: a function that starts between 00:00 and 05:59 belongs
+# to the night of the previous calendar day (S2 class A). The date gate keeps
+# the night, not the calendar day the seller wrote, so "Jue 31 · 20:00" and
+# "Vie 1 · 01:00" meet. 06:00 is a morning function and stays on its date.
+NIGHT_END_MINUTES = 6 * 60
+
+
+def night_date(day, time):
+    """The night a function starts on, from its date and start time.
+
+    An unknown time stays on its own date: the row cannot say which night it
+    is, so it is not moved on a guess (see `_nights_match` for the two-source
+    pairs that a crossing start does explain).
+    """
+    minutes = _minutes_of_day(time)
+    if minutes is not None and minutes < NIGHT_END_MINUTES:
+        return day - timedelta(days=1)
+    return day
+
+
+def _crosses_midnight(event):
+    """True when the row's start time is between 00:00 and 05:59."""
+    minutes = _minutes_of_day(event.time)
+    return minutes is not None and minutes < NIGHT_END_MINUTES
+
+
+def _nights_of(event):
+    """Every night the row's known sessions belong to."""
+    return {night_date(date.fromisoformat(day), event.time) for day in occurrences_of(event)}
+
+
+def _nights_match(event_a, event_b):
+    """Whether the two rows can name the same night (`night_date`).
+
+    The priority is one night, not one calendar day, so the same party written
+    "Jue 31 · 20:00" by one source and "Vie 1 · 01:00" by another is one
+    event. One night apart is still the same night when a crossing function
+    explains the offset — Cual Pinta's `31/12 00:00` page against the municipal
+    "01/01 00:45" one, both meaning the new year's night — and only across
+    sources: one seller writes its own calendar consistently, so its two late
+    functions are two functions.
+    """
+    nights_a = _nights_of(event_a)
+    nights_b = _nights_of(event_b)
+    if nights_a & nights_b:
+        return True
+    if event_a.source == event_b.source:
+        return False
+    if not (_crosses_midnight(event_a) or _crosses_midnight(event_b)):
+        return False
+    return any(
+        abs((first - second).days) == 1 for first in nights_a for second in nights_b
+    )
+
+
+def _dates_match(event_a, event_b):
+    """The two rows must be able to name one night (see `_nights_match`)."""
+    return _nights_match(event_a, event_b)
 
 
 def _times_compatible(event_a, event_b):
@@ -640,7 +709,7 @@ def _times_compatible(event_a, event_b):
 
 
 def _slug_dates_compatible(event_a, event_b):
-    """A shared ticket page joins one night, so known sessions must intersect.
+    """A shared ticket page joins one night, so known nights must intersect.
 
     Sellers keep one slug for every function of a show
     ("cumbia-grande-en-el-tri" serves both the 22/11 and the 19/12 night at
@@ -651,7 +720,7 @@ def _slug_dates_compatible(event_a, event_b):
     occurrences_a = set(event_a.occurrences or [])
     occurrences_b = set(event_b.occurrences or [])
     if occurrences_a and occurrences_b:
-        return bool(occurrences_a & occurrences_b)
+        return _nights_match(event_a, event_b)
     return True
 
 
@@ -662,11 +731,26 @@ def _display_venue(event):
     return resolved[1] if resolved else raw
 
 
+def _names_only_its_venue(event):
+    """True when the title says no more than the room it already names.
+
+    "SABADO 9/1 JONES" at Jones repeats the venue once the date is gone: it
+    names no show, so it cannot be the name evidence that pairs two rows
+    (Jones runs a different party every night of the week under that title).
+    The sale page still joins the two rows, and the venue+date gate still
+    holds for the caller.
+    """
+    tokens = set(normalize_text(strip_title_noise(event.title)).split())
+    return bool(tokens) and tokens <= _venue_tokens(event)
+
+
 def _pair_evidence(event_a, event_b, threshold):
     slug_a = extract_slug(event_a.ticket_url)
     slug_b = extract_slug(event_b.ticket_url)
     if slug_a and slug_a == slug_b:
         return {"kind": "ticket_slug", "score": 100.0, "slug": slug_a}
+    if _names_only_its_venue(event_a) or _names_only_its_venue(event_b):
+        return None
     if event_a.source == event_b.source:
         # Fuzzy matching is for the same event published by different sources.
         # Within one source, near titles usually mean different shows that
@@ -730,9 +814,10 @@ def _event_ref(event):
 def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     """Cluster duplicate events; returns a list of clusters with evidence.
 
-    Venue groups gate title matching, but a shared ticket slug joins events
-    across venues: the same ticket page is the same event even when one source
-    publishes the wrong venue. The slug still has to name a shared session.
+    Venue groups gate title matching, but a shared seller event page joins
+    events across venues: the same page is the same event even when one
+    source publishes the wrong venue. The page still has to name a shared
+    night.
 
     Each cluster: {"venue": canonical id or normalized name,
     "venue_name": display name, "dates": known session dates (union of the
@@ -744,7 +829,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     two nameless rows never join, so the clusters never depend on input order.
     """
     # Positions are within the dated events: every structure below (parent,
-    # titles, slugs, venue groups) indexes this list, never `events`.
+    # titles, pages, venue groups) indexes this list, never `events`.
     indexed = list(enumerate(event for event in events if event.date_start))
     if not indexed:
         return []
@@ -753,14 +838,17 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     # A cluster may hold at most one title per source: the same-source rule
     # must also hold transitively, or a cross-source bridge can merge two
     # distinct shows of one source (e.g. two Halloween shows). Strong identity
-    # signals (shared ticket slug, core-token containment) still allow the
-    # legitimate truncated variants of one show.
+    # signals (shared seller event page, core-token containment) still allow
+    # the legitimate truncated variants of one show.
     titles = {
         index: {event.source: (normalize_text(strip_title_noise(event.title)), event)}
         for index, event in indexed
     }
-    slugs = {
-        index: {slug for slug in (extract_slug(event.ticket_url),) if slug}
+    # Every row's seller event page: the seller's own id when it has one, else
+    # the page slug. One notion of page identity, used by the page edge below
+    # and by the same-source title check.
+    pages = {
+        index: {page for page in (seller_identity(event.ticket_url),) if page}
         for index, event in indexed
     }
     # Roots that already received a nameless row. `titles` cannot answer this:
@@ -777,8 +865,12 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     def corroborating_sources(event, root_titles, own_source):
         """Sources in the cluster that independently name this event."""
         sources = set()
+        if _names_only_its_venue(event):
+            return sources
         for source, (_title, other_event) in root_titles.items():
             if source == own_source:
+                continue
+            if _names_only_its_venue(other_event):
                 continue
             if _core_title_match(event, other_event) is not None:
                 sources.add(source)
@@ -813,7 +905,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
         return None
 
     def compatible(left_root, right_root):
-        if slugs[left_root] & slugs[right_root]:
+        if pages[left_root] & pages[right_root]:
             return True
         for source, (title, event) in titles[left_root].items():
             if source not in titles[right_root]:
@@ -821,9 +913,9 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             other_title, other_event = titles[right_root][source]
             if other_title == title:
                 continue
-            slug_left = extract_slug(event.ticket_url)
-            slug_right = extract_slug(other_event.ticket_url)
-            if slug_left and slug_left == slug_right:
+            page_left = seller_identity(event.ticket_url)
+            page_right = seller_identity(other_event.ticket_url)
+            if page_left and page_left == page_right:
                 continue
             if _core_title_match(event, other_event) is not None:
                 continue
@@ -853,7 +945,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             return False
         parent[root_right] = root_left
         titles[root_left] = {**titles[root_left], **titles[root_right]}
-        slugs[root_left] = slugs[root_left] | slugs[root_right]
+        pages[root_left] = pages[root_left] | pages[root_right]
         # The mark follows the surviving root; the absorbed one is never a root
         # again, so its stale entry can no longer match.
         if root_left in nameless_roots or root_right in nameless_roots:
@@ -862,15 +954,20 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
 
     pairs = []
 
-    # Cross-venue slug edges: a shared ticket page is the same event when both
-    # sides name a shared session. Sellers reuse the page for every night of a
-    # show, so the date gate applies here too.
-    by_slug = {}
+    # Cross-venue page edges: one seller event page is the same event when both
+    # sides name a shared night. The seller's own event id is the identity when
+    # there is one (the bare and the titled Bombo page are one event), else the
+    # page slug. Sellers reuse a page for every night of a show, so the date
+    # gate applies here too.
+    by_page = {}
     for index, event in indexed:
-        slug = extract_slug(event.ticket_url)
-        if slug:
-            by_slug.setdefault(slug, []).append(index)
-    for slug, positions in by_slug.items():
+        page = seller_identity(event.ticket_url)
+        if page:
+            by_page.setdefault(page, []).append(index)
+    for page, positions in by_page.items():
+        kind = "canonical_seller_id" if canonical_seller_id(
+            indexed[positions[0]][1].ticket_url
+        ) == page else "ticket_slug"
         for offset, other in enumerate(positions[1:], start=1):
             # Every compatible earlier row, not just the first: a multi-night
             # page bridges rows that share only one night each, and anchoring
@@ -896,9 +993,9 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                     {
                         "a": first,
                         "b": second,
-                        "kind": "ticket_slug",
+                        "kind": kind,
                         "score": 100.0,
-                        "slug": slug,
+                        "slug": page,
                     }
                 )
 
@@ -1046,7 +1143,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             target = candidates.pop()
             parent[own] = target
             titles[target] = {**titles[own], **titles[target]}
-            slugs[target] = slugs[target] | slugs[own]
+            pages[target] = pages[target] | pages[own]
             joined = members_by_root.pop(own)
             members_by_root[target] = members_by_root[target] + joined
             anchor = min(
@@ -1111,7 +1208,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             # skips `compatible()`: the candidate keeps its own titles.
             parent[own] = target
             titles[target] = {**titles[own], **titles[target]}
-            slugs[target] = slugs[target] | slugs[own]
+            pages[target] = pages[target] | pages[own]
             nameless_roots.add(target)
             pairs.append(
                 {
