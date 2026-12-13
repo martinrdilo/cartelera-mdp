@@ -120,7 +120,7 @@ Dos cambios, corregidos el mismo día:
 
 Build diferencial sobre una misma corrida real (`--today 2026-11-28`, **614 filas**): con el código anterior y con el nuevo, sobre los mismos `data/`, el único cambio en el HTML son **7 filas** que pierden el «Ver en Club TRI» de Instagram y quedan con «Fuente: Club TRI» en texto plano. Ningún otro enlace del sitio cambia, y no aparece ningún enlace nuevo. Las 7 son las tarjetas gratis de Club TRI de esta corrida (Ciclo Costa Cannabis, Pistilo 27 Aniversario, Latin Gateo, Cultura Abierta, Feria TRI Navideña, un documental de Boom Boom Kid, Mala Sangre 50 años).
 
-`data/` quedó sin regrabar en el repo, igual que en la sección 7: el deploy corre el pipeline y recién ahí las filas de Club TRI toman el `venue_url` nuevo. El snapshot commiteado conserva la corrida anterior.
+`data/` quedó sin regrabar en el repo, igual que en la sección 7: el deploy corre el pipeline y recién ahí las filas de Club TRI toman el `venue_url` nuevo. La corrida anterior ya no se versiona como snapshot: desde que los snapshots salieron de git, el respaldo de las fuentes caídas es la caché de CI (ver README).
 
 Estado de la suite: **819 tests pasan, 1 falla** (`test_build_site.py::TestRedesignMarkup::test_month_navigation_markup`). Esa falla es **previa a estos cambios** y de la misma familia que la de la sección 7: depende de la fecha, porque el fixture construye la agenda desde «hoy» y a fin de mes no queda ningún evento de noviembre en el build.
 

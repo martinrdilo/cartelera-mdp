@@ -13,6 +13,9 @@ from lib.schema import Event
 from verify import cli, core, duplicates, rebuild, snapshot
 
 ROOT = __import__("pathlib").Path(__file__).resolve().parents[1]
+# data/ is pipeline output and is not versioned: the real-data smoke needs a
+# local (or CI-cached) run to have written it.
+REAL_SNAPSHOT = ROOT / "data" / "events_deduped.json"
 EVENT_FIELDS = tuple(Event.__dataclass_fields__)
 
 
@@ -1066,6 +1069,10 @@ def test_cli_rejects_unknown_command(tmp_path):
     assert cli.main(["nope", "--data-dir", str(tmp_path)]) == 2
 
 
+@pytest.mark.skipif(
+    not REAL_SNAPSHOT.exists(),
+    reason="data/ is pipeline output, not versioned: the real-snapshot smoke needs a local run",
+)
 def test_real_snapshot_smoke(capsys):
     code = cli.main(["snapshot", "--json", "--root", str(ROOT)])
     assert code in (0, 1)

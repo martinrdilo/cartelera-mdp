@@ -1,10 +1,8 @@
-"""Wave-2 acceptance probes: committed snapshot, site and source contracts."""
+"""Wave-2 acceptance probes: frozen snapshot, site and source contracts."""
 
 import collections
 import json
 import re
-from datetime import date
-from pathlib import Path
 
 import build_site
 import run_pipeline
@@ -12,9 +10,9 @@ from collectors import auditorium, colon, tuentrada
 from lib.dedupe import _nights_match
 from lib.schema import Event
 from lib.venues import resolve
+from tests.snapshot_fixture import ANCHOR, snapshot_data
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data"
+DATA = snapshot_data()
 
 
 def load(name):
@@ -117,7 +115,7 @@ def test_wave2_venues_resolve():
 
 
 def test_site_has_no_duplicate_triples(tmp_path):
-    stats = build_site.build(data_dir=DATA, out_dir=tmp_path, today=date(2026, 10, 23))
+    stats = build_site.build(data_dir=DATA, out_dir=tmp_path, today=ANCHOR)
     assert stats["upcoming"] > 0
     assert 0 < stats["weekend"] <= stats["upcoming"]
     assert stats["venues"] > 0

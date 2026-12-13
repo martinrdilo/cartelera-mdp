@@ -3,13 +3,16 @@
 
 Failure policy: every source is collected before anything is written. A
 collector that raises is an outage, not a bug: its sources reuse their last
-good raw records (data/raw/<source>.json), are reported as stale, and their
-events keep flowing, so one dead source cannot freeze the site. A source with
-no previous data only gets data/raw/<source>.error.json and the run continues
-with the others. A raising normalize() is a parser bug, and a run with no
-source data at all is a total outage: both abort before writing outputs and
-exit non-zero. On success the runner writes outputs atomically (tmp + rename)
-plus data/last_run.json with the run summary and the stale sources.
+good raw records (data/raw/<source>.json) from the previous run, are reported
+as stale, and their events keep flowing, so one dead source cannot freeze the
+site. The previous run's data is not versioned: locally it is what the last
+run left in data/, and CI restores it from its cache before the pipeline
+starts. A source with no previous data (no raw dump and no events published
+earlier) only gets data/raw/<source>.error.json and the run continues with
+the others. A raising normalize() is a parser bug, and a run with no source
+data at all is a total outage: both abort before writing outputs and exit
+non-zero. On success the runner writes outputs atomically (tmp + rename) plus
+data/last_run.json with the run summary and the stale sources.
 """
 
 import json
@@ -169,10 +172,12 @@ def _previous_records(raw_dir, sources):
 def _previous_events(data_dir, sources):
     """Load the events an earlier run published for `sources`.
 
-    The raw dumps live in a gitignored directory, so a CI checkout starts with
-    no previous records at all: the only previous data it carries is the
-    committed snapshot. Reading it back keeps a source that is unreachable from
-    the runner (a blocked IP, a closed API) inside the published agenda.
+    Snapshots are not versioned: the previous events are what the last run
+    left in `data/` (locally) or what CI restored from its pipeline cache. A
+    checkout with no cache carries none, so a source with no previous run has
+    nothing to fall back to. Reading them back keeps a source that is
+    unreachable from the runner (a blocked IP, a closed API) inside the
+    published agenda.
     """
     try:
         payload = json.loads((data_dir / "events_normalized.json").read_text(encoding="utf-8"))
@@ -196,12 +201,13 @@ def _recover_sources(modules, raw_by_module, errors, raw_dir, data_dir):
     """Keep a failed source's last good data flowing instead of dropping it.
 
     A collection failure is an outage, not a parser bug. The previous raw dump
-    is normalized again when it exists; a CI checkout carries none (the raw
-    directory is gitignored), so the events the committed snapshot already
-    published are reused instead. Both decisions are per source, because one
-    module can publish several. Returns the recovered raw data, the events
-    recovered straight from the snapshot, and `stale`/`failed`, both mapping a
-    source to its collection error.
+    is normalized again when it exists; when it does not (a fresh local
+    checkout, or a CI run whose cache carried no raw data), the events the
+    previous run published in `data/events_normalized.json` are reused
+    instead. Both decisions are per source, because one module can publish
+    several. Returns the recovered raw data, the events recovered straight
+    from the previous snapshot, and `stale`/`failed`, both mapping a source to
+    its collection error.
     """
     if not errors:
         return raw_by_module, {}, {}, {}

@@ -2,21 +2,17 @@
 
 The exact-triple guard only catches identical titles; these cases prove that
 the same event published with different titles (or a wrong venue) still renders
-once. The cases are derived from the committed snapshot, so a refreshed corpus
-keeps the probe meaningful.
+once. The cases are derived from the frozen corpus at ANCHOR, so a refreshed
+pipeline run never changes what the probe reads.
 """
 
 import json
-import re
-from datetime import date
-from pathlib import Path
 
 import build_site
 from lib.venues import venue_key
+from tests.snapshot_fixture import ANCHOR, snapshot_data
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data"
-ANCHOR = date(2026, 11, 18)
+DATA = snapshot_data()
 
 
 def _load(name):
