@@ -92,6 +92,8 @@ jobs:
 
       - name: Save the pipeline data
         if: steps.pipeline-data.outputs.has_data == 'true'
+        # The cache is a convenience: a failed write must not stop publishing.
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: |

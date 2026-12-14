@@ -126,3 +126,10 @@ def test_the_record_job_still_commits_the_verdict_file():
     # it pushes with GITHUB_TOKEN, which starts no other workflow.
     assert "git add data/social_post_checks.json" in record
     assert "permissions:\n      contents: write" in record
+
+
+@pytest.mark.parametrize("workflow", ["deploy.yml", "social-verdicts.yml"])
+def test_saving_the_cache_never_blocks_publishing(workflow):
+    """A failed cache write must not skip the build, the deploy or the check."""
+    step = _step((WORKFLOWS / workflow).read_text(encoding="utf-8"), "Save the pipeline data")
+    assert "continue-on-error: true" in step
