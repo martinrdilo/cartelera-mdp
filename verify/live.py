@@ -1,8 +1,9 @@
 """Network checks: link liveness and live contrast against the current source.
 
 Opt-in by design: the offline suite never reaches the network. `live` re-runs
-one collector and compares the result with the committed snapshot, which is
-the only faithful way to ask "does the published data still match the source?".
+one collector and compares the result with the snapshot the last run wrote to
+`data/`, which is the only faithful way to ask "does the published data still
+match the source?".
 """
 
 from __future__ import annotations
@@ -101,7 +102,7 @@ def check_links(events, timeout: float = 10.0, delay: float = 0.2, limit: int | 
 
 
 def live_source(source: str, stored_events) -> list[Finding]:
-    """Collect one source now and diff it against the committed snapshot."""
+    """Collect one source now and diff it against the snapshot in `data/`."""
     if source not in SOURCE_MODULE:
         return [
             Finding("live.unknown_source", "error", f"unknown source {source!r}", {"source": source})

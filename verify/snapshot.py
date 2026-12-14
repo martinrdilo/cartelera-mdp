@@ -1,4 +1,4 @@
-"""Offline invariants over the committed data snapshot.
+"""Offline invariants over the stored data snapshot.
 
 Covers schema, occurrences, price, links, dedupe structure and the multi-source
 merge the site performs. No network access and no writes.

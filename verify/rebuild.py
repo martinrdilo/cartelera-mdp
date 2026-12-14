@@ -2,7 +2,8 @@
 
 `data/raw/` is gitignored and only exists after a pipeline run, so this layer
 is offline but optional. It answers one question: given the exact same raw
-payload, does the committed `events_normalized.json` still come out the same?
+payload, does the `events_normalized.json` stored in `data/` still come out the
+same?
 
 That catches hand edits to the snapshot and parser drift in `lib/` (dates,
 occurrences, price, seller), not bad data from the source.
@@ -137,7 +138,7 @@ def compare_events(stored, rebuilt, exempt=None, fields=AUDITED_FIELDS):
                 Finding(
                     "rebuild.duplicate_ref",
                     "error",
-                    f"{key} appears more than once in the committed snapshot",
+                    f"{key} appears more than once in the stored snapshot",
                     {"ref": key},
                 )
             )

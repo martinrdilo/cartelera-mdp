@@ -56,20 +56,28 @@ jobs:
           restore-keys: pipeline-data-
 
       # Best effort: a down source reuses its last good raw data and is flagged
-      # stale in data/last_run.json, so the other sources still publish. The
-      # runner exits 1 only on a total outage, when there is nothing to publish.
+      # stale in data/last_run.json, so the other sources still publish. A total
+      # outage with a cold cache exits 1 with no outputs; on a warm cache it
+      # republishes the restored data instead, a degraded success that exits 0
+      # and publishes on purpose: a dead source must never empty the live site.
       - name: Run pipeline
+        id: pipeline
         run: python run_pipeline.py
         continue-on-error: true
 
-      # The only sign that the run has something to publish: on a total outage
-      # or a parser bug the runner writes no outputs and exits 1. A shell test,
-      # not hashFiles, so an entry in .gitignore (the snapshot is untracked now)
-      # can never make the guard read as "no data".
+      # The guard: this run succeeded AND wrote a non-empty snapshot. Both
+      # halves are needed. A parser bug or a normalize error exits 1 without
+      # writing outputs, and the restore step already put the previous run's
+      # snapshot in data/, so on a warm cache the file test alone would publish
+      # that stale file and save it again as this run's entry. A shell test, not
+      # hashFiles, so an entry in .gitignore (the snapshot is untracked now) can
+      # never make the guard read as "no data".
       - name: Did the pipeline produce data?
         id: pipeline-data
+        env:
+          PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
         run: |
-          if [ -s data/events_normalized.json ]; then
+          if [ "$PIPELINE_OUTCOME" = "success" ] && [ -s data/events_normalized.json ]; then
             echo "has_data=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_data=false" >> "$GITHUB_OUTPUT"

@@ -65,20 +65,26 @@ jobs:
       # The restored snapshot is the previous run's output, so the check still
       # needs a real collect first: only a fresh collect carries this morning's
       # post links. A source being down must not skip the check: the pipeline
-      # keeps the previous snapshot in that case.
+      # keeps the previous snapshot in that case. A total outage with a cold
+      # cache exits 1 with no outputs; on a warm cache it republishes the
+      # restored data instead, a degraded success that exits 0.
       - name: Run pipeline
+        id: pipeline
         run: python run_pipeline.py
         continue-on-error: true
 
-      # Only a run that produced a snapshot is worth the next run's restore.
-      # A shell test, not hashFiles, so an entry in .gitignore (the snapshot is
-      # untracked now) can never make the guard read as "no data". Entries are
-      # immutable per key, so this never races the deploy run that restores the
-      # same prefix.
+      # Only a run that succeeded AND produced a snapshot is worth the next
+      # run's restore: on a failed run the file test alone would pass against
+      # the snapshot the restore step already put in data/. A shell test, not
+      # hashFiles, so an entry in .gitignore (the snapshot is untracked now) can
+      # never make the guard read as "no data". Entries are immutable per key,
+      # so this never races the deploy run that restores the same prefix.
       - name: Did the pipeline produce data?
         id: pipeline-data
+        env:
+          PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
         run: |
-          if [ -s data/events_normalized.json ]; then
+          if [ "$PIPELINE_OUTCOME" = "success" ] && [ -s data/events_normalized.json ]; then
             echo "has_data=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_data=false" >> "$GITHUB_OUTPUT"
