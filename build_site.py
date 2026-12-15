@@ -11,9 +11,11 @@ Reads the pipeline outputs and writes a single-page static site:
 Merge rule (one card per dedupe cluster): seller-sourced members (articket,
 cultutickets, clubtri) win for title, price, ticket_url and image_url;
 municipal members win for the venue address (the agenda carries street
-addresses); dates are the union of member occurrences; an event is free when
-any member is free. Unclustered normalized events are single-member site
-events and go through the same precedence, so the fallback is uniform.
+addresses); dates are the member occurrences of every night of the show, one
+date per operating night, so sources that disagree across midnight do not make
+one function look like two; an event is free when any member is free.
+Unclustered normalized events are single-member site events and go through the
+same precedence, so the fallback is uniform.
 Seller values that are only placeholders (Club TRI's "Comprar", empty
 strings) fall through to the next source instead of shadowing a real value.
 
@@ -523,9 +525,13 @@ def _is_pointer_host(url: str) -> bool:
     return _host_matches(host, POINTER_TICKET_HOSTS)
 
 
+def _page_rank(page: str | None) -> int:
+    """Position of a publisher in source priority; unknown pages come last."""
+    return SOURCE_ORDER.index(page) if page in SOURCE_ORDER else len(SOURCE_ORDER)
+
+
 def _source_rank(member: dict) -> int:
-    source = member.get("source")
-    return SOURCE_ORDER.index(source) if source in SOURCE_ORDER else len(SOURCE_ORDER)
+    return _page_rank(member.get("source"))
 
 
 def pick_source_member(
@@ -722,6 +728,107 @@ def type_options(events: list[dict]) -> list[tuple[str, str, int]]:
     ]
 
 
+# The operating night ends at 06:00: a function that starts before it belongs
+# to the previous night, so "31/12 · 20:00" and "1/1 · 01:00" are one show
+# (S2 class A). `lib.dedupe.night_date` owns the rule for the pipeline, and the
+# site build stays standard-library only (`import build_site` survives
+# `python -S`, while lib/dedupe loads the fuzzy matcher), so `operating_night`
+# is the site's reading of that rule; TestOneNightIsOneDate pins the two
+# together.
+NIGHT_END_MINUTES = 6 * 60
+
+
+def operating_night(day: date, time: str | None) -> date:
+    """The night a function starts on, from its date and start time.
+
+    An unknown time stays on its own date: the row cannot say which night it
+    is, so it is not moved on a guess.
+    """
+    if not time or ":" not in time:
+        return day
+    hour, _, minute = time.partition(":")
+    try:
+        minutes = int(hour) * 60 + int(minute)
+    except ValueError:
+        return day
+    return day - timedelta(days=1) if minutes < NIGHT_END_MINUTES else day
+
+
+def _same_function(
+    first: tuple[str, str | None, str], second: tuple[str, str | None, str]
+) -> bool:
+    """Whether two published sessions can name the same function's night.
+
+    Mirrors `lib.dedupe._nights_match` for single-session rows: the same
+    operating night, and one night apart when a start before 06:00 explains
+    the offset — across pages only, because one page writes its own calendar
+    consistently, so its two late functions are two functions.
+    """
+    day_a, time_a, page_a = first
+    day_b, time_b, page_b = second
+    first_day = date.fromisoformat(day_a)
+    second_day = date.fromisoformat(day_b)
+    night_a = operating_night(first_day, time_a)
+    night_b = operating_night(second_day, time_b)
+    if night_a == night_b:
+        return True
+    if page_a == page_b:
+        return False
+    crosses = night_a != first_day or night_b != second_day
+    if not crosses:
+        return False
+    return abs((night_a - night_b).days) == 1
+
+
+def one_date_per_night(
+    sessions: list[tuple[str, str | None, str]], shown_time: str | None
+) -> list[str]:
+    """One calendar date per operating night among a row's merged sessions.
+
+    Sources disagree across midnight about one function: Cual Pinta writes
+    "31/12 · 20:00" and Bombo "1/1 · 01:00". Keeping both dates made a single
+    show say "+1 fecha", and pairing the earliest date with the shown time
+    read as the wrong night ("Jue 31 · 01:00"). Sessions naming one night
+    (`_same_function`, the rule the pipeline joined them with) collapse to the
+    date of the publisher that owns the shown time, so date and time always
+    come from the same page. Different nights are different functions and keep
+    every date.
+
+    `sessions` are (date, time, page) as the page published them; `page` tells
+    the night rule which dates come from one calendar, and the caller has
+    already dropped past dates.
+    """
+    groups: list[list[tuple[str, str | None, str]]] = []
+    for session in sessions:
+        joined = [
+            group for group in groups
+            if any(_same_function(session, other) for other in group)
+        ]
+        if not joined:
+            groups.append([session])
+            continue
+        head = joined[0]
+        head.append(session)
+        # The night match is not transitive (one night of tolerance explains a
+        # crossing start), so a session touching two groups joins them.
+        for extra in joined[1:]:
+            head.extend(extra)
+            groups.remove(extra)
+    return sorted(
+        {
+            min(
+                group,
+                key=lambda session: (
+                    session[1] != shown_time,
+                    _page_rank(session[2]),
+                    session[0],
+                ),
+            )[0]
+            for group in groups
+        }
+    )
+
+
 def merge_members(
     members: list[dict],
     index: dict[str, dict],
@@ -730,7 +837,13 @@ def merge_members(
     verdicts: dict | None = None,
 ) -> dict:
     """Merge cluster members (or a single event) into one site event."""
-    dates = sorted({d for member in members for d in upcoming_dates(member, today)})
+    shown_time = pick_field(members, "time")
+    sessions = [
+        (day, member.get("time"), member.get("source") or "")
+        for member in members
+        for day in upcoming_dates(member, today)
+    ]
+    dates = one_date_per_night(sessions, shown_time)
     resolved = resolve_venue(venue_hint or "", "", index)
     if resolved is None:
         for source in SOURCE_ORDER:
@@ -767,7 +880,7 @@ def merge_members(
         "venue_tier": (resolved or {}).get("tier") or "chica",
         "address": venue_address(resolved, members),
         "dates": dates,
-        "time": pick_field(members, "time"),
+        "time": shown_time,
         "is_free": _merged_is_free(members),
         "price_min": pick_field(members, "price_min"),
         "price_text": pick_field(members, "price_text"),
@@ -803,7 +916,6 @@ def _same_site_event(left: dict, right: dict) -> bool:
 def merge_site_duplicates(left: dict, right: dict) -> dict:
     """Merge two exact duplicate site rows, filling gaps from either side."""
     merged = dict(left)
-    merged["dates"] = sorted(set(left["dates"]) | set(right["dates"]))
     merged["sources"] = sorted(set(left.get("sources") or []) | set(right.get("sources") or []))
     merged["is_free"] = bool(left.get("is_free") or right.get("is_free"))
     if not is_usable(merged.get("ticket_url")) and is_usable(right.get("ticket_url")):
@@ -817,6 +929,17 @@ def merge_site_duplicates(left: dict, right: dict) -> dict:
     for field in ("time", "price_min", "price_text", "image_url", "address", "venue_url", "category"):
         if not is_usable(merged.get(field)) and is_usable(right.get(field)):
             merged[field] = right[field]
+    # Each row already keeps one date per night; the union could still bring
+    # back two dates of one night when the rows disagree across midnight, so
+    # the night rule applies here too, each row being its own calendar.
+    merged["dates"] = one_date_per_night(
+        [
+            (day, row.get("time"), side)
+            for side, row in (("a", left), ("b", right))
+            for day in row["dates"]
+        ],
+        merged.get("time"),
+    )
     merged["price_label"] = price_label(merged)
     merged["type"] = show_type(merged)
     merged["slug"] = f"{slugify(merged['title'])}-{merged['dates'][0]}"

@@ -838,6 +838,149 @@ class TestExactDuplicateGuard:
         assert len(merged) == 1
         assert merged[0]["dates"] == ["2026-12-05", "2026-12-06", "2026-12-07"]
 
+    def test_rows_that_disagree_across_midnight_keep_one_date(self):
+        # Two rows of one show, each with the date its own page published:
+        # 31/12 at 20:00 and 1/1 at 01:00 are one night, and the row keeps the
+        # date that goes with the time it shows.
+        left = self.site_event("Año Nuevo", "mute", ["2026-12-31", "2027-01-05"], time="20:00")
+        right = self.site_event("Año Nuevo", "mute", ["2027-01-01", "2027-01-05"], time="01:00")
+        merged = build_site.collapse_exact_duplicates([left, right])
+        assert len(merged) == 1
+        assert merged[0]["time"] == "20:00"
+        assert merged[0]["dates"] == ["2026-12-31", "2027-01-05"]
+
+
+class TestOneNightIsOneDate:
+    """S1/S2 class A: one show across midnight keeps one date and a coherent pair.
+
+    The card shows one time, so it must show the calendar date that goes with
+    that time, and a single function must never say "+1 fecha".
+    """
+
+    TODAY = date(2026, 12, 13)
+
+    def miss_monique(self):
+        """The reported rail card: Cual Pinta writes 31/12 20:00, Bombo 1/1 01:00."""
+        return [
+            make_member(
+                "bombo",
+                source_event_id="6ac79220821e4edecab2305a",
+                title="AÑO NUEVO EN MUTE MISS MONIQUE",
+                venue_name="Mute Club de Mar",
+                venue_raw="Ruta 11 Alfar, B7600 Mar del Plata",
+                date_start="2027-01-01",
+                date_end="2027-01-01",
+                occurrences=["2027-01-01"],
+                time="01:00",
+                price_text="Desde $102000",
+                price_min=102000,
+                ticket_url=(
+                    "https://wearebombo.com/evento/"
+                    "ano-nuevo-en-mute-miss-monique-6ac79220821e4edecab2305a"
+                ),
+            ),
+            make_member(
+                "cualpinta",
+                source_event_id="miss-monique-at-mute",
+                title="MISS MONIQUE at MUTE",
+                venue_name="Mute Club",
+                venue_raw="Mute Club, RP11, Mar del Plata",
+                date_start="2026-12-31",
+                date_end="2026-12-31",
+                occurrences=["2026-12-31"],
+                time="20:00",
+                price_min=92000,
+            ),
+            make_member(
+                "municipal",
+                source_event_id="49813",
+                title="Miss Monique en Mute",
+                venue_name="Mute",
+                venue_raw="Mute, Paseo Costanero Sur Presidente Illia",
+                date_start="2026-12-31",
+                date_end="2026-12-31",
+                occurrences=["2026-12-31"],
+                time="23:59",
+            ),
+        ]
+
+    def test_a_show_across_midnight_keeps_one_date(self):
+        event = build_site.merge_members(self.miss_monique(), empty_index(), self.TODAY)
+        assert event["dates"] == ["2027-01-01"]
+
+    def test_the_card_pairs_its_date_with_the_time_it_shows(self):
+        # Bombo owns the shown time, so the card reads "Vie 1 · 01:00": the
+        # calendar date that goes with 01:00, not the previous night's 31/12.
+        event = build_site.merge_members(self.miss_monique(), empty_index(), self.TODAY)
+        assert event["time"] == "01:00"
+        assert build_site.primary_date(event) == "2027-01-01"
+        assert build_site.format_when(event["dates"], event["time"]) == "Vie 01/01 · 01:00"
+        assert build_site.more_dates_label(event) is None
+
+    def two_nights(self, first, second):
+        """Two members of one show, one per night, as (source, date, time)."""
+        return [
+            make_member(
+                source,
+                source_event_id=f"{source}-{day}",
+                title="Festival de Verano",
+                date_start=day,
+                date_end=day,
+                occurrences=[day],
+                time=time,
+            )
+            for source, day, time in (first, second)
+        ]
+
+    def test_a_real_two_night_run_keeps_both_dates(self):
+        # Two consecutive nights are two functions: the crossing rule must not
+        # eat an evening start, so the card still says "+1 fecha".
+        event = build_site.merge_members(
+            self.two_nights(
+                ("articket", "2027-01-05", "21:00"),
+                ("municipal", "2027-01-06", "21:00"),
+            ),
+            empty_index(),
+            self.TODAY,
+        )
+        assert event["dates"] == ["2027-01-05", "2027-01-06"]
+        assert build_site.more_dates_label(event) == "+1 fecha"
+
+    def test_a_start_at_0559_belongs_to_the_previous_night(self):
+        event = build_site.merge_members(
+            self.two_nights(
+                ("municipal", "2027-01-05", "23:30"),
+                ("articket", "2027-01-06", "05:59"),
+            ),
+            empty_index(),
+            self.TODAY,
+        )
+        assert event["dates"] == ["2027-01-06"]
+        assert build_site.format_when(event["dates"], event["time"]) == "Mié 06/01 · 05:59"
+        assert build_site.more_dates_label(event) is None
+
+    def test_a_start_at_0600_is_a_morning_function_of_its_own_date(self):
+        event = build_site.merge_members(
+            self.two_nights(
+                ("municipal", "2027-01-05", "23:30"),
+                ("articket", "2027-01-06", "06:00"),
+            ),
+            empty_index(),
+            self.TODAY,
+        )
+        assert event["dates"] == ["2027-01-05", "2027-01-06"]
+        assert build_site.more_dates_label(event) == "+1 fecha"
+
+    @pytest.mark.parametrize("time", [None, "00:00", "05:59", "06:00", "19:00", "23:59"])
+    def test_the_site_reads_the_night_exactly_as_the_pipeline_rule(self, time):
+        # The site keeps its own stdlib-only reading of the rule (`import
+        # build_site` must survive `python -S`, while lib/dedupe loads the
+        # fuzzy matcher), so the two must not drift apart.
+        from lib.dedupe import night_date
+
+        for day in (date(2026, 12, 30), date(2026, 12, 31), date(2027, 1, 1)):
+            assert build_site.operating_night(day, time) == night_date(day, time)
+
 
 class TestEscaping:
     def test_quotes_and_accents_are_escaped(self):
@@ -1148,15 +1291,27 @@ class TestDeterministicBuild:
         assert ids
         assert len(set(ids)) == len(ids)
 
-    def test_snapshot_has_no_exact_duplicate_rows(self):
-        events, _, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
-        triples = [
-            (event["venue_id"], build_site.normalize_key(event["title"]), day)
-            for event in events
-            for day in event["dates"]
+    def test_snapshot_has_no_duplicate_rows(self):
+        """S4(b): the verifier's site-row invariant over the committed snapshot.
+
+        Same check the offline verifier runs (`duplicates.site_rows`), so the
+        committed data is held to the rule the build would fail on; the
+        assertion lists every pair it finds.
+        """
+        from verify import duplicates as verify_duplicates
+
+        findings = verify_duplicates.site_row_findings(DATA_DIR, BUILD_TODAY)
+        pairs = [
+            (
+                finding.evidence["a"]["title"],
+                finding.evidence["a"]["dates"],
+                finding.evidence["b"]["title"],
+                finding.evidence["b"]["dates"],
+                [reason["rule"] for reason in finding.evidence["reasons"]],
+            )
+            for finding in findings
         ]
-        assert triples
-        assert len(set(triples)) == len(triples)
+        assert pairs == []
 
     def test_day_groups_are_sorted_and_dated(self, tmp_path):
         _, html = self.build(tmp_path)

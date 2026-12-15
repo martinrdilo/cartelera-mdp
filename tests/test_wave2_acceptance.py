@@ -9,6 +9,8 @@ from pathlib import Path
 import build_site
 import run_pipeline
 from collectors import auditorium, colon, tuentrada
+from lib.dedupe import _nights_match
+from lib.schema import Event
 from lib.venues import resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,25 +62,29 @@ def test_snapshot_totals_and_same_source_clusters():
     assert counts["tuentrada"] > 0
 
 
-def _date_connected(members) -> bool:
-    """True when every member shares a session with some other member.
+def _as_event(member) -> Event:
+    return Event(**{field: member.get(field) for field in Event.__dataclass_fields__})
 
-    Dedupe is transitive (A~B, B~C), so a whole cluster need not share one
-    global date; each member must still hang off another by date.
+
+def _date_connected(members) -> bool:
+    """True when every member names one night with some other member.
+
+    The pair decision is `lib.dedupe._nights_match`, the rule the pipeline
+    joined them with: a shared operating night, where a function starting
+    before 06:00 belongs to the night before (S2 class A), never a calendar
+    day. Dedupe is transitive (A~B, B~C), so a whole cluster need not share
+    one global night; each member must still hang off another by night.
     """
-    dates = [
-        set(event["occurrences"]) or ({event["date_start"]} if event["date_start"] else set())
-        for event in members
-    ]
+    events = [_as_event(member) for member in members]
     seen = {0}
     stack = [0]
     while stack:
         current = stack.pop()
-        for index, other in enumerate(dates):
-            if index not in seen and dates[current] & other:
+        for index, other in enumerate(events):
+            if index not in seen and _nights_match(events[current], other):
                 seen.add(index)
                 stack.append(index)
-    return len(seen) == len(dates)
+    return len(seen) == len(events)
 
 
 def test_cross_source_joins_are_real():

@@ -3,21 +3,38 @@
 Strategy:
 1. Gate: events only compare inside the same canonical venue (registry id,
    normalized raw name fallback).
-2. Date match: occurrence sets must intersect; when either side has no
-   known occurrences (range without recurrence info, parse failure), fall
-   back to start-date equality.
-3. Exact join: same ticket slug (host + slug) on both sides, when the known
-   session sets intersect or one side has none (sellers reuse one page for
-   every function of a show).
+2. Night match: a function that starts between 00:00 and 05:59 belongs to
+   the night of the previous calendar day, so the gates compare operating
+   nights instead of calendar dates. Only cross-source pairs read the two
+   ambiguities: a start of exactly 00:00 may name the night of its own date
+   as well as the one before it, and an untimed row also answers its calendar
+   date — but two 00:00 placeholders match on their own date alone, and one
+   source writes its own calendar consistently, so its own rows keep the
+   exact night. A side without known sessions (range without recurrence
+   info, parse failure) falls back to its start date.
+3. Exact join: the same seller event page on both sides — the seller's own
+   id when it has one (`/evento/<id>` and `/evento/<slug>-<id>` are one
+   Bombo event), else the page slug — when the known nights intersect or one
+   side has none (sellers reuse one page for every function of a show). A
+   source that names its event record in the page it publishes (Dogma's
+   `/web/event/<id>`, Venti's `/evento/<urlName>` built from the API record)
+   carries that record on the ticket side too, so a row whose ticket page is
+   another row's own page (`raw_url`) is that row's event.
 4. Title fallback: exact name evidence first (a title whose tokens spell one
    token of the other, or the same name behind a wrapper noun such as
    "Fiesta"/"Noche"), then rapidfuzz token_set_ratio over normalized titles,
-   threshold ~85 (tuned against the live corpus; see REPORT.md).
+   threshold ~85 (tuned against the live corpus; see REPORT.md). A title that
+   only repeats its own venue ("SABADO 9/1 JONES" at Jones) names no show
+   and is not name evidence.
 5. Cross-venue identities: the same significant tokens in another billing
    order, or a bare series title (brand plus a format word or the other
    row's venue word) against a title that opens with that brand, join across
    venue spellings when the night matches. The venue field can be a zone or
-   an event name, so the title is the stronger evidence there.
+   an event name, so the title is the stronger evidence there. A venue string
+   is free text (class B): the registry learns every spelling the corpus
+   proves is one room (`data/venues.json`), and an identical title on one
+   night still joins across two different strings when the row names the
+   artist, a city or no room at all, guarded by start time and price.
 6. Artist-only row: a discovery row from a competitor agenda that
    republishes an artist feed (Bandsintown) and whose title is exactly a
    two-word artist name joins the only event at its venue and date when that
@@ -27,11 +44,33 @@ Strategy:
 7. Date-only title: a title that names only its date ("08 enero 2027")
    carries no name evidence, so it joins one venue+date candidate instead of
    opening a second card beside the real event.
+8. Midnight window: two rows of one room on one operating night, one of
+   which starts between 00:00 and 05:59, and whose titles share a title token
+   that names the show are one function under two names (the municipal agenda
+   names the party, the seller the occasion), when start times and prices
+   agree. The same predicate the site guard
+   (`verify.duplicates.site_row_findings`) reports as `night_crossing`.
+9. Shared brand: one room and one night are one show when both titles open
+   with the same brand and only the tail differs (“Caudillo - Homenaje a
+   Ricardo Iorio” against the night's bill), or when a cycle prefix bills the
+   other row's name at its tail (“CICLO ROCK A BUEN PUERTO - … - ULTRASAW”),
+   and the pair names a price inside the spread dedupe accepts. Both start
+   times have to be known for the brand join: without them the brand is the
+   only datum, and one brand with two tails on one night is also what a
+   series that runs several programmes looks like. Genre, wrapper and
+   occasion words are never the brand; a title that names one function of
+   the show (“1er FUNCIÓN”, “19hs”) stands aside, so a series that runs
+   several programmes a night stays apart.
+10. Program row: a series the room publishes night by night (the same title
+   skeleton, weekday and date tokens removed, on three or more nights) joins
+   the only line-up row of one of those nights; with two or more line-ups
+   competing the night is ambiguous and the rule joins none.
 
 Returns clusters of >= 2 events with per-pair evidence.
 """
 
 import re
+from datetime import date, timedelta
 from urllib.parse import urlparse
 
 from rapidfuzz import fuzz
@@ -53,6 +92,13 @@ TICKET_HOSTS = (
     "unica-cartelera.com.ar",
     "flashpass.com.ar",
 )
+
+# A readable page slug names the page; these sources name the event record
+# itself in the URL, so the page is the event. Dogma's `/web/event/<id>` is
+# its record id, and Venti's `/evento/<urlName>` is built from the record the
+# API returns (`collectors/venti.py`), whatever organiser segment follows it.
+DOGMA_EVENT_HOST = "getdogma.app"
+VENTI_EVENT_HOST = "venti.live"
 
 DEFAULT_THRESHOLD = 85
 
@@ -86,13 +132,27 @@ def normalize_text(value):
     return normalize_name(value)
 
 
-def extract_slug(url):
-    """Return "<host>:<event-slug>" for known ticket hosts, else None.
+def _event_segment(host, segments):
+    """The URL segment naming the seller's event page (not its venue/lineup).
 
     Ticketek puts the event first and the venue second
     (`/hairspray/teatro-tronador`), so its event slug is the first segment;
-    the other sellers end their URLs with the event slug.
+    the other sellers end their URLs with the event slug. Flashpass can
+    append a seller segment after it (`.../eventos/<event>/<vendedor>`) and
+    Venti the organiser (`.../evento/<event>/umano`), so both name the
+    segment after their marker.
     """
+    if "ticketek.com.ar" in host:
+        return segments[0]
+    if "flashpass.com.ar" in host and "eventos" in segments:
+        return segments[segments.index("eventos") + 1]
+    if VENTI_EVENT_HOST in host and "evento" in segments:
+        return segments[segments.index("evento") + 1]
+    return segments[-1]
+
+
+def extract_slug(url):
+    """Return "<host>:<event-slug>" for known ticket hosts, else None."""
     if not url:
         return None
     parsed = urlparse(url)
@@ -102,16 +162,108 @@ def extract_slug(url):
     segments = [segment for segment in parsed.path.strip("/").split("/") if segment]
     if not segments:
         return None
-    if "ticketek.com.ar" in host:
-        slug = segments[0]
-    elif "flashpass.com.ar" in host and "eventos" in segments:
-        # Flashpass can append a seller segment after the event slug
-        # (".../eventos/<event>/federico-ciappina-5895"): the event is the
-        # first segment after /eventos/, not the last one.
-        slug = segments[segments.index("eventos") + 1]
-    else:
-        slug = segments[-1]
-    return f"{host}:{slug.lower()}"
+    return f"{host}:{_event_segment(host, segments).lower()}"
+
+
+# The seller's own event id, which outlives the readable slug placed around
+# it. Bombo serves one event under both `/evento/<hex>` and
+# `/evento/<readable-slug>-<hex>` (Cual Pinta links the first, Bombo the
+# second); Flashpass and Alpogo append a numeric id to the slug. The query
+# string and fragment only carry tracking, never another event.
+HEX_ID_HOSTS = ("wearebombo.com",)
+NUMERIC_ID_HOSTS = ("flashpass.com.ar", "alpogo.com")
+_HEX_EVENT_ID_RE = re.compile(r"(?<![0-9a-f])([0-9a-f]{16,64})$", re.IGNORECASE)
+_NUMERIC_EVENT_ID_RE = re.compile(r"-(\d{3,})$")
+
+
+def canonical_seller_id(url):
+    """Return "<host>:<the seller's event id>" for that event, else None.
+
+    Two rows of the same seller event must share one identity even when the
+    readable slug or the query string differs: `/evento/6ac79...` and
+    `/evento/ano-nuevo-en-mute-miss-monique-6ac79...` are one Bombo event,
+    and a Flashpass/Alpogo page keeps its trailing numeric id. Sellers
+    without an opaque id (Passline, Ticketek) return None: their readable
+    slug names the page, not the event, so it cannot prove two rows are one
+    show.
+    """
+    if not url:
+        return None
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    segments = [segment for segment in parsed.path.strip("/").split("/") if segment]
+    if not segments:
+        return None
+    segment = _event_segment(host, segments)
+    if any(known in host for known in HEX_ID_HOSTS):
+        match = _HEX_EVENT_ID_RE.search(segment)
+        if match:
+            return f"{host}:{match.group(1).lower()}"
+    if any(known in host for known in NUMERIC_ID_HOSTS):
+        match = _NUMERIC_EVENT_ID_RE.search(segment)
+        if match:
+            return f"{host}:{match.group(1)}"
+    return None
+
+
+def seller_identity(url):
+    """One identity for one seller event page, whatever its URL shape.
+
+    The seller's own event id outlives the readable slug it is wrapped in
+    (`/evento/<id>` and `/evento/<slug>-<id>` are one Bombo event), so it is
+    the page identity when the seller has one. Sellers without an opaque id
+    are identified by their page slug alone.
+    """
+    return canonical_seller_id(url) or extract_slug(url)
+
+
+def event_record_identity(url):
+    """The event record a page URL names, when the source keys one.
+
+    Stronger than a readable page slug: Bombo's hex id, a Flashpass/Alpogo
+    trailing number, Dogma's event id and Venti's event page all name the
+    event itself, not a page a seller typed. Two rows naming one record are
+    one event, and a row whose ticket page is another row's own page
+    (`raw_url`) is that row's event.
+    """
+    canonical = canonical_seller_id(url)
+    if canonical:
+        return canonical
+    if not url:
+        return None
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    segments = [segment for segment in parsed.path.strip("/").split("/") if segment]
+    if not segments:
+        return None
+    if DOGMA_EVENT_HOST in host and "event" in segments:
+        return f"{host}:{segments[segments.index('event') + 1].lower()}"
+    if VENTI_EVENT_HOST in host and "evento" in segments:
+        return f"{host}:{segments[segments.index('evento') + 1].lower()}"
+    return None
+
+
+def _event_pages(event):
+    """(page, kind) for every page that names one event for this row.
+
+    The ticket page is the seller's own event id when it has one, else the
+    readable slug. A source that names its event record in the page it
+    publishes adds that record: Dogma keeps the ficha at
+    `/web/event/<id>` and Qué Hacemos links that page as its `ticket_url`, so
+    the two rows meet on the record even though their ticket URLs differ.
+    """
+    ticket_page = seller_identity(event.ticket_url)
+    if ticket_page:
+        kind = (
+            "canonical_seller_id"
+            if canonical_seller_id(event.ticket_url) == ticket_page
+            else "ticket_slug"
+        )
+        yield ticket_page, kind
+    for url in (event.ticket_url, event.raw_url):
+        record = event_record_identity(url)
+        if record and record != ticket_page:
+            yield record, "event_record"
 
 
 # Standalone numeric date tokens ("22.10", "31/10", "16-10-2026") appear in
@@ -562,15 +714,6 @@ def occurrences_of(event):
     return {event.date_start} if event.date_start else set()
 
 
-def _dates_match(event_a, event_b):
-    """Occurrence sets must intersect; empty sets fall back to date_start."""
-    occurrences_a = set(event_a.occurrences or [])
-    occurrences_b = set(event_b.occurrences or [])
-    if occurrences_a and occurrences_b:
-        return bool(occurrences_a & occurrences_b)
-    return bool(event_a.date_start) and event_a.date_start == event_b.date_start
-
-
 def _minutes_of_day(value):
     """Minutes since midnight for an "HH:MM" start time, None when absent."""
     if not value or ":" not in value:
@@ -580,6 +723,111 @@ def _minutes_of_day(value):
         return int(hour) * 60 + int(minute)
     except ValueError:
         return None
+
+
+# The operating night: a function that starts between 00:00 and 05:59 belongs
+# to the night of the previous calendar day (S2 class A). The date gate keeps
+# the night, not the calendar day the seller wrote, so "Jue 31 · 20:00" and
+# "Vie 1 · 01:00" meet. 06:00 is a morning function and stays on its date.
+NIGHT_END_MINUTES = 6 * 60
+
+
+def night_date(day, time):
+    """The night a function starts on, from its date and start time.
+
+    An unknown time stays on its own date: the row cannot say which night it
+    is, so it is not moved on a guess (see `_nights_match` for the rows that
+    still name both nights: the 00:00 placeholder and the untimed row).
+    """
+    minutes = _minutes_of_day(time)
+    if minutes is not None and minutes < NIGHT_END_MINUTES:
+        return day - timedelta(days=1)
+    return day
+
+
+def _crosses_midnight(event):
+    """True when the row's start time is between 00:00 and 05:59."""
+    minutes = _minutes_of_day(event.time)
+    return minutes is not None and minutes < NIGHT_END_MINUTES
+
+
+def _occurrence_dates(event):
+    """The calendar dates the row publishes, whichever night they belong to."""
+    return {date.fromisoformat(day) for day in occurrences_of(event)}
+
+
+def _exact_nights(event):
+    """The night each known session belongs to (`night_date`), no ambiguity."""
+    return {night_date(day, event.time) for day in _occurrence_dates(event)}
+
+
+def _nights_of(event):
+    """Every night the row's known sessions can name.
+
+    A start of exactly 00:00 is ambiguous: sources use it as a placeholder for
+    "that night", so the row names the night of its own date as well as the
+    night before it. `_nights_match` decides when that ambiguity may bridge a
+    pair; two placeholders are not one night for sharing the date between
+    them.
+    """
+    days = _occurrence_dates(event)
+    nights = {night_date(day, event.time) for day in days}
+    if _minutes_of_day(event.time) == 0:
+        nights |= days
+    return nights
+
+
+def _nights_match(event_a, event_b):
+    """Whether the two rows can name the same night (`night_date`).
+
+    The priority is one night, not one calendar day, so the same party written
+    "Jue 31 · 20:00" by one source and "Vie 1 · 01:00" by another is one
+    event, while two rows on consecutive nights stay two even when one of them
+    starts after midnight.
+
+    Two ambiguities are read, and both only across sources:
+
+    - A start of exactly 00:00 is a placeholder for "that night", so the row
+      also answers the night of its own date. It bridges a row with a real
+      time (`00:00` on 7/1 against the party at `23:30` that night) but never
+      another placeholder: two 00:00 rows on consecutive dates would share
+      the date between them, and they are two nights.
+    - A row with no time cannot say which night it means, so its date may also
+      answer the other row's calendar date: Qué Hacemos publishes "Miss
+      Monique" untimed on 01/01 for the night that began on 31/12.
+
+    One seller writes its own calendar consistently, so its own two rows keep
+    the exact night: its 00:00 and 23:00 rows of one date are two functions,
+    and its untimed row does not borrow the other row's date.
+    """
+    nights_a = _exact_nights(event_a)
+    nights_b = _exact_nights(event_b)
+    if nights_a & nights_b:
+        return True
+    if event_a.source == event_b.source:
+        return False
+    minutes_a = _minutes_of_day(event_a.time)
+    minutes_b = _minutes_of_day(event_b.time)
+    if minutes_a is None or minutes_b is None:
+        untimed, other = (
+            (event_a, event_b) if minutes_a is None else (event_b, event_a)
+        )
+        return bool(
+            _occurrence_dates(untimed)
+            & (_exact_nights(other) | _occurrence_dates(other))
+        )
+    if minutes_a == 0 and minutes_b == 0:
+        return False
+    if minutes_a == 0:
+        return bool(_occurrence_dates(event_a) & nights_b)
+    if minutes_b == 0:
+        return bool(_occurrence_dates(event_b) & nights_a)
+    return False
+
+
+def _dates_match(event_a, event_b):
+    """The two rows must be able to name one night (see `_nights_match`)."""
+    return _nights_match(event_a, event_b)
 
 
 def _times_compatible(event_a, event_b):
@@ -598,7 +846,7 @@ def _times_compatible(event_a, event_b):
 
 
 def _slug_dates_compatible(event_a, event_b):
-    """A shared ticket page joins one night, so known sessions must intersect.
+    """A shared ticket page joins one night, so known nights must intersect.
 
     Sellers keep one slug for every function of a show
     ("cumbia-grande-en-el-tri" serves both the 22/11 and the 19/12 night at
@@ -609,7 +857,7 @@ def _slug_dates_compatible(event_a, event_b):
     occurrences_a = set(event_a.occurrences or [])
     occurrences_b = set(event_b.occurrences or [])
     if occurrences_a and occurrences_b:
-        return bool(occurrences_a & occurrences_b)
+        return _nights_match(event_a, event_b)
     return True
 
 
@@ -620,11 +868,365 @@ def _display_venue(event):
     return resolved[1] if resolved else raw
 
 
+def _names_only_its_venue(event):
+    """True when the title says no more than the room it already names.
+
+    "SABADO 9/1 JONES" at Jones repeats the venue once the date is gone: it
+    names no show, so it cannot be the name evidence that pairs two rows
+    (Jones runs a different party every night of the week under that title).
+    The sale page still joins the two rows, and the venue+date gate still
+    holds for the caller.
+    """
+    tokens = set(normalize_text(strip_title_noise(event.title)).split())
+    return bool(tokens) and tokens <= _venue_tokens(event)
+
+
+# --- The room is a string (S2 class B) -----------------------------------
+# A venue field is free text, so one room reaches dedupe under several
+# spellings: the registry alias, the beach strip and the room together
+# ("Playas Alfar - Balneario 11 - Samsara Beach"), the artist's own name, or
+# the bare city. The gate compares one fingerprint, so two rows of one show
+# never met. The registry learns every spelling the corpus proves is the same
+# room (`data/venues.json`, via lib.venues); what no entry can prove is closed
+# by the two rules below.
+
+# Occasion words name the night, not the show: "NEW YEAR'S EVE" at two beach
+# clubs is two parties (S3), so a title made only of them is not name evidence.
+_OCCASION_WORDS = {
+    "ano", "nuevo", "new", "year", "years", "eve", "nye", "navidad",
+    "christmas", "xmas", "nochebuena",
+}
+
+# What dedupe already accepts as one show's seller spread reaches 3.75x in
+# this corpus (140 clusters with two prices: p95 3.12x), so four times is the
+# first factor outside it: a wider gap contradicts one event.
+MAX_PRICE_RATIO = 4.0
+
+
+def _prices_compatible(event_a, event_b):
+    """Two prices do not contradict one show unless far outside its spread."""
+    first, second = event_a.price_min, event_b.price_min
+    if not first or not second:
+        return True
+    low, high = sorted((float(first), float(second)))
+    return high <= low * MAX_PRICE_RATIO
+
+
+def _venue_names_a_room(event):
+    """True when the venue field names a room the other row can contradict.
+
+    A blank field, the bare city and the event's own title (the band's name in
+    the venue field of its own show) name no room at all, so they cannot stand
+    as a *different* room beside the other row's venue.
+    """
+    raw = event.venue_name or event.venue_raw or ""
+    if not normalize_text(raw):
+        return False
+    if normalize_text(raw) == normalize_text(event.city or ""):
+        return False
+    return not _names_only_its_venue(event)
+
+
+def _title_name_tokens(event):
+    """The title's own words, keeping a room the title also names.
+
+    `_significant_tokens` drops the row's venue words, which is wrong here: an
+    artist-as-venue row carries its own title in the venue field, so every
+    token would disappear. Connectors still go.
+    """
+    tokens = normalize_text(strip_title_noise(event.title)).split()
+    return [token for token in tokens if token not in _TITLE_STOPWORDS]
+
+
+def _names_a_show(tokens):
+    """True when the tokens hold a word that names a show, not a kind of night."""
+    return any(
+        len(token) >= 3
+        and token not in _GENRE_WORDS
+        and token not in _NIGHT_WRAPPER_WORDS
+        and token not in _FORMAT_WORDS
+        and token not in _OCCASION_WORDS
+        for token in tokens
+    )
+
+
+def _venue_spellings_meet(event_a, event_b):
+    """Whether two different venue strings can still be one room.
+
+    Two strings name one room when one of them spells the other out ("Faro
+    Norte" inside "Microdestileria Restinga Gin - Faro Norte"), or when a side
+    names no room at all. Two rooms the registry knows, and two unrelated
+    unknown strings, stay two rooms: a title alone cannot overrule a venue,
+    because a tour plays two theatres the same night.
+    """
+    if not (_venue_names_a_room(event_a) and _venue_names_a_room(event_b)):
+        return True
+    words_a = _venue_word_tokens(event_a)
+    words_b = _venue_word_tokens(event_b)
+    return bool(words_a) and bool(words_b) and (
+        words_a <= words_b or words_b <= words_a
+    )
+
+
+def _cross_venue_title_match(event_a, event_b):
+    """One visible title on one night, whatever room each row names.
+
+    The municipal agenda sells Fiestom Festival at the zone ("Faro Norte"),
+    the seller at the microdestilería in it; ElevenFlow publishes El Plan de
+    La Mariposa with the band's name in the venue field. Two different strings
+    of one show, so the venue gate keeps them apart for ever. Identical
+    normalized titles on the same night are the same show when the strings can
+    still be one room (`_venue_spellings_meet`), the title names a show, and
+    start times and prices do not contradict it. Two rows that both name real
+    rooms need at least two words of title before this edge overrules the
+    venue gate.
+    """
+    if venue_group_key(event_a) == venue_group_key(event_b):
+        # One canonical room: the venue pass owns the pair and every title
+        # rule it already has, so this edge would only record it twice.
+        return None
+    title_a = normalize_text(strip_title_noise(event_a.title))
+    title_b = normalize_text(strip_title_noise(event_b.title))
+    if not title_a or title_a != title_b:
+        return None
+    if not _venue_spellings_meet(event_a, event_b):
+        return None
+    tokens = _title_name_tokens(event_a)
+    if not _names_a_show(tokens):
+        return None
+    if len(tokens) < 2 and _venue_names_a_room(event_a) and _venue_names_a_room(event_b):
+        return None
+    # Two identical titles never share a prefix with different tails, so the
+    # series guard cannot fire today; it stays as the guard on the day this
+    # identity widens from whole titles to names.
+    if series_prefix_conflict(event_a, event_b):
+        return None
+    if not _times_compatible(event_a, event_b):
+        return None
+    if not _prices_compatible(event_a, event_b):
+        return None
+    return 100.0
+
+
+# --- One brand, two tails (S2 class C) -------------------------------------
+# The municipal agenda bills a show by its headliner plus what the night is
+# ("Caudillo - Homenaje a Ricardo Iorio"); the seller bills the same night by
+# the headliner plus the rest of the bill ("CAUDILLO - PARCAS SANGRIENTAS -
+# MUTILACION NACIONAL"). One room and one night already hold (the venue gate
+# and the date gate of the caller); the shared brand is what says the two
+# bills are one show.
+
+_WEEKDAY_WORDS = {
+    "lun", "lunes", "mar", "martes", "mie", "miercoles", "jue", "jueves",
+    "vie", "viernes", "sab", "sabado", "dom", "domingo",
+}
+_MONTH_WORDS = {
+    "ene", "enero", "feb", "febrero", "abr", "abril", "may", "mayo", "jun",
+    "junio", "jul", "julio", "ago", "agosto", "sep", "sept", "set",
+    "setiembre", "septiembre", "oct", "okt", "octubre", "nov", "noviembre",
+    "dic", "diciembre",
+}
+
+# Words that name a kind of night, the occasion, or the listing itself: they
+# cannot be the brand that identifies one show (S3: two New Year's Eve parties
+# are not one party). `_TITLE_STOPWORDS` already drops the connectors, and the
+# genre/wrapper lists already hold "fiesta" and the format words.
+_GENERIC_BRAND_WORDS = (
+    set(_GENRE_WORDS)
+    | set(_NIGHT_WRAPPER_WORDS)
+    | set(_OCCASION_WORDS)
+    | _WEEKDAY_WORDS
+    | _MONTH_WORDS
+    | {"ciclo"}
+)
+
+# A decade is one brand in every spelling the sources use: "80´s", "80's",
+# "80s" and "80" all reach the token list as the digits plus an optional
+# plural, so the comparison reads the digits alone.
+_DECADE_TOKEN_RE = re.compile(r"^(\d{2})s?$")
+
+# One function of a show, not the show: an ordinal entry ("1er", "2da"), the
+# word itself ("primera función"), or the start hour written in the title
+# ("19hs", "23hs").
+_FUNCTION_TOKEN_RE = re.compile(
+    r"^(?:\d{1,2}(?:er|ra|ro|da|do|ta|to|mo|vo|no)|funcion|funciones|\d{1,2}hs?)$"
+)
+
+
+def _brand_token(event):
+    """The title's first name token, skipping the words that name a kind of night."""
+    for token in _significant_tokens(event):
+        if token in _GENERIC_BRAND_WORDS:
+            continue
+        return token
+    return None
+
+
+def _brand_key(token):
+    """One brand in every spelling: a decade keeps only its digits."""
+    match = _DECADE_TOKEN_RE.match(token)
+    return match.group(1) if match else token
+
+
+def _names_a_function(title):
+    """True when the title names one function of a show instead of the show."""
+    tokens = normalize_text(title).split()
+    return any(_FUNCTION_TOKEN_RE.match(token) for token in tokens)
+
+
+def _brand_score(event_a, event_b):
+    """Both bills open with the same brand, or None."""
+    first, second = _brand_token(event_a), _brand_token(event_b)
+    if not first or not second:
+        return None
+    score = fuzz.ratio(_brand_key(first), _brand_key(second))
+    return round(float(score), 1) if score >= 90 else None
+
+
+def _start_and_price_hold(event_a, event_b):
+    """Class C's own guards: one night's start window and one price spread.
+
+    The premise of the rule is a *sale* listing: the seller bills one night and
+    an agenda names it. A price is what makes a row that listing, and every
+    pair of the corpus that this rule joins names one. Without it, the only
+    datum left is the brand, and a brand that comes back with different tails
+    on one night is also what a series with several programmes looks like
+    (Candlelight runs different setlists the same night at the Colón, VINMUSIC
+    two editions of one hotel evening), so the brand alone stands aside.
+    """
+    if not (event_a.price_min or event_b.price_min):
+        return False
+    return _times_compatible(event_a, event_b) and _prices_compatible(event_a, event_b)
+
+
+def _shared_brand_match(event_a, event_b):
+    """One brand at the head of two bills of one night (S2 class C).
+
+    "Caudillo - Homenaje a Ricardo Iorio" and "CAUDILLO - PARCAS SANGRIENTAS -
+    MUTILACION NACIONAL" are the tribute and the bill of one Abbey Road night;
+    the tails diverge, the brand does not. Both start times have to be known:
+    without them the only datum left is the brand, and one brand with two tails
+    on one night is also what a series with several programmes looks like
+    (Candlelight runs different setlists the same night at the Colón). Start
+    times and prices still have to agree, and a title that names one function
+    of the show stands aside: a shared brand cannot say which function a row
+    is, and the seller writes the hour into the title ("1er. Función - 19HS.")
+    while the venue writes it in its own time field (S3: Boom Boom Kid's two
+    functions stay two cards).
+    """
+    if _names_a_function(event_a.title) or _names_a_function(event_b.title):
+        return None
+    if (
+        _minutes_of_day(event_a.time) is None
+        or _minutes_of_day(event_b.time) is None
+    ):
+        return None
+    if not _start_and_price_hold(event_a, event_b):
+        return None
+    return _brand_score(event_a, event_b)
+
+
+_CYCLE_MARKERS = {"ciclo"}
+
+
+def _cycle_billing_match(event_a, event_b):
+    """A cycle title whose tail bills the other row's name (S2 class C).
+
+    "CICLO ROCK A BUEN PUERTO - NICOLAS CENTURION - ULTRASAW" is the cycle's
+    night for Ultrasaw, and the other row says exactly that ("Ultrasaw presenta
+    su propuesta..."). The cycle words name the series, so the name that
+    identifies the show sits at the tail: a title that opens with the marker
+    joins the row whose brand the tail bills, and a tail that does not name it
+    (": ... - NICOLAS CENTURION" alone) is the cycle's other night.
+    """
+    if not _start_and_price_hold(event_a, event_b):
+        return None
+    tokens_a = _significant_tokens(event_a)
+    tokens_b = _significant_tokens(event_b)
+    for cycle_tokens, other in ((tokens_a, event_b), (tokens_b, event_a)):
+        if not cycle_tokens or cycle_tokens[0] not in _CYCLE_MARKERS:
+            continue
+        brand = _brand_token(other)
+        if not brand:
+            continue
+        key = _brand_key(brand)
+        if any(fuzz.ratio(key, _brand_key(token)) >= 90 for token in cycle_tokens[1:]):
+            return 100.0
+    return None
+
+
+# --- A program row and its line-up (S2 class D) ----------------------------
+# A club publishes its weekly night as a dated row per date ("UMN ELECTRONIK |
+# Vie 15 de Enero") while an agenda publishes that night's line-up alone
+# ("Sasha y John Digweed, 15.01.2027"). The series row is the one whose title
+# skeleton, weekday and date tokens removed, comes back on three or more
+# nights at that room; its night's only line-up row is that night's bill.
+PROGRAM_MIN_NIGHTS = 3
+
+
+def _title_skeleton(title):
+    """The title with weekday and date tokens removed (a program's own name)."""
+    tokens = normalize_text(strip_title_noise(title)).split()
+    return " ".join(
+        token
+        for token in tokens
+        if token not in _WEEKDAY_WORDS and token not in _MONTH_WORDS
+    )
+
+
+def _names_its_own_night(event):
+    """True when the title carries a weekday or the row's own room.
+
+    "MARTES 05/1 JONES X PULEM" at Jones lists the date and the room itself, so
+    it is a parallel listing of the night, not a line-up billing; a billing
+    names the artists alone ("Sasha y John Digweed, 15.01.2027"). S3's Jones
+    night sells two different parties, and this is what keeps the second one
+    out of the series' card.
+    """
+    tokens = normalize_text(event.title).split()
+    return any(token in _WEEKDAY_WORDS for token in tokens) or bool(
+        set(tokens) & _venue_tokens(event)
+    )
+
+
+def _night_crossing_match(event_a, event_b):
+    """One function published under two names across the same midnight window.
+
+    The municipal agenda names the party it knows ("Saoko Fiesta Post Brindis")
+    and the seller names the occasion ("SAOKO NAVIDAD"), both at Casa del Mar
+    on Christmas night at 00:30. What makes them one row is what the site guard
+    already treats as a duplicate: one room, one operating night
+    (`_nights_match`), a side that starts between 00:00 and 05:59, and a shared
+    title token that names the show — the wrapper word alone ("Fiesta Rock"
+    against "Fiesta Pop") names no party. Start times and prices still have to
+    agree, and a weekday apart is not the same night (La Carpa's Cachengue Fest
+    against the WASABI of two nights before).
+    """
+    if not (_crosses_midnight(event_a) or _crosses_midnight(event_b)):
+        return None
+    if not _nights_match(event_a, event_b):
+        return None
+    shared = {
+        token
+        for token in set(_significant_tokens(event_a)) & set(_significant_tokens(event_b))
+        if token not in _GENERIC_BRAND_WORDS
+    }
+    if not shared:
+        return None
+    if not _times_compatible(event_a, event_b):
+        return None
+    if not _prices_compatible(event_a, event_b):
+        return None
+    return 100.0
+
+
 def _pair_evidence(event_a, event_b, threshold):
     slug_a = extract_slug(event_a.ticket_url)
     slug_b = extract_slug(event_b.ticket_url)
     if slug_a and slug_a == slug_b:
         return {"kind": "ticket_slug", "score": 100.0, "slug": slug_a}
+    if _names_only_its_venue(event_a) or _names_only_its_venue(event_b):
+        return None
     if event_a.source == event_b.source:
         # Fuzzy matching is for the same event published by different sources.
         # Within one source, near titles usually mean different shows that
@@ -678,6 +1280,18 @@ def _pair_evidence(event_a, event_b, threshold):
     single_score = _single_token_match(event_a, event_b)
     if single_score is not None:
         return {"kind": "title_core", "score": single_score}
+    # Same room, same night, one brand and two tails (S2 class C), after the
+    # night-crossing edge: that edge's evidence is what the site guard already
+    # reports for the pairs it covers, so it keeps the pair when both apply.
+    crossing_score = _night_crossing_match(event_a, event_b)
+    if crossing_score is not None:
+        return {"kind": "night_crossing", "score": crossing_score}
+    cycle_score = _cycle_billing_match(event_a, event_b)
+    if cycle_score is not None:
+        return {"kind": "title_cycle", "score": cycle_score}
+    brand_score = _shared_brand_match(event_a, event_b)
+    if brand_score is not None:
+        return {"kind": "title_brand", "score": brand_score}
     return None
 
 
@@ -688,9 +1302,10 @@ def _event_ref(event):
 def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     """Cluster duplicate events; returns a list of clusters with evidence.
 
-    Venue groups gate title matching, but a shared ticket slug joins events
-    across venues: the same ticket page is the same event even when one source
-    publishes the wrong venue. The slug still has to name a shared session.
+    Venue groups gate title matching, but a shared seller event page joins
+    events across venues: the same page is the same event even when one
+    source publishes the wrong venue. The page still has to name a shared
+    night.
 
     Each cluster: {"venue": canonical id or normalized name,
     "venue_name": display name, "dates": known session dates (union of the
@@ -702,7 +1317,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     two nameless rows never join, so the clusters never depend on input order.
     """
     # Positions are within the dated events: every structure below (parent,
-    # titles, slugs, venue groups) indexes this list, never `events`.
+    # titles, pages, venue groups) indexes this list, never `events`.
     indexed = list(enumerate(event for event in events if event.date_start))
     if not indexed:
         return []
@@ -711,14 +1326,18 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     # A cluster may hold at most one title per source: the same-source rule
     # must also hold transitively, or a cross-source bridge can merge two
     # distinct shows of one source (e.g. two Halloween shows). Strong identity
-    # signals (shared ticket slug, core-token containment) still allow the
-    # legitimate truncated variants of one show.
+    # signals (shared seller event page, core-token containment) still allow
+    # the legitimate truncated variants of one show.
     titles = {
         index: {event.source: (normalize_text(strip_title_noise(event.title)), event)}
         for index, event in indexed
     }
-    slugs = {
-        index: {slug for slug in (extract_slug(event.ticket_url),) if slug}
+    # Every row's own event pages (`_event_pages`): the seller's event id when
+    # it has one, else the page slug, plus the record a source names in the
+    # page it publishes. One notion of page identity, used by the page edge
+    # below and by the same-source title check.
+    pages = {
+        index: {page for page, _kind in _event_pages(event)}
         for index, event in indexed
     }
     # Roots that already received a nameless row. `titles` cannot answer this:
@@ -735,8 +1354,12 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
     def corroborating_sources(event, root_titles, own_source):
         """Sources in the cluster that independently name this event."""
         sources = set()
+        if _names_only_its_venue(event):
+            return sources
         for source, (_title, other_event) in root_titles.items():
             if source == own_source:
+                continue
+            if _names_only_its_venue(other_event):
                 continue
             if _core_title_match(event, other_event) is not None:
                 sources.add(source)
@@ -771,7 +1394,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
         return None
 
     def compatible(left_root, right_root):
-        if slugs[left_root] & slugs[right_root]:
+        if pages[left_root] & pages[right_root]:
             return True
         for source, (title, event) in titles[left_root].items():
             if source not in titles[right_root]:
@@ -779,9 +1402,9 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             other_title, other_event = titles[right_root][source]
             if other_title == title:
                 continue
-            slug_left = extract_slug(event.ticket_url)
-            slug_right = extract_slug(other_event.ticket_url)
-            if slug_left and slug_left == slug_right:
+            page_left = seller_identity(event.ticket_url)
+            page_right = seller_identity(other_event.ticket_url)
+            if page_left and page_left == page_right:
                 continue
             if _core_title_match(event, other_event) is not None:
                 continue
@@ -811,7 +1434,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             return False
         parent[root_right] = root_left
         titles[root_left] = {**titles[root_left], **titles[root_right]}
-        slugs[root_left] = slugs[root_left] | slugs[root_right]
+        pages[root_left] = pages[root_left] | pages[root_right]
         # The mark follows the surviving root; the absorbed one is never a root
         # again, so its stale entry can no longer match.
         if root_left in nameless_roots or root_right in nameless_roots:
@@ -820,15 +1443,22 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
 
     pairs = []
 
-    # Cross-venue slug edges: a shared ticket page is the same event when both
-    # sides name a shared session. Sellers reuse the page for every night of a
-    # show, so the date gate applies here too.
-    by_slug = {}
+    # Cross-venue page edges: one event page is the same event when both sides
+    # name a shared night. The seller's own event id is the identity when there
+    # is one (the bare and the titled Bombo page are one event), else the page
+    # slug, and a source that names its event record in the page it publishes
+    # adds that record (`_event_pages`): the row that links another source's
+    # ficha as its ticket meets the row that publishes it. Sellers reuse a page
+    # for every night of a show, so the date gate applies here too.
+    by_page = {}
+    page_kinds = {}
     for index, event in indexed:
-        slug = extract_slug(event.ticket_url)
-        if slug:
-            by_slug.setdefault(slug, []).append(index)
-    for slug, positions in by_slug.items():
+        for page, kind in _event_pages(event):
+            by_page.setdefault(page, []).append(index)
+            page_kinds.setdefault(page, kind)
+    for page, positions in by_page.items():
+        kind = page_kinds[page]
+        positions = sorted(set(positions))
         for offset, other in enumerate(positions[1:], start=1):
             # Every compatible earlier row, not just the first: a multi-night
             # page bridges rows that share only one night each, and anchoring
@@ -854,32 +1484,47 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
                     {
                         "a": first,
                         "b": second,
-                        "kind": "ticket_slug",
+                        "kind": kind,
                         "score": 100.0,
-                        "slug": slug,
+                        "slug": page,
                     }
                 )
 
-    # Cross-venue title identities: billing order and bare series rows. The
-    # venue field can be a zone ("Playa Grande") or an event name, so a title
-    # that is exactly the same set of words on the same night is stronger
-    # evidence than the venue spelling; the series rule needs the bare title
-    # to name only the brand plus a format or the other row's venue word.
-    by_date = {}
+    # Cross-venue title identities: one visible title on one night (the class-B
+    # edge), billing order and bare series rows. The venue field can be a zone
+    # ("Playa Grande"), an event name or the artist, so a title that is exactly
+    # the same words on the same night is stronger evidence than the venue
+    # spelling; the series rule needs the bare title to name only the brand
+    # plus a format or the other row's venue word. The buckets are operating
+    # nights, not calendar dates: the same night reaches the corpus written
+    # 23:30 on D and 00:30 on D+1, and the identical-title edge has to see the
+    # pair (R3-003).
+    by_night = {}
     for index, event in indexed:
-        by_date.setdefault(event.date_start, []).append(index)
-    for positions in by_date.values():
+        for night in _nights_of(event):
+            by_night.setdefault(night, []).append(index)
+    seen_pairs = set()
+    for positions in by_night.values():
         for left_position, left in enumerate(positions):
             for right in positions[left_position + 1 :]:
+                pair_key = (min(left, right), max(left, right))
+                if pair_key in seen_pairs:
+                    continue
+                seen_pairs.add(pair_key)
                 left_event = indexed[left][1]
                 right_event = indexed[right][1]
                 if not _dates_match(left_event, right_event):
                     continue
+                rules = [(_cross_venue_title_match, "title_identical")]
+                if left_event.date_start == right_event.date_start:
+                    # Billing order and the series rule keep the scope they had:
+                    # one calendar date on both sides.
+                    rules += [
+                        (_permuted_title_match, "title_permuted"),
+                        (_series_title_match, "title_series"),
+                    ]
                 evidence = None
-                for rule, kind in (
-                    (_permuted_title_match, "title_permuted"),
-                    (_series_title_match, "title_series"),
-                ):
+                for rule, kind in rules:
                     score = rule(left_event, right_event)
                     if score is not None:
                         evidence = {"kind": kind, "score": score}
@@ -1004,7 +1649,7 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             target = candidates.pop()
             parent[own] = target
             titles[target] = {**titles[own], **titles[target]}
-            slugs[target] = slugs[target] | slugs[own]
+            pages[target] = pages[target] | pages[own]
             joined = members_by_root.pop(own)
             members_by_root[target] = members_by_root[target] + joined
             anchor = min(
@@ -1069,13 +1714,86 @@ def cluster_events(events, threshold=DEFAULT_THRESHOLD):
             # skips `compatible()`: the candidate keeps its own titles.
             parent[own] = target
             titles[target] = {**titles[own], **titles[target]}
-            slugs[target] = slugs[target] | slugs[own]
+            pages[target] = pages[target] | pages[own]
             nameless_roots.add(target)
             pairs.append(
                 {
                     "a": _event_ref(event),
                     "b": _event_ref(indexed[target][1]),
                     "kind": "title_absent",
+                    "score": 100.0,
+                }
+            )
+
+    # A recurring program row (S2 class D) is the series a room publishes night
+    # by night; the only line-up row of one of those nights is its bill. Three
+    # separate rows on three nights make a program: a single row listing
+    # several dates is already one card, so it never becomes one.
+    program_rows = set()
+    for group in groups.values():
+        by_skeleton = {}
+        for position in group:
+            skeleton = _title_skeleton(indexed[position][1].title)
+            if skeleton:
+                by_skeleton.setdefault(skeleton, []).append(position)
+        for positions in by_skeleton.values():
+            nights = {
+                night
+                for position in positions
+                for night in _nights_of(indexed[position][1])
+            }
+            if len(positions) >= PROGRAM_MIN_NIGHTS and len(nights) >= PROGRAM_MIN_NIGHTS:
+                program_rows.update(positions)
+    for _venue, group in sorted(groups.items()):
+        ordered = sorted(group, key=lambda index: _event_ref(indexed[index][1]))
+        for position in ordered:
+            if position not in program_rows:
+                continue
+            event = indexed[position][1]
+            own = find(position)
+            candidates = {}
+            joined_line_up = False
+            for other in ordered:
+                other_event = indexed[other][1]
+                # A second program is not a line-up, and one source that lists
+                # the night twice is listing two shows, not one billing.
+                if other in program_rows or other_event.source == event.source:
+                    continue
+                if not _dates_match(event, other_event):
+                    continue
+                if not _times_compatible(event, other_event):
+                    continue
+                # A line-up bills artists, so it names an event: a row whose
+                # title is only its date is the date-only pass's business.
+                if not _names_an_event(other_event):
+                    continue
+                if _names_its_own_night(other_event):
+                    continue
+                root = find(other)
+                if root == own:
+                    # The page identity already put this night's line-up in the
+                    # cluster: any second line-up is another one, so the series
+                    # row still cannot say which (S2-D, the UMANO 29/01 night
+                    # whose two line-ups are billed apart).
+                    joined_line_up = True
+                    continue
+                candidates.setdefault(root, other_event)
+            if joined_line_up or len(candidates) != 1:
+                # Two or more line-ups of one night: the series row cannot say
+                # which one it is, so none of them joins (no guessing).
+                continue
+            target, line_up = next(iter(candidates.items()))
+            # A program title names the series, not the show, so it cannot veto
+            # the line-up's own name: `compatible()` compares titles and would
+            # refuse the pair this rule exists for.
+            parent[own] = target
+            titles[target] = {**titles[own], **titles[target]}
+            pages[target] = pages[target] | pages[own]
+            pairs.append(
+                {
+                    "a": _event_ref(event),
+                    "b": _event_ref(line_up),
+                    "kind": "program_line_up",
                     "score": 100.0,
                 }
             )

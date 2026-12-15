@@ -1,4 +1,28 @@
 {
+  "https://getdogma.app/web/event/2DjgkMReXHSi": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-09-30T11:30:48.435Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/32md75A-SCd8": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-09-30T11:30:33.108Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/7n9GkOXZpDNt": {
+    "in_app": false,
+    "last_date": "2026-11-28",
+    "lastmod": "2026-09-30T11:30:44.021Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/A5X9ui07O8RS": {
     "in_app": false,
     "last_date": "2027-01-03",
@@ -15,12 +39,44 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/A9DwauLVXZPL": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-10-28T21:33:02.110Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/AEj3XR5Hd2U8": {
+    "in_app": false,
+    "last_date": "2026-12-19",
+    "lastmod": "2026-12-12T21:05:22.622Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/AH5a1mEb4oTH": {
     "in_app": false,
     "last_date": "2026-12-20",
     "lastmod": "2026-11-25T14:36:49.128Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/AP4WTuGbvPje": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-10-17T20:29:19.981Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/AQZXjjTVIE3x": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-11-02T21:32:01.916Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/AS5EvpyBrbrq": {
@@ -43,6 +99,22 @@
     "in_app": false,
     "last_date": "2026-11-15",
     "lastmod": "2026-11-10T21:19:24.275Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/AcSSgNHUtzbY": {
+    "in_app": false,
+    "last_date": "2026-12-04",
+    "lastmod": "2026-09-30T11:30:50.584Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Aih9LezzZJBw": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-09-30T11:30:30.602Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -79,6 +151,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/B1XU8HUUDCo0": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-10-15T21:47:25.975Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/B1lgVuirZQpN": {
     "in_app": false,
     "last_date": "2026-12-07",
@@ -87,10 +167,18 @@
     "past": false,
     "pointer": true
   },
-  "https://getdogma.app/web/event/BEKDk1y2qxhv": {
+  "https://getdogma.app/web/event/B4eTB70ZZFA3": {
     "in_app": false,
-    "last_date": "2026-11-13",
-    "lastmod": "2026-11-10T20:48:27.843Z",
+    "last_date": "2026-12-27",
+    "lastmod": "2026-10-28T22:05:01.989Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/BMM8YvD4VxjF": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-09-30T11:30:47.472Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -101,6 +189,14 @@
     "lastmod": "2026-11-14T19:33:10.679Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/BSStfIp8EUmp": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-03T19:41:33.723Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/BTg4Ic7dTQRa": {
@@ -135,6 +231,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Bo5TvRvYBXca": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-09-30T11:30:36.254Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/BqsLyAsEB7Fc": {
     "in_app": false,
     "last_date": "2026-12-25",
@@ -151,12 +255,28 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/BuPPi2z9QQuQ": {
+    "in_app": false,
+    "last_date": "2027-03-07",
+    "lastmod": "2026-09-30T11:31:14.455Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/C7j1vuqFm7Q7": {
     "in_app": false,
     "last_date": "2026-12-13",
     "lastmod": "2026-12-11T23:48:41.005Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/CBcl45KHhA-J": {
+    "in_app": false,
+    "last_date": "2026-12-08",
+    "lastmod": "2026-09-30T11:31:00.601Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/CGxhVIZxv5b1": {
@@ -167,6 +287,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/CJ5WxxAHguuI": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-02T14:32:45.624Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Cddu0fAlFI0r": {
     "in_app": false,
     "last_date": "2027-01-08",
@@ -175,10 +303,26 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/CfrANVktruIS": {
+    "in_app": false,
+    "last_date": "2026-12-08",
+    "lastmod": "2026-10-28T20:54:09.177Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Cgr4Dktu9U16": {
     "in_app": false,
     "last_date": "2026-11-21",
     "lastmod": "2026-11-16T20:46:36.809Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Cmy0xPIACOuN": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T20:58:14.493Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -191,12 +335,28 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Cv2tR3fKmPmf": {
+    "in_app": false,
+    "last_date": "2026-12-02",
+    "lastmod": "2026-09-30T11:30:49.479Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Cz1Y9ZOfg5wq": {
     "in_app": false,
     "last_date": "2026-12-08",
     "lastmod": "2026-11-04T14:54:30.879Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/CzlUunCiHSV8": {
+    "in_app": false,
+    "last_date": "2027-03-12",
+    "lastmod": "2026-10-17T22:46:01.010Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/D1ygtmEQpP2G": {
@@ -215,6 +375,22 @@
     "past": true,
     "pointer": false
   },
+  "https://getdogma.app/web/event/DBYa5BTDL7wL": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-10-27T21:48:16.384Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/DEIdpbiEz09j": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-10-27T22:29:48.425Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/DEUWI8dAN3Jq": {
     "in_app": false,
     "last_date": "2027-01-02",
@@ -231,10 +407,34 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/DUBVR2BIIBYT": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-26T22:23:20.171Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/DZJiumSAPEWm": {
     "in_app": false,
     "last_date": "2026-12-06",
     "lastmod": "2026-11-12T21:53:05.759Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/DiCMdplTTpMK": {
+    "in_app": false,
+    "last_date": "2026-12-27",
+    "lastmod": "2026-10-03T22:22:58.971Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/DpwZqiOxNmOG": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-03T15:11:25.032Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -245,6 +445,14 @@
     "lastmod": "2026-12-10T12:27:44.288Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/DwWQxMWGb92d": {
+    "in_app": false,
+    "last_date": "2026-11-27",
+    "lastmod": "2026-09-30T11:30:43.181Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/Dye6hP9PyuZB": {
@@ -259,6 +467,14 @@
     "in_app": false,
     "last_date": "2026-11-29",
     "lastmod": "2026-11-23T19:40:55.918Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/E8xmUSmnURLw": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-03T19:36:57.739Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -311,6 +527,14 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Ea9I1YMSVj42": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-09-30T11:30:22.653Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/EaRxrFEecYAG": {
     "in_app": false,
     "last_date": "2026-12-31",
@@ -351,6 +575,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Ev4atD0a72zv": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-10T20:02:40.698Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/F0hAIfdn5Uwd": {
     "in_app": false,
     "last_date": "2026-12-07",
@@ -383,14 +615,6 @@
     "past": false,
     "pointer": true
   },
-  "https://getdogma.app/web/event/FJRDOj2wgDnu": {
-    "in_app": false,
-    "last_date": "2026-11-13",
-    "lastmod": "2026-11-10T19:36:52.416Z",
-    "mdp": false,
-    "past": true,
-    "pointer": true
-  },
   "https://getdogma.app/web/event/FKionTNcqnB0": {
     "in_app": false,
     "last_date": "2026-12-25",
@@ -413,6 +637,14 @@
     "lastmod": "2026-12-12T00:26:32.495Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/FON7VFGZYVSU": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-10T19:55:27.775Z",
+    "mdp": true,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/FRDm3SCZXSes": {
@@ -455,12 +687,28 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/FvSi6W37RJcr": {
+    "in_app": false,
+    "last_date": "2026-12-07",
+    "lastmod": "2026-10-28T01:02:26.875Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/FxFanyPjWLRT": {
     "in_app": false,
     "last_date": "2026-11-28",
     "lastmod": "2026-11-12T14:49:34.714Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/G6dam9UwTBF9": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-09-30T11:30:27.489Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/GF9IltHhnRc6": {
@@ -479,6 +727,22 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Ga54hR41B4ws": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-12-12T21:58:59.902Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/GcL3qkSSx19Z": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-26T22:01:12.486Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/GdWV9dTrwl3G": {
     "in_app": false,
     "last_date": "2026-12-20",
@@ -487,10 +751,18 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/GkgHaVV30PyT": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-09-30T11:31:07.150Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Gm0WZpct7wxO": {
     "in_app": true,
     "last_date": "2027-01-01",
-    "lastmod": "2026-12-11T23:58:45.679Z",
+    "lastmod": "2026-12-13T00:13:30.198Z",
     "mdp": false,
     "past": false,
     "pointer": false
@@ -510,6 +782,14 @@
     "mdp": false,
     "past": true,
     "pointer": false
+  },
+  "https://getdogma.app/web/event/GolBnbhuaXXd": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-09-30T11:30:28.803Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
   },
   "https://getdogma.app/web/event/Gox7kBtB9x3Q": {
     "in_app": false,
@@ -533,6 +813,14 @@
     "lastmod": "2026-11-10T22:14:08.983Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/GwdMBiiVvAyL": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-10-11T15:17:18.166Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/HRBeE4MZAfMn": {
@@ -567,6 +855,38 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/HftgUeQYUDc0": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-09-30T11:31:02.355Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/HgoITDFS5F2T": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-15T21:36:41.708Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Hk9npgPFQAsV": {
+    "in_app": false,
+    "last_date": "2026-12-06",
+    "lastmod": "2026-10-17T19:08:02.200Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/HoYboV5CbQd2": {
+    "in_app": false,
+    "last_date": "2026-12-19",
+    "lastmod": "2026-09-30T11:31:05.698Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/HqwW0YracKiT": {
     "in_app": false,
     "last_date": "2026-12-17",
@@ -575,12 +895,44 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/HwmH5EtN43rA": {
+    "in_app": false,
+    "last_date": "2026-12-05",
+    "lastmod": "2026-10-28T00:43:11.788Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/HzaWnuRsdyzB": {
+    "in_app": false,
+    "last_date": "2027-01-03",
+    "lastmod": "2026-10-17T22:03:10.058Z",
+    "mdp": true,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/I1aiEWz8FfiQ": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-15T21:30:50.985Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/I2FQ1FaU9vev": {
     "in_app": false,
     "last_date": "2026-12-20",
     "lastmod": "2026-12-02T22:00:18.511Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/I8n9QPxcWtfu": {
+    "in_app": false,
+    "last_date": "2026-12-06",
+    "lastmod": "2026-10-28T00:50:43.296Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/IASEdRDq5V9b": {
@@ -612,13 +964,21 @@
     "last_date": "2026-12-13",
     "lastmod": "2026-11-24T22:24:06.015Z",
     "mdp": true,
-    "past": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/IluJzeF98nhN": {
     "in_app": false,
     "last_date": "2026-12-20",
     "lastmod": "2026-12-08T21:49:55.702Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Iugy78uGRZGf": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-12-12T21:49:14.725Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -636,13 +996,21 @@
     "last_date": "2026-12-13",
     "lastmod": "2026-11-18T20:47:46.005Z",
     "mdp": true,
-    "past": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Izw55oggHlSB": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-10-26T20:11:12.658Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/J3uZHqqssJeV": {
     "in_app": true,
     "last_date": "2026-12-20",
-    "lastmod": "2026-12-11T14:29:47.217Z",
+    "lastmod": "2026-12-12T22:40:20.542Z",
     "mdp": false,
     "past": false,
     "pointer": false
@@ -663,12 +1031,36 @@
     "past": true,
     "pointer": false
   },
+  "https://getdogma.app/web/event/J7LyaXPxjNru": {
+    "in_app": false,
+    "last_date": "2027-04-10",
+    "lastmod": "2026-10-29T22:45:58.712Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/JItjKkjgLWsI": {
     "in_app": false,
     "last_date": "2026-12-19",
     "lastmod": "2026-11-07T19:36:51.368Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/JKToeXmO9x2a": {
+    "in_app": false,
+    "last_date": "2026-12-25",
+    "lastmod": "2026-12-12T22:25:13.470Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/JKeI3CBRL58f": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-03T19:50:03.305Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/JMEJoi2XWG3f": {
@@ -683,6 +1075,14 @@
     "in_app": false,
     "last_date": "2026-11-29",
     "lastmod": "2026-11-22T22:42:21.062Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/JWy794JX6qa7": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-11-02T21:39:06.378Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -735,6 +1135,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/JuS9mB6eB14d": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-09-30T11:30:35.731Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/JyV4xQhYnDmu": {
     "in_app": false,
     "last_date": "2026-12-27",
@@ -759,6 +1167,14 @@
     "past": false,
     "pointer": false
   },
+  "https://getdogma.app/web/event/K5XGmbsJtJ6U": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-10-29T22:19:17.211Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/K5xCY7QzGH3W": {
     "in_app": false,
     "last_date": "2026-11-22",
@@ -772,7 +1188,7 @@
     "last_date": "2026-12-13",
     "lastmod": "2026-12-06T22:23:58.856Z",
     "mdp": true,
-    "past": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/K6VJD7okPtY4": {
@@ -795,6 +1211,14 @@
     "in_app": false,
     "last_date": "2026-11-22",
     "lastmod": "2026-11-04T21:35:07.557Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/KKpAWF3OsWtt": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-10-26T21:53:39.444Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -839,6 +1263,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/KxKgMUFS3lcB": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-10-27T22:01:32.556Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/L0IjX5NcHOtD": {
     "in_app": false,
     "last_date": "2026-11-29",
@@ -847,10 +1279,26 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/L4FxviCbQVHu": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-10-15T21:41:05.659Z",
+    "mdp": true,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/L8lxqm7krsfI": {
     "in_app": false,
     "last_date": "2026-11-15",
     "lastmod": "2026-11-02T23:02:34.192Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/LQEzftNAVu30": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T21:20:02.533Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -885,6 +1333,14 @@
     "lastmod": "2026-12-08T20:43:01.594Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/LfeSRFYFL0KN": {
+    "in_app": false,
+    "last_date": "2026-12-07",
+    "lastmod": "2026-09-30T11:30:57.090Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/LhqbuJazNM3b": {
@@ -935,12 +1391,28 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/M6bxVmeqEhw7": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-15T21:19:54.042Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/MBODil52kHAv": {
     "in_app": false,
     "last_date": "2026-11-29",
     "lastmod": "2026-11-12T20:48:23.286Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/MMN00RD3pRkW": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-09-30T11:31:10.155Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/MZE3ejZcolHH": {
@@ -959,10 +1431,42 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/MlWP8eCwbmx8": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-09-30T11:30:33.958Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/MmBL9btU4fLz": {
+    "in_app": false,
+    "last_date": "2026-12-18",
+    "lastmod": "2026-12-12T21:01:07.054Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/MnVmp3eKFX5L": {
     "in_app": false,
     "last_date": "2026-12-07",
     "lastmod": "2026-11-24T21:10:57.502Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Mou4c9ONybW4": {
+    "in_app": false,
+    "last_date": "2026-12-14",
+    "lastmod": "2026-12-12T20:45:47.405Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/MrYvDerAipYL": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-10-28T21:04:01.499Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -1071,6 +1575,46 @@
     "past": true,
     "pointer": false
   },
+  "https://getdogma.app/web/event/NimQeBLT4Mfy": {
+    "in_app": false,
+    "last_date": "2027-01-17",
+    "lastmod": "2026-10-29T22:38:22.593Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/NoaxnvSzqajJ": {
+    "in_app": false,
+    "last_date": "2026-12-25",
+    "lastmod": "2026-10-03T22:10:20.239Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Noc5sJCcBhSC": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-09-30T11:30:39.063Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Noryb3N3CFV2": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-09-30T11:30:27.707Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/NsvYNxbmkJSY": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-15T21:08:48.739Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/NuyIywX2tyIN": {
     "in_app": false,
     "last_date": "2027-02-06",
@@ -1099,6 +1643,14 @@
     "in_app": false,
     "last_date": "2027-01-01",
     "lastmod": "2026-11-25T22:33:13.281Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/OBct8st97Lh9": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-12-12T21:30:09.605Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -1135,10 +1687,26 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/OQ1o7OKIPTTY": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T20:48:00.330Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Omelra2vBsaF": {
     "in_app": false,
     "last_date": "2026-11-29",
     "lastmod": "2026-11-12T20:56:13.549Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Omw5aamOF5u4": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-10-11T14:51:52.629Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -1186,10 +1754,18 @@
   "https://getdogma.app/web/event/PBQY1hLzGyor": {
     "in_app": true,
     "last_date": "2027-01-01",
-    "lastmod": "2026-12-11T01:26:54.487Z",
+    "lastmod": "2026-12-12T20:24:04.755Z",
     "mdp": false,
     "past": false,
     "pointer": false
+  },
+  "https://getdogma.app/web/event/PF72jU408Vqu": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-27T21:39:53.941Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
   },
   "https://getdogma.app/web/event/PJBfMDjnLDEP": {
     "in_app": false,
@@ -1255,6 +1831,14 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/PoR1rW8MiEys": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-09-30T11:30:41.308Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Por6Gago1be4": {
     "in_app": false,
     "last_date": "2026-11-29",
@@ -1303,12 +1887,20 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Q8QuDuxX0Fn2": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-10-27T22:06:11.204Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/QA6PKhPCltkz": {
     "in_app": true,
     "last_date": "2026-12-13",
-    "lastmod": "2026-12-11T20:05:48.373Z",
+    "lastmod": "2026-12-13T05:32:15.917Z",
     "mdp": false,
-    "past": false,
+    "past": true,
     "pointer": false
   },
   "https://getdogma.app/web/event/QF1pMkJElUoT": {
@@ -1359,6 +1951,22 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/QfNnHIfJcEbm": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-09-30T11:30:29.760Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/QgUkVtThoUPM": {
+    "in_app": false,
+    "last_date": "2026-12-05",
+    "lastmod": "2026-10-11T14:42:19.416Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/QnhHIKao2YBT": {
     "in_app": false,
     "last_date": "2026-12-25",
@@ -1367,12 +1975,36 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Qpw23kb4DXMO": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-02T14:45:09.176Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/QrXZe5yPMtzy": {
     "in_app": false,
     "last_date": "2026-12-13",
     "lastmod": "2026-12-01T00:39:56.553Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/QsleUJWarHSh": {
+    "in_app": false,
+    "last_date": "2026-12-25",
+    "lastmod": "2026-09-30T11:31:08.095Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/R4UoAfx4fiMk": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-09-30T11:30:22.073Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/R8GTadBnVzrA": {
@@ -1415,12 +2047,28 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/RLyZwn7WqtBi": {
+    "in_app": false,
+    "last_date": "2026-12-25",
+    "lastmod": "2026-12-12T22:12:20.458Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/RSlbSAsMpsRh": {
     "in_app": false,
     "last_date": "2027-01-01",
     "lastmod": "2026-11-19T22:27:27.075Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/RTDlnNapddFH": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-01T22:41:56.584Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/RYqGTSF3S0SB": {
@@ -1437,6 +2085,14 @@
     "lastmod": "2026-11-05T20:18:00.672Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/RtL1XysodzMQ": {
+    "in_app": false,
+    "last_date": "2026-12-17",
+    "lastmod": "2026-12-12T20:56:34.413Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/S7pJTWI3oHWd": {
@@ -1485,6 +2141,14 @@
     "lastmod": "2026-12-01T14:01:33.824Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/SZDlNX8jRppL": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-09T23:09:44.527Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/SauwzpMVwk1l": {
@@ -1559,12 +2223,36 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/T5LaZjA389VK": {
+    "in_app": false,
+    "last_date": "2026-11-28",
+    "lastmod": "2026-10-27T22:21:25.770Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/TLzHdVwVnA09": {
     "in_app": false,
     "last_date": "2026-12-19",
     "lastmod": "2026-12-02T15:01:56.739Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/TNRKq2rGbxoI": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-10-28T20:59:18.386Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/TP5Dfh5wVKLX": {
+    "in_app": false,
+    "last_date": "2026-11-25",
+    "lastmod": "2026-10-27T22:13:23.707Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/TRaM610KlSyh": {
@@ -1586,9 +2274,9 @@
   "https://getdogma.app/web/event/TczWG5SNuXzF": {
     "in_app": true,
     "last_date": "2026-12-13",
-    "lastmod": "2026-12-11T01:27:27.559Z",
+    "lastmod": "2026-12-12T20:40:14.489Z",
     "mdp": false,
-    "past": false,
+    "past": true,
     "pointer": false
   },
   "https://getdogma.app/web/event/TdmvEqNZR9Cg": {
@@ -1597,6 +2285,14 @@
     "lastmod": "2026-11-15T21:39:19.006Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Th4U6IpPCVgi": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-10-17T21:59:45.222Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/TkjeLC8CqsGh": {
@@ -1610,10 +2306,26 @@
   "https://getdogma.app/web/event/TtldD9o0H9sH": {
     "in_app": true,
     "last_date": "2027-01-03",
-    "lastmod": "2026-12-12T03:07:18.986Z",
+    "lastmod": "2026-12-12T20:25:52.390Z",
     "mdp": false,
     "past": false,
     "pointer": false
+  },
+  "https://getdogma.app/web/event/Tx7sLRfuJvi3": {
+    "in_app": false,
+    "last_date": "2026-11-28",
+    "lastmod": "2026-10-27T22:25:09.442Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Ty8zQfUfs5zL": {
+    "in_app": false,
+    "last_date": "2026-11-24",
+    "lastmod": "2026-10-11T14:31:50.231Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
   },
   "https://getdogma.app/web/event/U1mmrZSoH95Z": {
     "in_app": false,
@@ -1639,6 +2351,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/URmXTsq6j3AF": {
+    "in_app": false,
+    "last_date": "2026-12-05",
+    "lastmod": "2026-10-15T22:32:18.300Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/UgqQ3nrykjgr": {
     "in_app": false,
     "last_date": "2026-11-16",
@@ -1651,6 +2371,22 @@
     "in_app": false,
     "last_date": "2026-12-06",
     "lastmod": "2026-11-06T22:51:02.661Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/UmgCuiXuIcL9": {
+    "in_app": false,
+    "last_date": "2026-12-25",
+    "lastmod": "2026-10-28T21:54:23.014Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/UorjD60CXi7Y": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-10-09T23:15:51.221Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -1719,10 +2455,50 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/VCEaQgr5W9SW": {
+    "in_app": false,
+    "last_date": "2026-11-28",
+    "lastmod": "2026-10-27T22:18:46.091Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/VDaxKriCHfla": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-09-30T11:30:40.390Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/VDb3xfStUOhq": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-10-03T21:51:17.260Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/VHSeX1daS798": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-02T21:46:17.076Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/VItPTv4ESrif": {
     "in_app": false,
     "last_date": "2026-11-15",
     "lastmod": "2026-11-04T14:24:03.338Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/VNpFmQZLl5mk": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-11-02T22:33:30.020Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -1733,6 +2509,22 @@
     "lastmod": "2026-11-07T21:47:53.471Z",
     "mdp": true,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/VSIToHjuJwVT": {
+    "in_app": false,
+    "last_date": "2026-12-06",
+    "lastmod": "2026-10-03T22:00:08.520Z",
+    "mdp": true,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/VW5UQ3XMCuUt": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-10-15T22:16:37.720Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/VZERETzoIvx3": {
@@ -1749,6 +2541,22 @@
     "lastmod": "2026-12-10T13:34:32.047Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/VpwThIfHqVhI": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-10-26T21:46:43.567Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/VrCfEryRATi4": {
+    "in_app": false,
+    "last_date": "2026-12-08",
+    "lastmod": "2026-10-17T19:41:18.958Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/VvQGLneuNBCA": {
@@ -1783,6 +2591,14 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/WKHofDBoKHtt": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-10T20:09:04.189Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/WPGU8ek7zzSS": {
     "in_app": false,
     "last_date": "2027-01-10",
@@ -1799,6 +2615,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/WU9aktvlvHsV": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-09-30T11:30:37.916Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/WbITULctflup": {
     "in_app": false,
     "last_date": "2026-12-27",
@@ -1813,6 +2637,14 @@
     "lastmod": "2026-11-04T15:12:26.460Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Ws9JtiblDUKV": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-12-12T21:25:45.359Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/WsEQTb0Wkjzp": {
@@ -1855,6 +2687,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/X6hbYa5muiwB": {
+    "in_app": false,
+    "last_date": "2026-12-19",
+    "lastmod": "2026-09-30T11:31:04.431Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/X9tmzmwtqm86": {
     "in_app": false,
     "last_date": "2026-12-08",
@@ -1866,7 +2706,7 @@
   "https://getdogma.app/web/event/XDkTkePFScfp": {
     "in_app": true,
     "last_date": "2026-12-19",
-    "lastmod": "2026-12-11T01:26:56.326Z",
+    "lastmod": "2026-12-12T20:40:39.647Z",
     "mdp": false,
     "past": false,
     "pointer": false
@@ -1919,6 +2759,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Xpoaos7WP5dX": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-10-17T20:32:24.108Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Xq2VDuOga31C": {
     "in_app": false,
     "last_date": "2027-01-09",
@@ -1959,6 +2807,22 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/YP9VIDomFPZ9": {
+    "in_app": false,
+    "last_date": "2026-12-12",
+    "lastmod": "2026-10-28T21:38:51.330Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/YPpnUq5xZPNs": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-12-12T21:41:38.245Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/YTId0gJpSDhg": {
     "in_app": false,
     "last_date": "2026-12-26",
@@ -1983,6 +2847,22 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/YlRGgkHzJseW": {
+    "in_app": false,
+    "last_date": "2026-12-08",
+    "lastmod": "2026-10-28T21:10:57.191Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/Yn1e7jWcWuvP": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T21:01:49.897Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Yq90JXRcobYp": {
     "in_app": false,
     "last_date": "2026-11-23",
@@ -1998,6 +2878,14 @@
     "mdp": false,
     "past": true,
     "pointer": false
+  },
+  "https://getdogma.app/web/event/Z4PfgV9nVuXj": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-09-30T11:30:31.438Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
   },
   "https://getdogma.app/web/event/Z7x8pKoAPQL8": {
     "in_app": false,
@@ -2019,6 +2907,14 @@
     "in_app": false,
     "last_date": "2026-11-22",
     "lastmod": "2026-11-17T20:24:53.601Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/ZQL98nmCoA7f": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-10-17T19:58:59.474Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -2055,12 +2951,28 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/Znr21N9ew8MM": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-10-09T23:27:00.011Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/Zq5PgdGOdOm0": {
     "in_app": false,
     "last_date": "2027-01-01",
     "lastmod": "2026-11-25T22:27:14.212Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/ZuEMyMoHHIz4": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-10-28T21:26:02.744Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/ZzyuwTkeAEW0": {
@@ -2191,6 +3103,22 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/bc2kGhukKJdB": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-11-02T21:54:58.698Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/bcwkevtPqRHD": {
+    "in_app": false,
+    "last_date": "2027-01-30",
+    "lastmod": "2026-10-03T22:44:43.028Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/berCN4sNHhwx": {
     "in_app": false,
     "last_date": "2027-01-03",
@@ -2207,12 +3135,52 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/bsmlGQviKOVc": {
+    "in_app": false,
+    "last_date": "2026-12-25",
+    "lastmod": "2026-10-11T15:10:12.420Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/bu6JvwiivBKq": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-02T15:03:14.543Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/bvButSANSODj": {
     "in_app": false,
     "last_date": "2026-12-13",
     "lastmod": "2026-11-07T01:15:27.918Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/bywu4w8IrGmR": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-09-30T11:30:25.836Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/c47nGmZYKwF8": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-09-30T11:30:34.899Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/c5KrIuY7dLBw": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-10-28T21:42:50.419Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/c6tUhkXeYgyh": {
@@ -2247,6 +3215,38 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/cTvIqcJSkd45": {
+    "in_app": false,
+    "last_date": "2026-12-06",
+    "lastmod": "2026-10-03T21:55:49.192Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/cWJKM8JR2o6F": {
+    "in_app": false,
+    "last_date": "2027-01-03",
+    "lastmod": "2026-10-17T22:08:13.807Z",
+    "mdp": true,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/cgJItHik02t3": {
+    "in_app": false,
+    "last_date": "2026-12-12",
+    "lastmod": "2026-09-30T11:31:01.411Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/cgi0j0LVBlnw": {
+    "in_app": false,
+    "last_date": "2026-12-14",
+    "lastmod": "2026-12-12T20:50:30.831Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/cnhjs4kShHJv": {
     "in_app": false,
     "last_date": "2027-01-01",
@@ -2271,6 +3271,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/d0gmDs8pnF5r": {
+    "in_app": false,
+    "last_date": "2026-12-05",
+    "lastmod": "2026-09-30T11:30:54.412Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/dPl0kqtPdCmN": {
     "in_app": false,
     "last_date": "2026-11-30",
@@ -2287,10 +3295,26 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/dSgkYiN42eZg": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-10-26T20:21:32.006Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/dZYnjlZK5cfr": {
     "in_app": false,
     "last_date": "2026-12-05",
     "lastmod": "2026-11-30T15:17:59.262Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/ddXsB6SKsI1j": {
+    "in_app": false,
+    "last_date": "2026-12-05",
+    "lastmod": "2026-09-30T11:30:52.527Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -2319,6 +3343,22 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/dstwqMov6hX3": {
+    "in_app": false,
+    "last_date": "2026-12-05",
+    "lastmod": "2026-09-30T11:30:53.638Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/dv07RWHgtDV8": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-10-17T20:22:45.968Z",
+    "mdp": true,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/dxM22X1EXCAX": {
     "in_app": false,
     "last_date": "2026-11-16",
@@ -2333,6 +3373,14 @@
     "lastmod": "2026-12-02T14:56:21.708Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/e8jFCburqTrh": {
+    "in_app": false,
+    "last_date": "2026-12-05",
+    "lastmod": "2026-10-15T22:27:45.866Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/eExt9eCI4DgZ": {
@@ -2391,6 +3439,14 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/ey1Fw3abTPnt": {
+    "in_app": false,
+    "last_date": "2026-12-06",
+    "lastmod": "2026-09-30T11:30:55.635Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/eyfEFhT5f48K": {
     "in_app": false,
     "last_date": "2026-12-13",
@@ -2405,6 +3461,30 @@
     "lastmod": "2026-11-23T20:52:14.927Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/fAYOfhCHJTr0": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-09-30T11:30:39.895Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/fBLzZQaMmYgx": {
+    "in_app": false,
+    "last_date": "2027-01-23",
+    "lastmod": "2026-10-11T15:23:25.379Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/fBoo6ABjECMa": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T21:14:04.277Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/fCk8m7UeTS1s": {
@@ -2439,12 +3519,28 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/fdESYKnvVKof": {
+    "in_app": false,
+    "last_date": "2027-03-06",
+    "lastmod": "2026-10-03T22:48:49.201Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/ffe3ly4KSLEg": {
     "in_app": false,
     "last_date": "2026-12-20",
     "lastmod": "2026-12-08T21:59:52.352Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/fh0M43EDqZx6": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-09-30T11:30:46.590Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/fpUa91Nh4ASb": {
@@ -2487,12 +3583,28 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/gOGSERxQ2kTU": {
+    "in_app": false,
+    "last_date": "2026-12-19",
+    "lastmod": "2026-12-12T21:10:40.412Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/gQEM4o7zpIIE": {
     "in_app": false,
     "last_date": "2026-12-08",
     "lastmod": "2026-12-01T14:26:26.161Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/gTkxqtRnBzfl": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-09-30T11:30:24.594Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/gUo85LhjzEm7": {
@@ -2519,12 +3631,28 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/glt3ju4wwVkW": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-10-28T00:37:09.972Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/gsQYLh39zh7w": {
     "in_app": false,
     "last_date": "2027-01-01",
     "lastmod": "2026-12-03T21:40:11.654Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/gsooc9aBr7CM": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-02T14:55:37.882Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/gwgEhuEpgDpR": {
@@ -2559,6 +3687,22 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/hVz7ejyb7xP7": {
+    "in_app": false,
+    "last_date": "2026-11-20",
+    "lastmod": "2026-10-26T21:38:55.218Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/hchxUXkBpfOS": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-10-28T00:30:17.563Z",
+    "mdp": true,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/hdIghOeYqZ1p": {
     "in_app": false,
     "last_date": "2026-12-25",
@@ -2589,6 +3733,14 @@
     "lastmod": "2026-12-10T12:10:00.227Z",
     "mdp": true,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/hhtICGoc9fee": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-03T15:23:08.355Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/hi0zbt42wrHH": {
@@ -2735,10 +3887,26 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/jHTdgAGnXQ1L": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-10-03T19:17:02.212Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/jS2wQQdzSAYq": {
     "in_app": false,
     "last_date": "2026-11-29",
     "lastmod": "2026-11-05T22:03:41.446Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/jYvdGdbrf9VB": {
+    "in_app": false,
+    "last_date": "2026-12-08",
+    "lastmod": "2026-09-30T11:30:59.748Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -2767,6 +3935,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/jhKVM8zbwhnK": {
+    "in_app": false,
+    "last_date": "2027-01-10",
+    "lastmod": "2026-10-29T22:34:13.788Z",
+    "mdp": true,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/juV2f1lysQpN": {
     "in_app": false,
     "last_date": "2027-02-06",
@@ -2781,6 +3957,30 @@
     "lastmod": "2026-11-15T21:10:54.958Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/jyAUEIE0zXRl": {
+    "in_app": false,
+    "last_date": "2026-12-06",
+    "lastmod": "2026-10-17T19:05:29.050Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/k2RnGTxMMZPG": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-09-30T11:30:21.315Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/k2kTl6M62OxV": {
+    "in_app": false,
+    "last_date": "2027-01-29",
+    "lastmod": "2026-10-03T22:41:55.339Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/k5V9Kmlun1Fb": {
@@ -2805,6 +4005,22 @@
     "lastmod": "2026-11-22T22:04:58.898Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/kFvjHGw8Kc9R": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-09-30T11:30:36.971Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/kHGxni6UhDyd": {
+    "in_app": false,
+    "last_date": "2026-12-27",
+    "lastmod": "2026-10-17T20:11:31.059Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/kHt2e2k9CYI2": {
@@ -2839,6 +4055,14 @@
     "past": false,
     "pointer": false
   },
+  "https://getdogma.app/web/event/kMa7dal724rU": {
+    "in_app": false,
+    "last_date": "2027-01-16",
+    "lastmod": "2026-09-30T11:31:13.513Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/kSagNdq1gYAj": {
     "in_app": false,
     "last_date": "2026-12-25",
@@ -2867,6 +4091,14 @@
     "in_app": false,
     "last_date": "2026-11-20",
     "lastmod": "2026-11-15T20:54:31.246Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/kgMWMnfIDQHQ": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-09-30T11:30:23.530Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -2901,6 +4133,14 @@
     "lastmod": "2026-12-02T13:36:21.093Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/kqynF6C8EXTh": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-11-02T21:23:50.816Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/ksrciGmislTv": {
@@ -2959,10 +4199,42 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/lhrhNtQuCno4": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-01T22:51:05.213Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/lmTTfNfbXoZV": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T21:25:09.758Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/loa0UURKIRXw": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-10-15T22:06:30.982Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/lvIkxn91r34O": {
     "in_app": false,
     "last_date": "2027-01-01",
     "lastmod": "2026-11-13T15:37:01.309Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/m5TopcEo23VK": {
+    "in_app": false,
+    "last_date": "2027-01-11",
+    "lastmod": "2026-10-17T22:30:07.459Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -3023,6 +4295,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/mTSj8gD5pkVH": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-10-11T14:55:49.185Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/mXEtiZWp3BQj": {
     "in_app": false,
     "last_date": "2026-11-23",
@@ -3031,10 +4311,18 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/mZ2DZGgcgad0": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-10-09T23:22:08.048Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/mZwQipH0wEi2": {
     "in_app": true,
     "last_date": "2026-12-25",
-    "lastmod": "2026-12-11T01:27:02.835Z",
+    "lastmod": "2026-12-12T20:23:36.633Z",
     "mdp": false,
     "past": false,
     "pointer": false
@@ -3059,6 +4347,14 @@
     "in_app": false,
     "last_date": "2026-11-29",
     "lastmod": "2026-11-05T22:10:50.254Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/mkVrgpTxhFTu": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-10-03T19:25:20.867Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -3151,6 +4447,22 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/ntkEwb0TZUY1": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-02T14:48:51.893Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/nvI2HqFcsrxY": {
+    "in_app": false,
+    "last_date": "2027-03-26",
+    "lastmod": "2026-09-30T11:31:15.392Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/nyX5fhqweihr": {
     "in_app": false,
     "last_date": "2027-01-01",
@@ -3167,12 +4479,36 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/o4Eb0BSwoEBU": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-10-26T20:06:04.308Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/o8ZJmnYz5kAm": {
+    "in_app": false,
+    "last_date": "2026-11-28",
+    "lastmod": "2026-10-15T22:02:52.967Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/oDVzmS3GxEhy": {
     "in_app": false,
     "last_date": "2026-12-20",
     "lastmod": "2026-12-02T21:54:57.700Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/oHWs87vLhaDo": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-09-30T11:30:19.679Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/oIt8UMZivaN1": {
@@ -3183,10 +4519,26 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/oS6ZmLUE9xq3": {
+    "in_app": false,
+    "last_date": "2027-01-24",
+    "lastmod": "2026-10-03T22:36:06.024Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/oTs9HuFkf2jB": {
     "in_app": false,
     "last_date": "2026-12-13",
     "lastmod": "2026-11-18T21:22:24.724Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/oUkcH7M87G5p": {
+    "in_app": false,
+    "last_date": "2026-12-19",
+    "lastmod": "2026-12-12T21:21:23.097Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -3215,6 +4567,22 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/ouwcsBegvavM": {
+    "in_app": false,
+    "last_date": "2026-11-23",
+    "lastmod": "2026-10-27T21:53:39.429Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/p1krODlT36g5": {
+    "in_app": false,
+    "last_date": "2026-11-28",
+    "lastmod": "2026-09-30T11:30:44.900Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/p9anJJOCIBDq": {
     "in_app": false,
     "last_date": "2027-01-01",
@@ -3229,6 +4597,14 @@
     "lastmod": "2026-11-07T20:44:46.649Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/pHfhmgsGANgK": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-26T22:06:54.134Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/pKEar69cMDMP": {
@@ -3263,12 +4639,28 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/pQHFJFcvdYNt": {
+    "in_app": false,
+    "last_date": "2026-11-21",
+    "lastmod": "2026-09-30T11:30:32.299Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/pQrYsXvY3Srs": {
     "in_app": false,
     "last_date": "2027-01-01",
     "lastmod": "2026-11-26T20:11:24.899Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/pRmvD1V49fuQ": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-09T23:02:25.398Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/paBvu8wgiyyC": {
@@ -3303,6 +4695,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/pmznJDunoAKs": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-09-30T11:30:26.799Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/pn9PSSXPjTm9": {
     "in_app": false,
     "last_date": "2026-11-23",
@@ -3311,10 +4711,50 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/pp6nfqxnzMSD": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-03T21:43:14.006Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/pxbMUG03u66c": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T21:06:55.269Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/q4eR5NOgtENa": {
+    "in_app": false,
+    "last_date": "2026-12-13",
+    "lastmod": "2026-09-30T11:31:03.511Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/qGiX8oAy2Fl6": {
+    "in_app": false,
+    "last_date": "2026-12-07",
+    "lastmod": "2026-10-28T00:56:20.119Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/qM0ZHtvZXfYq": {
     "in_app": false,
     "last_date": "2026-11-22",
     "lastmod": "2026-11-17T20:18:07.956Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/qMrctV2ZamaI": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-10-27T22:36:49.281Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -3399,10 +4839,50 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/r9v4CLKv2jSn": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-02T20:41:02.724Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/rE97JpmOa0re": {
+    "in_app": false,
+    "last_date": "2026-12-27",
+    "lastmod": "2026-10-28T22:01:13.935Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/rETcsQcuLSJ4": {
+    "in_app": false,
+    "last_date": "2027-01-09",
+    "lastmod": "2026-09-30T11:31:12.610Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/rPHNAk1gtiwr": {
     "in_app": false,
     "last_date": "2026-11-21",
     "lastmod": "2026-11-04T20:31:32.606Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/rWu0YWgNRxrM": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-10-17T20:03:58.938Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/rdyLIl7VoKcG": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-10-26T20:14:45.839Z",
     "mdp": false,
     "past": true,
     "pointer": true
@@ -3415,10 +4895,26 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/rpevxI5RrXtA": {
+    "in_app": false,
+    "last_date": "2027-01-10",
+    "lastmod": "2026-10-17T22:27:00.571Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/rsc1AD6C3JTA": {
     "in_app": false,
     "last_date": "2026-12-20",
     "lastmod": "2026-11-18T21:44:02.941Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/s0gBL7UM18Xb": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-12-12T21:34:24.907Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -3495,6 +4991,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/sKp3GpNBeuHr": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T20:38:49.846Z",
+    "mdp": true,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/sO5CWrzB1qLW": {
     "in_app": false,
     "last_date": "2026-12-13",
@@ -3527,6 +5031,14 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/smF23J6wICG5": {
+    "in_app": false,
+    "last_date": "2026-12-07",
+    "lastmod": "2026-10-15T21:56:30.376Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/stJSNLUzUbZy": {
     "in_app": false,
     "last_date": "2026-11-22",
@@ -3551,10 +5063,34 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/tFdfNrtOmbZz": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-15T21:24:03.121Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/tH2lFGCv3zr6": {
     "in_app": false,
     "last_date": "2026-12-25",
     "lastmod": "2026-11-13T20:23:50.900Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/tHr0kZG3B5V3": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-11-02T21:13:54.567Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/tMqvdMXGFhum": {
+    "in_app": false,
+    "last_date": "2026-12-19",
+    "lastmod": "2026-10-28T21:47:00.294Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -3583,12 +5119,28 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/tY80sdSOSrtX": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-10-29T22:26:18.220Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/tYwC3U14H9Vo": {
     "in_app": false,
     "last_date": "2027-01-03",
     "lastmod": "2026-11-13T21:29:51.863Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/txFQ6wjbUFv1": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-10-26T20:30:58.037Z",
+    "mdp": true,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/tzwtqia5Rbra": {
@@ -3604,6 +5156,14 @@
     "last_date": "2026-12-04",
     "lastmod": "2026-11-30T14:51:34.739Z",
     "mdp": true,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/u1WP6J8tDQYJ": {
+    "in_app": false,
+    "last_date": "2026-11-15",
+    "lastmod": "2026-11-02T20:29:12.972Z",
+    "mdp": false,
     "past": true,
     "pointer": true
   },
@@ -3627,6 +5187,22 @@
     "in_app": false,
     "last_date": "2026-12-08",
     "lastmod": "2026-12-05T22:49:47.706Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/uDu6ECr4JLbY": {
+    "in_app": false,
+    "last_date": "2026-12-27",
+    "lastmod": "2026-10-28T21:57:45.685Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/uEpwGeOnSiAB": {
+    "in_app": false,
+    "last_date": "2026-12-20",
+    "lastmod": "2026-10-17T20:07:36.178Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -3695,6 +5271,22 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/uyDJGZEwhvyU": {
+    "in_app": false,
+    "last_date": "2027-01-03",
+    "lastmod": "2026-09-30T11:31:11.525Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/v4xwWgYkFTPy": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-26T22:17:45.634Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/v7TEtFsAFISi": {
     "in_app": false,
     "last_date": "2026-11-28",
@@ -3703,12 +5295,28 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/v96QBFmg9dOw": {
+    "in_app": false,
+    "last_date": "2026-12-25",
+    "lastmod": "2026-12-12T22:21:50.681Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/v9UXS2dAeVi9": {
     "in_app": false,
     "last_date": "2026-12-05",
     "lastmod": "2026-11-30T15:23:12.896Z",
     "mdp": false,
     "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/vEpBNlIfIcaY": {
+    "in_app": false,
+    "last_date": "2027-01-10",
+    "lastmod": "2026-10-03T22:28:19.170Z",
+    "mdp": false,
+    "past": false,
     "pointer": true
   },
   "https://getdogma.app/web/event/vFZGvkahuJ1Z": {
@@ -3757,6 +5365,22 @@
     "lastmod": "2026-11-24T22:07:01.478Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/vx41efkZyg9G": {
+    "in_app": false,
+    "last_date": "2026-12-07",
+    "lastmod": "2026-09-30T11:30:57.613Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/vyecJBUBrelu": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-10-03T15:01:14.173Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/w2wCo1Lsmier": {
@@ -3831,6 +5455,14 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/wmncK0hW42eW": {
+    "in_app": false,
+    "last_date": "2026-12-18",
+    "lastmod": "2026-10-11T15:02:23.279Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/wmnfkFQUbqDQ": {
     "in_app": true,
     "last_date": "2026-11-22",
@@ -3868,6 +5500,14 @@
     "last_date": "2027-01-01",
     "lastmod": "2026-11-26T20:16:46.317Z",
     "mdp": true,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/x1wH3DeMM71h": {
+    "in_app": false,
+    "last_date": "2026-12-25",
+    "lastmod": "2026-12-12T22:16:35.219Z",
+    "mdp": false,
     "past": false,
     "pointer": true
   },
@@ -3911,12 +5551,28 @@
     "past": false,
     "pointer": true
   },
+  "https://getdogma.app/web/event/xKfMNQ4dp27J": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-09-30T11:31:09.133Z",
+    "mdp": true,
+    "past": false,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/xax8WAAo4xh0": {
     "in_app": false,
     "last_date": "2026-12-13",
     "lastmod": "2026-11-18T21:26:56.489Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/xbVxbJukRSBj": {
+    "in_app": false,
+    "last_date": "2026-12-04",
+    "lastmod": "2026-09-30T11:30:51.491Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/xcjXOsyUJyBq": {
@@ -3933,6 +5589,22 @@
     "lastmod": "2026-11-18T14:22:32.736Z",
     "mdp": false,
     "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/xgt7jHiIwPRm": {
+    "in_app": false,
+    "last_date": "2026-11-29",
+    "lastmod": "2026-10-28T00:24:47.602Z",
+    "mdp": true,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/y6ANmGozANiS": {
+    "in_app": false,
+    "last_date": "2026-11-28",
+    "lastmod": "2026-09-30T11:30:45.740Z",
+    "mdp": false,
+    "past": true,
     "pointer": true
   },
   "https://getdogma.app/web/event/yDukoAqhvnHh": {
@@ -3975,10 +5647,26 @@
     "past": true,
     "pointer": true
   },
+  "https://getdogma.app/web/event/ygxUekSir4jD": {
+    "in_app": false,
+    "last_date": "2026-11-22",
+    "lastmod": "2026-10-03T19:32:05.793Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
   "https://getdogma.app/web/event/yv3WXESDJ83f": {
     "in_app": false,
     "last_date": "2026-12-20",
     "lastmod": "2026-11-25T14:41:46.624Z",
+    "mdp": false,
+    "past": false,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/yzQPWNxgt8Rq": {
+    "in_app": false,
+    "last_date": "2027-01-01",
+    "lastmod": "2026-10-17T20:18:38.950Z",
     "mdp": false,
     "past": false,
     "pointer": true
@@ -4019,6 +5707,22 @@
     "in_app": false,
     "last_date": "2026-11-22",
     "lastmod": "2026-11-04T20:08:02.683Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/zHnrpKaxiqw7": {
+    "in_app": false,
+    "last_date": "2026-11-14",
+    "lastmod": "2026-10-15T20:56:09.070Z",
+    "mdp": false,
+    "past": true,
+    "pointer": true
+  },
+  "https://getdogma.app/web/event/zRMsE45Xfx95": {
+    "in_app": false,
+    "last_date": "2026-12-07",
+    "lastmod": "2026-10-28T01:07:19.226Z",
     "mdp": false,
     "past": true,
     "pointer": true

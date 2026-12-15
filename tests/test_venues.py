@@ -165,7 +165,8 @@ class TestResolve:
 
     def test_ola5_new_venues_resolve(self):
         expected_ids = {
-            "La Caseta": "la-caseta",
+            # "La Caseta" is not here: the two Alfar spellings are one room
+            # (see TestVenueSpellingClassB.test_la_caseta_is_the_la_carpa_room).
             "Cars & Coffee Mar del Plata": "cars-coffee-mdp",
             "Smith": "smith",
             "Espacio Fortunato": "espacio-fortunato",
@@ -203,11 +204,13 @@ class TestResolve:
     def test_ola5_address_shaped_branches_stay_apart(self):
         # Same brand, different address: the registry must not fold the
         # Chapadmalal branch into the Playa Grande one, nor Baum's
-        # Av. Constitución branch into Baum Playa Grande.
+        # Av. Constitución branch into Baum Playa Grande. La Caseta used to be
+        # a third example, but it is not a branch of a brand: it is the Alfar
+        # beach bar that runs the La Carpa tent, and one show was sold under
+        # both strings (see TestVenueSpellingClassB).
         assert resolve("El Calamar Loco Chapadmalal")[0] != resolve("El Calamar Loco PG")[0]
         assert resolve("El Calamar Loco Chapadmalal")[0] != resolve("Calamar Loco PG")[0]
         assert resolve("Baum Cervecería")[0] != resolve("Baum Playa Grande")[0]
-        assert resolve("La Caseta")[0] != resolve("La Carpa")[0]
 
     def test_ola5_unresolved_categories_stay_unresolved(self):
         # Production company, city/zone strings, bare routes and a missing
@@ -459,6 +462,134 @@ class TestRemainingVenueRows:
             "casinos-de-la-provincia",
             "Casinos de la Provincia",
         )
+
+
+class TestVenueSpellingClassB:
+    """S2-B: one room, several published spellings.
+
+    Each string below is the exact venue field of a snapshot row
+    (`data/events_normalized.json`) whose show was published twice because the
+    registry knew only the other spelling. A spelling enters the registry only
+    when the corpus proves the two strings are one room — the same address, the
+    room named inside the other string, or one show sold under both. What the
+    corpus cannot prove stays unresolved and the dedupe identity edge covers
+    that pair instead.
+    """
+
+    def test_the_roxy_center_of_art_is_the_radio_city_complex(self):
+        # ElevenFlow sells DM Experience (05/01 21:30, $39550) at "Teatro Roxy
+        # – Centro de Arte, San Luis 1750"; the municipal agenda lists the same
+        # row at the complex, San Luis 1752, and Ticketek's page slug for the
+        # show names the venue "radio-city-roxy-melany". The registry already
+        # holds Roxy and Radio City as one room; the outside spelling was
+        # missing.
+        expected = ("radio-city", "Centro de Arte Radio City - Roxy - Melany")
+        assert resolve("Teatro Roxy – Centro de Arte") == expected
+        assert venues.resolve_event(
+            title="DM Experience",
+            venue_name="Teatro Roxy – Centro de Arte",
+            venue_raw="Teatro Roxy – Centro de Arte, San Luis 1750",
+        ) == expected
+
+    def test_gap_architects_is_the_gap_venue(self):
+        # Municipal "Ratones Paranoicos" (16/01 21:00, $50000) at "GAP, Av.
+        # Constitución 5780"; Qué Hacemos republishes the same show at "GAP
+        # arquitectos, Alvarado 3087". The registry had no GAP at all, so the
+        # entry is new and carries the venue's own address.
+        assert resolve("GAP") == ("gap", "GAP")
+        assert resolve("GAP arquitectos") == ("gap", "GAP")
+        assert venues.resolve_event(
+            title="Ratones Paranoicos",
+            venue_name="GAP arquitectos",
+            venue_raw="GAP arquitectos, Alvarado 3087",
+        ) == ("gap", "GAP")
+
+    def test_balneario_11_is_samsara_beach(self):
+        # Same convention as "Playas Alfar - Balneario 6 - Mute" and
+        # "Playas Alfar - Balneario 10 - La Carpa": the municipal agenda names
+        # the beach strip and the room. The row's own string already carries
+        # "Samsara Beach", so the alias only adds the beach number.
+        expected = ("samsara-beach", "Samsara Beach")
+        assert resolve("Playas Alfar - Balneario 11 - Samsara Beach") == expected
+        assert venues.resolve_event(
+            title="Samsara Christmas Edition",
+            venue_name="Playas Alfar - Balneario 11 - Samsara Beach",
+            venue_raw=(
+                "Playas Alfar - Balneario 11 - Samsara Beach,"
+                " Paseo Costanero Sur Presidente Illia 1"
+            ),
+        ) == expected
+
+    def test_horizonte_club_de_playa_is_umanos_beach(self):
+        # The municipal agenda lists its UMN Electronik nights at "Playas Alfar
+        # - Balneario 1 - Horizonte Club de Playa" (08/01, 15/01 and 29/01,
+        # 23:00) while Venti sells the same UMN Electronik nights at UMANO, and
+        # Venti publishes "UMANO X NOMADE | summer opening" with the venue
+        # field "Horizonte Club de Playa". One beach club, two names.
+        expected = ("umano", "UMANO")
+        assert resolve("Horizonte Club de Playa") == expected
+        assert resolve("Playas Alfar - Balneario 1 - Horizonte Club de Playa") == expected
+        assert venues.resolve_event(
+            title="Avenue Festival",
+            venue_name="Playas Alfar - Balneario 1 - Horizonte Club de Playa",
+            venue_raw=(
+                "Playas Alfar - Balneario 1 - Horizonte Club de Playa,"
+                " Paseo Costanero Sur Presidente Illia"
+            ),
+        ) == expected
+
+    def test_casa_del_mar_publishes_the_house_and_its_old_salon(self):
+        # Both rows of the Saoko post-toast party (25/12 00:30) carry Scaglia
+        # 5400: Venti "Casa del Mar - Villa García Uriburu" and the municipal
+        # "Casa del Mar. Villa García Uriburu - Salón de la Casa Antigua".
+        expected = ("casa-del-mar", "Casa del Mar")
+        assert resolve("Casa del Mar - Villa García Uriburu") == expected
+        assert resolve(
+            "Casa del Mar. Villa García Uriburu - Salón de la Casa Antigua"
+        ) == expected
+        assert venues.resolve_event(
+            title="Saoko Fiesta Post Brindis",
+            venue_name="Casa del Mar. Villa García Uriburu - Salón de la Casa Antigua",
+            venue_raw=(
+                "Casa del Mar. Villa García Uriburu - Salón de la Casa Antigua,"
+                " Scaglia 5400"
+            ),
+        ) == expected
+
+    def test_la_caseta_is_the_la_carpa_room(self):
+        # Passline sells each Alfar party on two pages: the long page titles
+        # the room "| Mar Del Plata - La Carpa |" and carries the venue field
+        # "La Caseta", Qué Hacemos republishes it as "… en La Caseta", and the
+        # flashpass rows of the same parties (White Out, VIBRATE) say "La
+        # Caseta" where the passline rows say "LA CARPA". La Caseta is the
+        # beach bar and La Carpa the tent it runs, so the party happens at one
+        # destination: no party is sold at La Caseta that La Carpa does not
+        # also list on the same night.
+        expected = ("la-carpa", "La Carpa")
+        assert resolve("La Caseta") == expected
+        assert resolve(
+            "La Caseta, RP11, Mar del Plata, Provincia de Buenos Aires, Argentina"
+        ) == expected
+        assert resolve("La Caseta, RP11 4774") == expected
+        assert not any(venue["id"] == "la-caseta" for venue in all_venues())
+
+    def test_a_zone_and_a_room_stay_different_venues(self):
+        # Fiestom Festival 20/12 is one show sold under two strings, but "Faro
+        # Norte" is the zone (Sánchez de Bustamante 3460) and the
+        # microdestilería a room in it (Av. de los Trabajadores 5420). Two
+        # addresses: an alias would be a lie, so the rows stay two venues and
+        # the dedupe identity edge joins the show.
+        assert resolve("Faro Norte") is None
+        assert resolve("Microdestileria Restinga Gin - Faro Norte") == (
+            "microdestileria-restinga-gin",
+            "Microdestileria Restinga Gin - Faro Norte",
+        )
+
+    def test_an_unproven_beach_spelling_stays_unresolved(self):
+        # Qué Hacemos and Dogma name the 26/12 summer opening "Balneario
+        # Horizonte Del Sol"; the corpus never ties that string to a registered
+        # room, so it is not aliased on a guess.
+        assert resolve("Balneario Horizonte Del Sol") is None
 
 
 class TestVenueAddress:
