@@ -1,7 +1,8 @@
 """Tests for the static site generator: windows, merge rule, prices, build.
 
-The integration test builds from the committed data/ snapshot (pipeline run
-2026-10-13) with --today 2026-10-14, so the expected counts are fixed.
+The integration tests build from the frozen corpus in tests/fixtures/snapshot
+(pipeline run 2026-12-13) at ANCHOR, so the expected counts and dates are
+fixed: nothing here depends on the unversioned data/ directory.
 """
 
 import inspect
@@ -21,37 +22,21 @@ from lib.social_posts import verdict_key
 
 import build_site
 
+from tests.snapshot_fixture import ANCHOR, REAL_DATA_DIR, snapshot_data
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DATA_DIR = REPO_ROOT / "data"
-
-
-def _anchor_today() -> date:
-    """The next Thursday with events, so the weekend layout assertions hold.
-
-    The snapshot is refreshed from live sources, so a hardcoded date goes
-    stale within days. Anchoring on a Thursday keeps the "Finde" view at four
-    day tabs no matter which corpus is committed.
-    """
-    today = date.today()
-    try:
-        events, _, _ = build_site.collect_site_events(DATA_DIR, today)
-    except Exception:  # missing or unreadable snapshot
-        return today
-    for value in sorted({day for event in events for day in event["dates"]}):
-        candidate = date.fromisoformat(value)
-        if candidate >= today and candidate.weekday() == 3:
-            return candidate
-    return today
+# The build's whole input: the frozen corpus plus the two tracked registries.
+# Only the real-row guard below reads the pipeline's own output.
+DATA_DIR = snapshot_data()
+REAL_SNAPSHOT = REAL_DATA_DIR / "events_deduped.json"
 
 
 SNAPSHOT_TODAY = date(2026, 10, 14)
-# Integration builds use the committed snapshot, anchored on a real Thursday.
-BUILD_TODAY = _anchor_today()
-# The ficha asserted by the ticket-link test is the 2026-11-20 AN ESPIL show,
-# so both build dates are pinned inside that event's lifetime: BUILD_TODAY
-# follows the calendar and drops the row once the show has passed, which made
-# that test fail for a reason unrelated to the link.
-TICKET_TODAYS = (date(2026, 11, 10), date(2026, 11, 20))
+BUILD_TODAY = ANCHOR
+# The ticket-link test pins two build dates inside the real show's run: the
+# frozen corpus lists MAR DEL ENCIENDE RECARGADO from 2027-01-21 to
+# 2027-02-18, so the anchor and its first function both keep the row.
+TICKET_TODAYS = (ANCHOR, date(2027, 1, 21))
 JSON_LD_RE = re.compile(r'<script type="application/ld\+json">\s*(.*?)\s*</script>', re.DOTALL)
 DATA_RE = re.compile(r'<script id="events-data" type="application/json">(.*?)</script>', re.DOTALL)
 COLON_PROGRAM_URL = "https://www.mardelplata.gob.ar/colonprogramacion"
@@ -229,13 +214,15 @@ class TestBuildHorizon:
         assert not build_site.in_build_horizon([], SNAPSHOT_TODAY)
 
     def test_build_drops_the_events_beyond_the_horizon(self, tmp_path):
-        # 2029-01-29 (municipal) and 2029-09-12 (punto) are far past ±12 months.
+        # 2029-01-29 (municipal) and 2031-09-19 (Cual Pinta) are far past ±12
+        # months from the pinned build date.
         today = date(2026, 11, 21)
         stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=today)
         html = (tmp_path / "index.html").read_text(encoding="utf-8")
         assert "Recital de Violin" not in html
         assert "2029-01-29" not in html
-        assert "Los Tabaleros" not in html
+        assert "Tu Ruta - Show en Vivo" not in html
+        assert "2031-09-19" not in html
         events, _, _ = build_site.collect_site_events(DATA_DIR, today)
         assert len(events) == stats["upcoming"]
 
@@ -1291,16 +1278,23 @@ class TestDeterministicBuild:
         assert ids
         assert len(set(ids)) == len(ids)
 
+    @pytest.mark.skipif(
+        not REAL_SNAPSHOT.exists(),
+        reason="data/ is pipeline output, not versioned: the real-row guard needs a local run",
+    )
     def test_snapshot_has_no_duplicate_rows(self):
-        """S4(b): the verifier's site-row invariant over the committed snapshot.
+        """S4(b): the verifier's site-row invariant over the real pipeline output.
 
         Same check the offline verifier runs (`duplicates.site_rows`), so the
-        committed data is held to the rule the build would fail on; the
-        assertion lists every pair it finds.
+        run that is on disk is held to the rule the build would fail on; the
+        assertion lists every pair it finds. The build date is the day the run
+        finished, which is inside the corpus by construction.
         """
         from verify import duplicates as verify_duplicates
 
-        findings = verify_duplicates.site_row_findings(DATA_DIR, BUILD_TODAY)
+        last_run = json.loads((REAL_DATA_DIR / "last_run.json").read_text(encoding="utf-8"))
+        today = date.fromisoformat(last_run["finished_at"][:10])
+        findings = verify_duplicates.site_row_findings(REAL_DATA_DIR, today)
         pairs = [
             (
                 finding.evidence["a"]["title"],
@@ -1332,13 +1326,17 @@ class TestDeterministicBuild:
         assert f"Actualizado {build_site.format_updated(last_run)}" in html
 
     def test_past_event_is_dropped(self, tmp_path):
+        # 2026-12-11, two days before the anchor: the corpus lists it, the
+        # build must not.
         _, html = self.build(tmp_path)
-        assert "Que Viva España" not in html
+        assert "19º Encuentro Internacional de Coros Mardelcanto 2026" not in html
 
     def test_singles_from_normalized_are_included(self, tmp_path):
         # The deduped file only exports clusters; singles must come from normalized.
+        # "Gente de mi País" is a municipal single on the anchor night, so it is
+        # not a cluster member and only events_normalized.json can carry it.
         _, html = self.build(tmp_path)
-        assert "19º Encuentro Internacional de Coros Mardelcanto 2026" in html
+        assert "Gente de mi País" in html
 
     @pytest.mark.parametrize("today", TICKET_TODAYS)
     def test_known_ticket_url_is_linked(self, tmp_path, today):
@@ -2593,7 +2591,7 @@ class TestTicketOnlyFilter:
         assert 'Sala: todas' in bar
 
 
-RAIL_TODAY = date(2026, 11, 28)  # A Saturday: the weekend window is 28-29.
+RAIL_TODAY = ANCHOR  # The frozen run's own Sunday: the weekend window is that day.
 
 
 def rail_event(day, index=1, today=RAIL_TODAY, **overrides):
@@ -2632,7 +2630,7 @@ def grandes_event(day, index=1, **overrides):
 class TestMarDeNocheT3:
     """S4: one featured event at a time, with a flyer and a blurred backdrop."""
 
-    TODAY = date(2026, 11, 28)
+    TODAY = ANCHOR
 
     def build(self, tmp_path):
         stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=self.TODAY)
@@ -2702,7 +2700,7 @@ class TestMarDeNocheT3:
 
     def test_hero_falls_back_to_a_typographic_poster_and_gradient(self):
         event = build_site.merge_members(
-            [make_member("articket", occurrences=["2026-11-28"], date_start="2026-11-28")],
+            [make_member("articket", occurrences=["2026-12-13"], date_start="2026-12-13")],
             empty_index(),
             self.TODAY,
         )
@@ -2734,21 +2732,21 @@ class TestMarDeNocheT3:
             "articket",
             ticket_url="https://articket.com.ar/AN-ESPIL/",
             seller="Articket",
-            occurrences=["2026-11-28"],
-            date_start="2026-11-28",
+            occurrences=["2026-12-13"],
+            date_start="2026-12-13",
         )
         event = build_site.merge_members([member], empty_index(), self.TODAY)
         html = build_site.render_featured_slide(event)
         assert 'class="slide__meta"' in html
-        assert "Sábado 28 de noviembre" in html
+        assert "Domingo 13 de diciembre" in html
         assert "21:00" in html
         assert "Club TRI" in html
         assert "Venta en Articket" in html
-        assert "Sábado 28 de noviembre" in build_site.render_featured([event])
+        assert "Domingo 13 de diciembre" in build_site.render_featured([event])
 
     def test_single_featured_event_has_no_controls(self):
         event = build_site.merge_members(
-            [make_member("articket", occurrences=["2026-11-28"], date_start="2026-11-28")],
+            [make_member("articket", occurrences=["2026-12-13"], date_start="2026-12-13")],
             empty_index(),
             self.TODAY,
         )
@@ -2778,49 +2776,49 @@ class TestMarDeNocheT4:
         return html.split(f'id="{rail_id}"', 1)[1].split("</section>", 1)[0]
 
     def test_noche_lists_todays_events(self):
-        events = [rail_event("2026-11-28", index) for index in range(1, 4)]
-        events.append(rail_event("2026-11-29", 9))
+        events = [rail_event("2026-12-13", index) for index in range(1, 4)]
+        events.append(rail_event("2026-12-14", 9))
         noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
         assert noche["title"] == "Esta noche"
         assert len(noche["events"]) == 3
-        assert {event["dates"][0] for event in noche["events"]} == {"2026-11-28"}
-        assert noche["filter"] == {"view": "2026-11-28"}
+        assert {event["dates"][0] for event in noche["events"]} == {"2026-12-13"}
+        assert noche["filter"] == {"view": "2026-12-13"}
 
     def test_noche_falls_back_to_the_next_day_with_events(self):
-        events = [rail_event("2026-11-30", index) for index in range(1, 4)]
+        events = [rail_event("2026-12-15", index) for index in range(1, 4)]
         noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
-        assert noche["title"] == "Lunes 30"
-        assert {event["dates"][0] for event in noche["events"]} == {"2026-11-30"}
-        assert noche["filter"] == {"view": "2026-11-30"}
+        assert noche["title"] == "Martes 15"
+        assert {event["dates"][0] for event in noche["events"]} == {"2026-12-15"}
+        assert noche["filter"] == {"view": "2026-12-15"}
 
     def test_noche_calls_tomorrow_manana(self):
-        events = [rail_event("2026-11-29", index) for index in range(1, 4)]
+        events = [rail_event("2026-12-14", index) for index in range(1, 4)]
         noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
         assert noche["title"] == "Mañana"
 
     def test_rails_key_each_event_by_its_agenda_row_date(self):
-        # Its row sits under Tuesday 1, so a Saturday 5 rail must not show it:
+        # Its row sits under Monday 14, so a Saturday 19 rail must not show it:
         # "Ver todos" on that day would hide it.
         later_session = rail_event(
-            "2026-12-01", 9, occurrences=["2026-12-01", "2026-12-05"]
+            "2026-12-14", 9, occurrences=["2026-12-14", "2026-12-19"]
         )
-        saturday = rail_event("2026-12-05", 1)
+        saturday = rail_event("2026-12-19", 1)
         picked = build_site.rail_sessions(
-            [later_session, saturday], date(2026, 12, 4), date(2026, 12, 6)
+            [later_session, saturday], date(2026, 12, 18), date(2026, 12, 20)
         )
         assert picked == [saturday]
         assert build_site.rail_sessions(
-            [later_session], date(2026, 12, 1), date(2026, 12, 1)
+            [later_session], date(2026, 12, 14), date(2026, 12, 14)
         ) == [later_session]
 
     def test_only_two_intent_rails_are_built(self):
         # S1: "Este finde" repeated the agenda's default view and the venue
         # rail was arbitrary; both are gone. S6: Gratis left the portada.
-        tonight = [rail_event("2026-11-28", index) for index in range(1, 4)]
-        free = [rail_event("2026-12-02", index, is_free=True) for index in range(4, 7)]
+        tonight = [rail_event("2026-12-13", index) for index in range(1, 4)]
+        free = [rail_event("2026-12-16", index, is_free=True) for index in range(4, 7)]
         season = [
             grandes_event(day, index)
-            for index, day in enumerate(("2026-12-12", "2026-12-19", "2026-12-26"), start=7)
+            for index, day in enumerate(("2026-12-19", "2026-12-26", "2027-01-02"), start=7)
         ]
         rails = build_site.select_rails(tonight + free + season, self.TODAY)
         assert [rail["id"] for rail in rails] == ["r-noche", "r-grandes"]
@@ -2828,12 +2826,12 @@ class TestMarDeNocheT4:
             assert not hasattr(build_site, name)
 
     def test_a_rail_with_fewer_than_three_events_is_hidden(self):
-        events = [rail_event("2026-11-28", index) for index in range(1, 3)]
+        events = [rail_event("2026-12-13", index) for index in range(1, 3)]
         assert build_site.select_rails(events, self.TODAY) == []
         assert build_site.render_rails([]) == ""
 
     def test_a_rail_is_capped_at_twelve_cards(self):
-        events = [rail_event("2026-11-28", index) for index in range(1, 16)]
+        events = [rail_event("2026-12-13", index) for index in range(1, 16)]
         noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
         assert len(noche["events"]) == build_site.RAIL_LIMIT == 12
         html = build_site.render_rail(noche)
@@ -3050,7 +3048,7 @@ class TestMarDeNocheT7:
     the flow).
     """
 
-    TODAY = date(2026, 11, 28)
+    TODAY = ANCHOR
 
     def build(self, tmp_path):
         stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=self.TODAY)
@@ -3150,14 +3148,14 @@ class TestMarDeNocheT7:
     def test_grandes_ver_todos_asks_for_big_from_the_first_date(self):
         events = [
             grandes_event(day, index)
-            for index, day in enumerate(("2026-12-05", "2026-12-12", "2026-12-19"), start=1)
+            for index, day in enumerate(("2026-12-19", "2026-12-26", "2027-01-02"), start=1)
         ]
         grandes = next(
             rail for rail in build_site.select_rails(events, self.TODAY) if rail["id"] == "r-grandes"
         )
-        assert grandes["filter"] == {"view": "from:2026-12-05", "big": True}
+        assert grandes["filter"] == {"view": "from:2026-12-19", "big": True}
         html = build_site.render_rail(grandes)
-        assert 'data-rail-view="from:2026-12-05"' in html
+        assert 'data-rail-view="from:2026-12-19"' in html
         assert 'data-rail-big="1"' in html
         # The flyer and ticket conditions the Verano rail asked for are gone.
         assert 'data-rail-flyer="1"' not in html

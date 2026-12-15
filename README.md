@@ -27,7 +27,7 @@ Pipeline local que extrae eventos musicales reales de Mar del Plata desde 16 fue
 
 ## Corrida diaria
 
-`scripts/daily.sh` corre el pipeline desde la raíz del repo y agrega la salida a `logs/daily.log` (crea `logs/` si falta). Sale con el código del pipeline: `0` cuando escribió el snapshot —aunque ninguna fuente se haya refrescado y todo venga de los últimos datos buenos (`[stale]` en el log, `stale_sources` en `data/last_run.json`)— y `1` cuando no hay nada publicable o cuando un `normalize()` falla, porque eso es un bug de parser y no una caída de red. La evidencia de cada fuente caída queda en `data/raw/<fuente>.error.json`. Si el run no tiene los crudos previos (el directorio `data/raw/` no se versiona, así que un checkout de CI arranca vacío), la fuente atrasada conserva los eventos que ya publicó el snapshot `data/events_normalized.json`.
+`scripts/daily.sh` corre el pipeline desde la raíz del repo y agrega la salida a `logs/daily.log` (crea `logs/` si falta). Sale con el código del pipeline: `0` cuando escribió el snapshot —aunque ninguna fuente se haya refrescado y todo venga de los últimos datos buenos (`[stale]` en el log, `stale_sources` en `data/last_run.json`)— y `1` cuando no hay nada publicable o cuando un `normalize()` falla, porque eso es un bug de parser y no una caída de red. La evidencia de cada fuente caída queda en `data/raw/<fuente>.error.json`. Los datos previos tampoco se versionan: son los que dejó la corrida anterior, en local en el mismo `data/` y en CI en su caché. Si el run no tiene los crudos previos, la fuente atrasada conserva los eventos que publicó esa corrida anterior (`data/events_normalized.json`).
 
 El schedule no se instala solo; ejemplos:
 
@@ -67,9 +67,11 @@ La página es una sola vista «Mar de noche»: rieles de intención arriba y la 
 
 `verify/` audita la fidelidad de lo publicado —precio, fecha y link de compra— contra el payload de origen, y busca duplicados que el dedupe dejó pasar, tanto entre eventos como entre las filas ya fusionadas del sitio. Es de solo lectura: nunca escribe `data/` ni `site/`.
 
+Los snapshots son salida del pipeline y no se versionan, así que `python -m verify` necesita una corrida previa —local o restaurada de la caché de CI—: sin `data/events_normalized.json` corta con `verify: missing file`.
+
 ```bash
 .venv/bin/python -m verify                # suite offline: snapshot + rebuild + duplicados
-.venv/bin/python -m verify snapshot       # invariantes del snapshot versionado
+.venv/bin/python -m verify snapshot       # invariantes del snapshot de la última corrida
 .venv/bin/python -m verify rebuild        # re-deriva desde data/raw/ (si existe)
 .venv/bin/python -m verify duplicates     # pares que quedaron fuera de todo cluster
 .venv/bin/python -m verify links          # red: estado HTTP de cada link
@@ -99,7 +101,9 @@ Límites conocidas:
 `.github/workflows/deploy.yml` publica el sitio en GitHub Pages:
 
 - Se dispara con cada push a `main`, a mano (`workflow_dispatch`) y todos los días a las 08:00 de Mar del Plata (`0 11 * * *` en UTC).
-- Corre el pipeline con `continue-on-error: true`: si una fuente falla, el runner reutiliza sus últimos datos crudos buenos (`data/raw/<fuente>.json`), la marca como `stale` en `data/last_run.json` y publica igual el resto; `continue-on-error` cubre la caída total, que sale `1` y deja el snapshot versionado intacto.
+- Restaura y guarda la caché del pipeline (`data/raw/`, `data/dogma_index.json`, `data/events_normalized.json`, `data/events_deduped.json` y `data/last_run.json`): como los snapshots no se versionan, la caché es el respaldo de la corrida anterior para las fuentes caídas, el guard de achicamiento y el índice incremental de Dogma.
+- Corre el pipeline con `continue-on-error: true`: si una fuente falla, el runner reutiliza sus últimos datos crudos buenos (`data/raw/<fuente>.json`), la marca como `stale` en `data/last_run.json` y publica igual el resto. Una caída total sale `1` y no pisa la caché de la corrida anterior cuando no hay caché restaurada; con caché caliente repone los datos de la corrida anterior y sale `0` (un éxito degradado, a propósito: una fuente muerta no debe vaciar el sitio publicado).
+- Solo si el paso del pipeline terminó en `success` **y** escribió `data/events_normalized.json` corren el build y el deploy; cualquier otra corrida deja intacto el deploy anterior. El test del archivo solo no alcanzaría: con caché caliente el snapshot de la corrida anterior ya está en `data/` antes de arrancar, así que un pipeline fallido (bug de parser, error de normalize, sin outputs) publicaría datos viejos como si fueran de hoy.
 - Genera `site/` con `build_site.py`, lo sube con `actions/upload-pages-artifact` y el job `deploy` lo publica con `actions/deploy-pages` en el environment `github-pages`.
 - URL: <https://martinrdilo.github.io/cartelera-mdp/> — requiere Pages con source "GitHub Actions" en Settings → Pages (una sola vez).
 
@@ -120,7 +124,7 @@ Límites conocidas:
 | `collectors/elevenflow.py` | Agenda de Eleven Flow: listado server-rendered (53 shows) + `MusicEvent` JSON-LD en la ficha; descarta `endDate` anterior al inicio. |
 | `collectors/passline.py` | Vendedor Passline: el listado y las páginas de productora están detrás de Queue-it, así que rastrea fichas de evento. Semillas: venues MDP curados (Roomie, Zwan, Jones, La Caseta, Villa Victoria) y los links de Passline de eventos futuros del snapshot anterior; desde cada ficha de Mar del Plata sigue los «otros eventos de la productora» (hasta `MAX_DETAILS` fichas por corrida) y descarta las de otra ciudad por la línea de región («Buenos Aires, MAR DEL PLATA»). Fechas en español y precio es-AR desde la tabla de tickets. |
 | `collectors/flashpass.py` | Vendedor Flashpass: enumera `sitemap.xml` (fichas `/eventos/`, primero las que dicen `mar-del-plata`, hasta `MAX_DETAILS`), lee el JSON-LD `Event` (precio `AggregateOffer.lowPrice`) y `eventData.event` (`starts_at` UTC → hora de Buenos Aires) y filtra Mar del Plata por coordenadas (incluye Chapadmalal). |
-| `collectors/dogma.py` | Dogma (`getdogma.app`) como **puntero**: no vende, así que no es fuente visible. Enumera `sitemap/events.xml`, lee cada ficha y se queda con los eventos de Mar del Plata que traen `ticketsUrl` a un vendedor real (Passline, Venti, Bombo): el `ticket_url` del evento es ese link y el vendedor sale del host. Índice incremental en `data/dogma_index.json` (fichas vistas, `lastmod`, si son MDP y si tienen puntero) para no repetir 718 fichas en cada corrida. |
+| `collectors/dogma.py` | Dogma (`getdogma.app`) como **puntero**: no vende, así que no es fuente visible. Enumera `sitemap/events.xml`, lee cada ficha y se queda con los eventos de Mar del Plata que traen `ticketsUrl` a un vendedor real (Passline, Venti, Bombo): el `ticket_url` del evento es ese link y el vendedor sale del host. Índice incremental en `data/dogma_index.json` (fichas vistas, `lastmod`, si son MDP y si tienen puntero) para no repetir 718 fichas en cada corrida; es caché pura, no se versiona y CI la conserva entre corridas. |
 | `collectors/quehacemos.py` | Metabuscador Qué Hacemos: ventanas de 4 días sobre la API abierta (`province=Buenos Aires`), filtro de ciudad en cliente, split recursivo si una ventana toca el tope de 1000 y filtro music-first por `event_type` + whitelist de vendedores para `otro`. |
 | `collectors/fanz.py` | Plataforma Fanz (white-label): inventario completo del tenant en `__NEXT_DATA__`, fechas UTC → ART y precio desde el JSON-LD de la ficha. Dos tenants: Chauvin y CCAVE (la plataforma es de Chauvin; el vendedor es el del tenant). |
 | `lib/schema.py` | `Event`: esquema normalizado único (fuente, título, lugar, fechas ISO, `occurrences`, hora, precio, link de compra, etc.). |
@@ -135,14 +139,14 @@ Límites conocidas:
 | `verify/` | Verificador de solo lectura: invariantes del snapshot, re-derivación desde `data/raw/`, duplicados no detectados (eventos y filas del sitio) y chequeos de red opt-in. |
 | `site_assets/` | Fuente del CSS (tema único «Mar de noche»), el JS (barra fija de filtros con desplegables de mes, sala y tipo, hoja inferior en el celular, búsqueda, hero, rieles, detalle, compartir) y el favicon; `build_site.py` los copia a `site/`. |
 | `.github/workflows/deploy.yml` | Deploy diario del sitio a GitHub Pages (pipeline best-effort + build + Pages). |
-| `tests/` | Pytest: venues, fechas, ocurrencias, municipal, dedupe, runner y sitio. |
+| `tests/` | Pytest: venues, fechas, ocurrencias, municipal, dedupe, runner y sitio. Los tests del sitio construyen desde el corpus congelado en `tests/fixtures/snapshot/`, no desde `data/`. |
 
 Cada collector expone `collect() -> list[dict]` (crudo) y `normalize(records) -> list[Event]`, y declara sus fuentes en `SOURCE` (o `SOURCES`, como MuchTicket). Si `collect()` falla, el runner reutiliza `data/raw/<fuente>.json`, la marca `stale` y publica el resto; si `normalize()` falla (bug de parser) o no queda ninguna fuente con datos, aborta sin pisar los outputs y sale `1`.
 
 ## Notas
 
 - Solo lectura sobre sitios externos; UA `cartelera-mdp-pipeline/0.2 (local research)` y ~1 req/s.
-- `.venv/`, `data/raw/` y `logs/` no se versionan; los JSON normalizados/dedupeados y `data/last_run.json` sí, como evidencia.
+- `.venv/`, `data/raw/` y `logs/` no se versionan. Los snapshots que escribe el pipeline (`data/events_normalized.json`, `data/events_deduped.json`, `data/last_run.json` y `data/dogma_index.json`) tampoco: son salida de la corrida y en CI viven en la caché. Sí se versionan el registro curado `data/venues.json` y `data/social_post_checks.json`, que commitea CI.
 - **Dedupe:** un cluster por venue canónico + intersección de fechas + slug o título (fuzzy, contención de tokens, prefijo de artista, permutación del billing, serie con formato/sala y crédito «por <artista>»); una fila de descubrimiento que solo trae el nombre del artista se une al único evento de la sala y fecha cuando ese evento tiene una ficha real y los horarios no se contradicen. El sitio aplica además un guard final: mismo venue + título normalizado + fecha compartida nunca se renderiza dos veces.
 - **Fuentes de la ola 1:** Venti, Ticketek y Bombo (Punto MDP salió en 2026-11-30: bloqueó el acceso y el sitio dejó de estar disponible). **Ola 2:** Auditorium, Teatro Colón y TuEntrada. **Ola 3:** Cual Pinta, Eleven Flow y Passline. **Ola 4:** Qué Hacemos y Chauvin (Fanz). **Ola 5:** CCAVE, segundo tenant de Fanz (su boletería propia, no la de Chauvin). Plateanet sigue fuera de alcance directo (Incapsula/hCaptcha): su inventario entra por los links de Cual Pinta, Eleven Flow y Qué Hacemos, que es la única vía abierta observada a sus fichas.
 - **Competidores:** Cual Pinta, Eleven Flow y Qué Hacemos (`AGGREGATOR_SOURCES` en `lib/sources.py`, junto con la precedencia de campos y las etiquetas de fuente) son agendas competidoras. Siguen alimentando el descubrimiento y los datos del evento (y el link de compra externo al que apuntan), pero nunca aparecen como «Fuente» en el sitio: ni linkeadas ni nombradas. Para medir cuánto dependemos de ellas, `.venv/bin/python scripts/aggregator_coverage.py` agrupa por host de compra los eventos que solo llegan por un competidor; «collector propio: sí» indica que ya scrapeamos esa boletera y el evento se escapó (listado incompleto o dedupe), «no» es candidata a collector directo.

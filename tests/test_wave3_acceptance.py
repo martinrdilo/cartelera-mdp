@@ -1,17 +1,15 @@
-"""Wave-3 acceptance probes: snapshot, festival guard, venue joins and site."""
+"""Wave-3 acceptance probes: frozen snapshot, festival guard, venue joins and site."""
 
 import collections
 import json
 import re
-from datetime import date
-from pathlib import Path
 
 import build_site
 import run_pipeline
 from collectors import cualpinta, elevenflow, passline
+from tests.snapshot_fixture import ANCHOR, snapshot_data
 
-ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "data"
+DATA = snapshot_data()
 
 
 def load(name):
@@ -117,7 +115,7 @@ def test_wave3_sources_join_with_shared_sessions():
 
 
 def test_site_has_no_duplicate_triples_and_new_labels(tmp_path):
-    stats = build_site.build(data_dir=DATA, out_dir=tmp_path, today=date(2026, 11, 18))
+    stats = build_site.build(data_dir=DATA, out_dir=tmp_path, today=ANCHOR)
     # Counts depend on the snapshot; the duplicate-free invariant below is the
     # real regression guard.
     assert stats["upcoming"] > 0

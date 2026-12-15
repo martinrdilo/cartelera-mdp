@@ -46,13 +46,63 @@ jobs:
           pip install playwright
           python -m playwright install --with-deps chromium
 
-      # The committed snapshot carries no post links (the repo keeps data/ as
-      # the deploy left it), so the check needs a real collect first. A source
-      # being down must not skip the check: the pipeline keeps the previous
-      # snapshot in that case.
+      # The pipeline's outputs left git, so a runner starts with nothing here.
+      # The cache carries the previous run's raw dumps, snapshot, counters and
+      # Dogma index, the same prefix the deploy restores: a down source falls
+      # back to its last good data instead of dropping out of the agenda.
+      - name: Restore the previous pipeline data
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+            data/dogma_index.json
+            data/events_normalized.json
+            data/events_deduped.json
+            data/last_run.json
+          key: pipeline-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pipeline-data-
+
+      # The restored snapshot is the previous run's output, so the check still
+      # needs a real collect first: only a fresh collect carries this morning's
+      # post links. A source being down must not skip the check: the pipeline
+      # keeps the previous snapshot in that case. A total outage with a cold
+      # cache exits 1 with no outputs; on a warm cache it republishes the
+      # restored data instead, a degraded success that exits 0.
       - name: Run pipeline
+        id: pipeline
         run: python run_pipeline.py
         continue-on-error: true
+
+      # Only a run that succeeded AND produced a snapshot is worth the next
+      # run's restore: on a failed run the file test alone would pass against
+      # the snapshot the restore step already put in data/. A shell test, not
+      # hashFiles, so an entry in .gitignore (the snapshot is untracked now) can
+      # never make the guard read as "no data". Entries are immutable per key,
+      # so this never races the deploy run that restores the same prefix.
+      - name: Did the pipeline produce data?
+        id: pipeline-data
+        env:
+          PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
+        run: |
+          if [ "$PIPELINE_OUTCOME" = "success" ] && [ -s data/events_normalized.json ]; then
+            echo "has_data=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_data=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save the pipeline data
+        if: steps.pipeline-data.outputs.has_data == 'true'
+        # The cache is a convenience: a failed write must not stop publishing.
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/raw
+            data/dogma_index.json
+            data/events_normalized.json
+            data/events_deduped.json
+            data/last_run.json
+          key: pipeline-data-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Posts in this run
         run: |

@@ -22,6 +22,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      has_data: ${{ steps.pipeline-data.outputs.has_data }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -34,26 +36,86 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      # The pipeline's outputs left git, so a runner starts with nothing. The
+      # cache carries the previous run's raw dumps, snapshot, counters and
+      # Dogma index: a down source still falls back to its last good data, the
+      # shrink guard compares against the previous run and Dogma keeps its
+      # incremental index. Each run saves its own key, so entries are immutable
+      # and concurrent runs (the 10:10 social check warms the same prefix)
+      # cannot corrupt each other; the prefix restores the most recent one.
+      - name: Restore the previous pipeline data
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/raw
+            data/dogma_index.json
+            data/events_normalized.json
+            data/events_deduped.json
+            data/last_run.json
+          key: pipeline-data-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pipeline-data-
+
       # Best effort: a down source reuses its last good raw data and is flagged
-      # stale in data/last_run.json, so the other sources still publish. The
-      # runner exits 1 only on a total outage, which keeps the committed data.
+      # stale in data/last_run.json, so the other sources still publish. A total
+      # outage with a cold cache exits 1 with no outputs; on a warm cache it
+      # republishes the restored data instead, a degraded success that exits 0
+      # and publishes on purpose: a dead source must never empty the live site.
       - name: Run pipeline
+        id: pipeline
         run: python run_pipeline.py
         continue-on-error: true
 
+      # The guard: this run succeeded AND wrote a non-empty snapshot. Both
+      # halves are needed. A parser bug or a normalize error exits 1 without
+      # writing outputs, and the restore step already put the previous run's
+      # snapshot in data/, so on a warm cache the file test alone would publish
+      # that stale file and save it again as this run's entry. A shell test, not
+      # hashFiles, so an entry in .gitignore (the snapshot is untracked now) can
+      # never make the guard read as "no data".
+      - name: Did the pipeline produce data?
+        id: pipeline-data
+        env:
+          PIPELINE_OUTCOME: ${{ steps.pipeline.outcome }}
+        run: |
+          if [ "$PIPELINE_OUTCOME" = "success" ] && [ -s data/events_normalized.json ]; then
+            echo "has_data=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_data=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Only a run that produced a snapshot is worth the next run's restore.
+      - name: Save the pipeline data
+        if: steps.pipeline-data.outputs.has_data == 'true'
+        # The cache is a convenience: a failed write must not stop publishing.
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/raw
+            data/dogma_index.json
+            data/events_normalized.json
+            data/events_deduped.json
+            data/last_run.json
+          key: pipeline-data-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Build site
+        if: steps.pipeline-data.outputs.has_data == 'true'
         run: python build_site.py
 
       - name: Configure Pages
         uses: actions/configure-pages@v6
 
       - name: Upload artifact
+        if: steps.pipeline-data.outputs.has_data == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
   deploy:
     needs: build
+    # A run that published nothing must not replace the live site with an empty
+    # one: skipping leaves the previous Pages deployment intact.
+    if: needs.build.outputs.has_data == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

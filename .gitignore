@@ -6,3 +6,7 @@ data/raw/
 logs/
 site/
 .playwright-mcp/
+data/events_normalized.json
+data/events_deduped.json
+data/last_run.json
+data/dogma_index.json

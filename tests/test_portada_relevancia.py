@@ -7,8 +7,11 @@ import re
 from datetime import date
 
 import build_site
+from tests.snapshot_fixture import ANCHOR
 from tests.test_build_site import DATA_DIR, make_member
 
+# The unit fixtures below pick a Monday so the weekend window is fixed; the
+# tests that build the frozen corpus use its ANCHOR instead.
 TODAY = date(2026, 11, 30)  # A Monday: the weekend window is Dec 3-6.
 
 REGISTRY = [
@@ -293,7 +296,7 @@ class TestEditorial:
         for name in ("events_normalized.json", "events_deduped.json", "venues.json", "last_run.json"):
             (data / name).write_bytes((DATA_DIR / name).read_bytes())
         (data / "editorial.json").write_text(json.dumps(editorial), encoding="utf-8")
-        stats = build_site.build(data_dir=data, out_dir=tmp_path / "site", today=TODAY)
+        stats = build_site.build(data_dir=data, out_dir=tmp_path / "site", today=ANCHOR)
         return stats, (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
 
     def test_pin_and_hide_reach_the_rendered_page(self, tmp_path):
@@ -302,7 +305,7 @@ class TestEditorial:
         rail = html[html.index('id="r-grandes"'):html.index('id="agenda"')]
         hidden = re.search(r'data-event-id="([^"]+)"', featured).group(1)
         hidden_card = re.search(r'data-rail-card data-id="([^"]+)"', rail).group(1)
-        events, _registry, _run = build_site.collect_site_events(DATA_DIR, TODAY)
+        events, _registry, _run = build_site.collect_site_events(DATA_DIR, ANCHOR)
         top_before = html[: html.index('id="agenda"')]
         pinned = next(
             event["slug"]
@@ -332,5 +335,5 @@ class TestEditorial:
         (data / "editorial.json").write_text(
             json.dumps({"pin": ["no-existe-2026-12-01"], "hide": []}), encoding="utf-8"
         )
-        stats = build_site.build(data_dir=data, out_dir=tmp_path / "site", today=TODAY)
+        stats = build_site.build(data_dir=data, out_dir=tmp_path / "site", today=ANCHOR)
         assert stats["editorial_unmatched"] == ["no-existe-2026-12-01"]
