@@ -10,7 +10,7 @@ import pytest
 import build_site
 from lib.dedupe import cluster_events
 from lib.schema import Event
-from tests.test_build_site import BUILD_TODAY, DATA_DIR, DATA_RE, make_member
+from tests.test_build_site import BUILD_TODAY, DATA_DIR, DATA_RE, SNAPSHOT_TODAY, make_member
 from tests.test_portada_relevancia import TODAY, event
 
 TYPE_LABELS = ("Música", "Teatro", "Humor", "Danza", "Infantil")
@@ -207,9 +207,12 @@ class TestTypePickerMarkup:
         labels = re.findall(r'data-label="([^"]+)"', html)
         assert labels == ["Música", "Danza", "Infantil"]
 
-    def test_no_typed_event_renders_no_picker(self):
+    def test_no_typed_event_or_only_one_type_renders_no_picker(self):
         assert build_site.type_options([{"type": None}]) == []
         assert build_site.render_type_picker([]) == ""
+        single = build_site.type_options([{"type": "musica"}])
+        assert single == [("Música", "musica", 1)]
+        assert build_site.render_type_picker(single) == ""
 
 
 class TestTypeInTheBuiltSite:
@@ -222,7 +225,7 @@ class TestTypeInTheBuiltSite:
     def test_every_payload_entry_carries_a_type(self, tmp_path):
         _, _, payload = self.build(tmp_path)
         assert payload["events"]
-        assert all("type" in entry for entry in payload["events"])
+        assert all(entry["type"] == "musica" for entry in payload["events"])
 
     def test_every_row_publishes_its_type(self, tmp_path):
         _, html, payload = self.build(tmp_path)
@@ -234,12 +237,32 @@ class TestTypeInTheBuiltSite:
             assert found, f"row {event_id} has no data-type"
             assert found.group(1) == (kinds[event_id] or "")
 
-    def test_the_snapshot_classifies_some_shows(self, tmp_path):
+    def test_the_snapshot_publishes_only_music(self, tmp_path):
         _, _, payload = self.build(tmp_path)
-        assert {entry["type"] for entry in payload["events"] if entry["type"]}
+        assert {entry["type"] for entry in payload["events"]} == {"musica"}
 
-    def test_the_type_picker_lists_each_type_with_events_and_its_count(self, tmp_path):
+    def test_the_built_site_omits_the_type_selector_with_a_single_type(self, tmp_path):
         _, html, payload = self.build(tmp_path)
+        assert {entry["type"] for entry in payload["events"]} == {"musica"}
+        assert 'id="type-trigger"' not in html
+        assert 'id="type-pop"' not in html
+        assert 'id="sheet-type"' not in html
+        assert "Todos los tipos" not in html
+
+    def render_types(self, kinds):
+        events = []
+        for index, kind in enumerate(kinds, start=1):
+            item = build_site.merge_members(
+                [make_member("articket", source_event_id=f"articket-{index}", title=f"Show {index}")],
+                build_site.venue_index([]),
+                SNAPSHOT_TODAY,
+            )
+            item["type"] = kind
+            events.append(item)
+        return build_site.render_index(events, {}, SNAPSHOT_TODAY)
+
+    def test_the_type_picker_lists_each_type_with_events_and_its_count(self):
+        html = self.render_types(("musica", "musica", "teatro"))
         picker = html.split('id="type-pop"', 1)[1].split("</div>", 1)[0]
         assert 'id="type-trigger"' in html
         assert '<span id="type-label" data-type-label>Tipo: todos</span>' in html
@@ -248,20 +271,19 @@ class TestTypeInTheBuiltSite:
             r'aria-pressed="false"><span class="sala-option__name">[^<]+</span><em>(\d+)</em>',
             picker,
         )
-        expected = {}
-        for entry in payload["events"]:
-            if entry["type"]:
-                expected[entry["type"]] = expected.get(entry["type"], 0) + 1
-        assert {kind: int(count) for kind, _label, count in options} == expected
+        assert options == [
+            ("musica", "Música", "2"),
+            ("teatro", "Teatro", "1"),
+        ]
         labels = [label for _kind, label, _count in options]
         assert labels == [label for label in TYPE_LABELS if label in labels]
-        for kind in {"musica", "teatro", "humor", "danza", "infantil"} - set(expected):
+        for kind in {"humor", "danza", "infantil"}:
             assert f'data-type="{kind}"' not in picker
 
-    def test_the_phone_sheet_carries_the_type_select(self, tmp_path):
-        _, html, payload = self.build(tmp_path)
+    def test_the_phone_sheet_carries_the_type_select(self):
+        html = self.render_types(("musica", "teatro"))
         sheet = html.split('id="filter-sheet"', 1)[1]
         assert 'id="sheet-type"' in sheet
         assert "Todos los tipos" in sheet
-        for kind in {entry["type"] for entry in payload["events"] if entry["type"]}:
-            assert f'<option value="{kind}">' in sheet
+        assert '<option value="musica">Música (1)</option>' in sheet
+        assert '<option value="teatro">Teatro (1)</option>' in sheet

@@ -282,13 +282,19 @@ class TestEditorial:
         assert [item["slug"] for item in picked] == [other["slug"]]
 
     def test_a_missing_file_means_no_editorial(self, tmp_path):
-        assert build_site.load_editorial(tmp_path) == {"pin": [], "hide": []}
+        assert build_site.EMPTY_EDITORIAL == {"pin": [], "hide": [], "exclude": []}
+        assert build_site.load_editorial(tmp_path) == {"pin": [], "hide": [], "exclude": []}
 
     def test_the_file_is_read_from_the_data_dir(self, tmp_path):
         (tmp_path / "editorial.json").write_text(
-            json.dumps({"pin": ["a"], "hide": ["b", "c"]}), encoding="utf-8"
+            json.dumps({"pin": ["a"], "hide": ["b", "c"], "exclude": ["d"]}),
+            encoding="utf-8",
         )
-        assert build_site.load_editorial(tmp_path) == {"pin": ["a"], "hide": ["b", "c"]}
+        assert build_site.load_editorial(tmp_path) == {
+            "pin": ["a"],
+            "hide": ["b", "c"],
+            "exclude": ["d"],
+        }
 
     def build_with(self, tmp_path, editorial):
         data = tmp_path / "data"

@@ -75,6 +75,17 @@ def empty_index():
     return build_site.venue_index([])
 
 
+def published_catalog(data_dir, today):
+    """The frozen catalog as build publishes it (no Teatro-category rows)."""
+    events, registry, last_run = build_site.collect_site_events(data_dir, today)
+    events = [
+        event
+        for event in events
+        if build_site.CATEGORY_TYPES.get(build_site.normalize_key(event.get("category"))) != "teatro"
+    ]
+    return events, registry, last_run
+
+
 class TestWeekendWindow:
     """Thursday..Sunday of the current week, or of the next one before Thursday."""
 
@@ -223,7 +234,7 @@ class TestBuildHorizon:
         assert "2029-01-29" not in html
         assert "Tu Ruta - Show en Vivo" not in html
         assert "2031-09-19" not in html
-        events, _, _ = build_site.collect_site_events(DATA_DIR, today)
+        events, _, _ = published_catalog(DATA_DIR, today)
         assert len(events) == stats["upcoming"]
 
     def test_near_events_survive_the_horizon(self):
@@ -1399,6 +1410,117 @@ class TestDeterministicBuild:
         assert first["location"]["name"]
 
 
+class TestMusicOnlyCatalog:
+    """S1/S2: only music is published, curated via editorial and source category."""
+
+    def build(self, tmp_path, editorial=None, today=BUILD_TODAY):
+        data = DATA_DIR
+        if editorial is not None:
+            data = tmp_path / "data"
+            data.mkdir()
+            for source in DATA_DIR.iterdir():
+                if source.is_file():
+                    (data / source.name).write_bytes(source.read_bytes())
+            (data / "editorial.json").write_text(json.dumps(editorial), encoding="utf-8")
+        out = tmp_path / "site"
+        stats = build_site.build(data_dir=data, out_dir=out, today=today)
+        html = (out / "index.html").read_text(encoding="utf-8")
+        payload = json.loads(DATA_RE.search(html).group(1))
+        return stats, html, payload
+
+    def test_editorial_exclude_removes_the_event_from_every_surface(self, tmp_path):
+        baseline_stats, baseline_html, baseline_payload = self.build(tmp_path)
+        weekend = baseline_payload["windows"]["weekend"]
+        chosen = next(
+            event
+            for event in baseline_payload["events"]
+            if weekend["start"] <= event["dates"][0] <= weekend["end"]
+            and all(other["title"] != event["title"] or other["id"] == event["id"] for other in baseline_payload["events"])
+            and all(event["title"] not in other["title"] or other["id"] == event["id"] for other in baseline_payload["events"])
+            and all(event["id"] not in other["id"] or other["id"] == event["id"] for other in baseline_payload["events"])
+        )
+        slug, title = chosen["id"], chosen["title"]
+        assert f'data-id="{slug}"' in baseline_html
+
+        stats, html, payload = self.build(
+            tmp_path, editorial={"pin": [], "hide": [], "exclude": [slug]}
+        )
+        assert slug not in {event["id"] for event in payload["events"]}
+        assert slug not in html
+        assert title not in html and html_escape(title) not in html
+        assert stats["editorial_unmatched"] == []
+        assert stats["upcoming"] == baseline_stats["upcoming"] - 1
+        assert stats["weekend"] == baseline_stats["weekend"] - 1
+        day = chosen["dates"][0]
+        before_days = {iso: rows for iso, _, rows in day_groups(baseline_html)}
+        after_days = {iso: rows for iso, _, rows in day_groups(html)}
+        assert after_days.get(day, 0) == before_days[day] - 1
+
+    def test_category_teatro_events_are_excluded_automatically(self, tmp_path):
+        before, _, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
+        teatro = [
+            event
+            for event in before
+            if build_site.CATEGORY_TYPES.get(build_site.normalize_key(event.get("category"))) == "teatro"
+        ]
+        assert teatro
+        teatro_slugs = {event["slug"] for event in teatro}
+        mislabeled = next(
+            event
+            for event in before
+            if build_site.show_type(event) == "teatro" and event["slug"] not in teatro_slugs
+        )
+        _stats, html, payload = self.build(tmp_path)
+        ids = {event["id"] for event in payload["events"]}
+        for event in teatro:
+            assert event["slug"] not in ids
+            assert event["slug"] not in html
+        assert mislabeled["slug"] in ids
+        assert f'data-id="{mislabeled["slug"]}"' in html
+
+    def test_built_catalog_is_music_only(self, tmp_path):
+        before, _, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
+        assert {event.get("type") for event in before} - {"musica"}
+        stats, html, payload = self.build(tmp_path)
+        assert payload["events"]
+        assert {event["type"] for event in payload["events"]} == {"musica"}
+        rows = re.findall(r'<article class="row" ([^>]*)>', html)
+        assert len(rows) == stats["upcoming"]
+        assert all('data-type="musica"' in attrs for attrs in rows)
+
+    def test_type_selector_is_rendered_only_with_more_than_one_type(self):
+        music = build_site.merge_members(
+            [make_member("articket", title="Recital de jazz")],
+            empty_index(),
+            SNAPSHOT_TODAY,
+        )
+        theatre = build_site.merge_members(
+            [make_member("articket", title="Obra de teatro", source_event_id="articket-2")],
+            empty_index(),
+            SNAPSHOT_TODAY,
+        )
+        music["type"] = "musica"
+        theatre["type"] = "teatro"
+        single = build_site.render_index([music], {}, SNAPSHOT_TODAY)
+        assert 'id="type-trigger"' not in single
+        assert 'id="type-pop"' not in single
+        assert 'id="sheet-type"' not in single
+        multiple = build_site.render_index([music, theatre], {}, SNAPSHOT_TODAY)
+        assert 'id="type-trigger"' in multiple
+        assert 'id="type-pop"' in multiple
+        assert 'id="sheet-type"' in multiple
+        assert 'data-type="musica"' in multiple
+        assert 'data-type="teatro"' in multiple
+        assert '<option value="musica">Música (1)</option>' in multiple
+        assert '<option value="teatro">Teatro (1)</option>' in multiple
+
+    def test_editorial_unmatched_reports_missing_exclude_slug(self, tmp_path):
+        stats, _, _ = self.build(
+            tmp_path, editorial={"pin": [], "hide": [], "exclude": ["no-existe-2026-12-01"]}
+        )
+        assert stats["editorial_unmatched"] == ["no-existe-2026-12-01"]
+
+
 class TestRedesignMarkup:
     """Agenda, day navigation, themes and the expandable detail row."""
 
@@ -1654,7 +1776,7 @@ class TestRedesignMarkup:
 
     def test_intro_stats_are_the_real_catalog(self, tmp_path):
         stats, html, _, _, _ = self.build(tmp_path)
-        events, registry, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
+        events, registry, _ = published_catalog(DATA_DIR, BUILD_TODAY)
         intro = html.split('class="intro"', 1)[1].split("</section>", 1)[0]
         assert build_site.format_weekend_kicker(BUILD_TODAY) in intro
         assert re.search(r"<h1[^>]*>.*<em>Mar del Plata</em>", intro, re.DOTALL)
@@ -1722,7 +1844,7 @@ class TestRedesignMarkup:
 
     def test_sala_dropdown_lists_every_registered_venue_by_count(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        events, registry, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
+        events, registry, _ = published_catalog(DATA_DIR, BUILD_TODAY)
         expected = build_site.venue_options(events, registry)
         assert 'id="sala-drawer"' not in html
         assert 'id="sala-toggle"' not in html
@@ -1739,7 +1861,7 @@ class TestRedesignMarkup:
 
     def test_intro_venue_stat_uses_the_registered_catalog(self, tmp_path):
         stats, html, _, _, _ = self.build(tmp_path)
-        events, registry, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
+        events, registry, _ = published_catalog(DATA_DIR, BUILD_TODAY)
         assert stats["venues"] == len(build_site.venue_options(events, registry))
         assert f'<li><b>{stats["venues"]}</b><span>salas</span></li>' in html
 
@@ -3134,7 +3256,7 @@ class TestMarDeNocheT7:
 
     def test_every_agenda_row_publishes_its_big_flag(self, tmp_path):
         _, html, _, _, _ = self.build(tmp_path)
-        events, _, _ = build_site.collect_site_events(DATA_DIR, self.TODAY)
+        events, _, _ = published_catalog(DATA_DIR, self.TODAY)
         cutoffs = build_site.price_cutoffs(events)
         is_big = {event["slug"]: build_site.is_big(event, cutoffs) for event in events}
         rows = re.findall(r'<article class="row" data-row data-id="([^"]+)"([^>]*)>', html)

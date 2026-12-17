@@ -471,27 +471,34 @@ const salaOptions = [
 documentStub.queries[".sala-option[data-venue]"] = salaOptions;
 
 /* S4/L6: the «Tipo» picker shares the sala option look but not its dataset:
-   one option per show type present in the agenda. */
-const typeLabel = makeElement("span");
-typeLabel.textContent = "Tipo: todos";
-const typeTrigger = makeElement("button", {}, {
-  id: "type-trigger",
-  "aria-controls": "type-pop",
-  "aria-expanded": "false",
-  "aria-pressed": "false",
-});
-typeTrigger.key = "type-trigger";
-typeTrigger.appendChild(typeLabel);
-nodes["type-trigger"] = typeTrigger;
-nodes["type-label"] = typeLabel;
-const typePop = makeElement("div", {}, { id: "type-pop" });
-typePop.hidden = true;
-nodes["type-pop"] = typePop;
-const typeOptions = [
-  makeElement("button", { type: "musica", label: "Música" }),
-  makeElement("button", { type: "teatro", label: "Teatro" }),
-];
-documentStub.queries[".sala-option[data-type]"] = typeOptions;
+   one option per show type present in the agenda. The music-only catalog
+   omits it entirely, so the no-type fixture checks app.js tolerates absence. */
+let typeLabel = null;
+let typeTrigger = null;
+let typePop = null;
+let typeOptions = [];
+if (flags.indexOf("no-type") === -1) {
+  typeLabel = makeElement("span");
+  typeLabel.textContent = "Tipo: todos";
+  typeTrigger = makeElement("button", {}, {
+    id: "type-trigger",
+    "aria-controls": "type-pop",
+    "aria-expanded": "false",
+    "aria-pressed": "false",
+  });
+  typeTrigger.key = "type-trigger";
+  typeTrigger.appendChild(typeLabel);
+  nodes["type-trigger"] = typeTrigger;
+  nodes["type-label"] = typeLabel;
+  typePop = makeElement("div", {}, { id: "type-pop" });
+  typePop.hidden = true;
+  nodes["type-pop"] = typePop;
+  typeOptions = [
+    makeElement("button", { type: "musica", label: "Música" }),
+    makeElement("button", { type: "teatro", label: "Teatro" }),
+  ];
+  documentStub.queries[".sala-option[data-type]"] = typeOptions;
+}
 
 /* S4: the intro shortcuts land on the agenda already filtered. */
 const shortcutWeekend = makeElement("a", { shortcut: "weekend" }, { href: "#agenda" });
@@ -522,8 +529,11 @@ const sheetTicket = makeElement("button", {}, { id: "sheet-ticket" });
 nodes["sheet-ticket"] = sheetTicket;
 const sheetSala = makeElement("select", {}, { id: "sheet-sala" });
 nodes["sheet-sala"] = sheetSala;
-const sheetType = makeElement("select", {}, { id: "sheet-type" });
-nodes["sheet-type"] = sheetType;
+let sheetType = null;
+if (flags.indexOf("no-type") === -1) {
+  sheetType = makeElement("select", {}, { id: "sheet-type" });
+  nodes["sheet-type"] = sheetType;
+}
 const sheetApply = makeElement("button", {}, { id: "sheet-apply" });
 sheetApply.textContent = "Ver 3 eventos";
 nodes["sheet-apply"] = sheetApply;
@@ -847,13 +857,13 @@ process.stdout.write(JSON.stringify({
     options_hidden: salaOptions.map(function (option) { return option.hidden; }),
     empty_hidden: venueEmpty.hidden,
   },
-  type: {
+  type: typeTrigger ? {
     label: typeLabel.textContent,
     pressed: typeTrigger.attributes["aria-pressed"],
     expanded: typeTrigger.attributes["aria-expanded"],
     hidden: typePop.hidden,
     options: typeOptions.map(function (option) { return option.attributes["aria-pressed"]; }),
-  },
+  } : null,
   sheet: {
     hidden: sheet.hidden,
     scrim_hidden: sheetScrim.hidden,
@@ -864,7 +874,7 @@ process.stdout.write(JSON.stringify({
     free_pressed: sheetFree.attributes["aria-pressed"],
     ticket_pressed: sheetTicket.attributes["aria-pressed"],
     venue: sheetSala.value,
-    type: sheetType.value,
+    type: sheetType ? sheetType.value : null,
   },
   scrolls: scrolls,
   focused: focused,
@@ -901,7 +911,7 @@ function thumbState() {
 """
 
 
-def run_app(with_filter, clicks=(), big=False, rails=False, carousel=False, reduce_motion=False, thumbs=False):
+def run_app(with_filter, clicks=(), big=False, rails=False, carousel=False, reduce_motion=False, thumbs=False, no_type=False):
     """Run `app.js` under Node; return the page state it leaves behind.
 
     `clicks` holds click targets or step dicts (search, agenda-search,
@@ -915,6 +925,7 @@ def run_app(with_filter, clicks=(), big=False, rails=False, carousel=False, redu
         ("carousel", carousel),
         ("reduce", reduce_motion),
         ("thumbs", thumbs),
+        ("no-type", no_type),
     ):
         if enabled:
             mode += "+" + flag
@@ -1259,6 +1270,20 @@ class TestAgendaFilterControls:
     def test_clear_filters_appears_as_soon_as_a_day_tab_changes(self):
         page = run_app(with_filter=True, clicks=["2026-11-21"])
         assert page["clear_hidden"] is False
+
+
+class TestPageWithoutTypeControls:
+    """S2: a music-only catalog omits the type picker; app.js still runs."""
+
+    def test_init_and_a_filter_work_without_the_type_controls(self):
+        page = run_app(with_filter=True, no_type=True)
+        assert page["init_error"] is None
+        assert page["type"] is None
+        assert page["sheet"]["type"] is None
+        assert page["count"] == "2 eventos"
+        clicked = run_app(with_filter=True, no_type=True, clicks=["free"])
+        assert clicked["clicks"][0]["error"] is None
+        assert clicked["rows_hidden"] == {"ticket": True, "free": False, "plain": True}
 
 
 class TestTypeFilterControls:

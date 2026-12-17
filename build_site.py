@@ -1598,12 +1598,13 @@ def render_sala_picker(venues: list[tuple[str, str, int]]) -> str:
 def render_type_picker(types: list[tuple[str, str, int]]) -> str:
     """The "Tipo: todos" dropdown: one of the five show types, or none.
 
-    One choice, like the sala picker, but the options are the types present in
-    the agenda with their counts: a type with no events never appears, so the
-    control can never lead to an empty agenda by itself. Picking the active
-    option again clears it.
+    Only rendered when the catalog has two or more types: with a single type
+    there is nothing to narrow. One choice, like the sala picker, and the
+    options are the types present in the agenda with their counts: a type with
+    no events never appears, so the control can never lead to an empty agenda
+    by itself. Picking the active option again clears it.
     """
-    if not types:
+    if len(types) < 2:
         return ""
     options = "".join(
         f'<li><button type="button" class="sala-option" data-type="{esc(kind)}" '
@@ -1711,7 +1712,7 @@ def render_filter_sheet(events: list[dict], venues: list[tuple[str, str, int]]) 
         options.append(f'<option value="{esc(venue_id)}">{esc(name)} ({count})</option>')
     types = type_options(events)
     type_select = ""
-    if types:
+    if len(types) >= 2:
         type_choices = ['<option value="">Todos los tipos</option>']
         type_choices += [
             f'<option value="{esc(kind)}">{esc(label)} ({count})</option>'
@@ -1874,16 +1875,19 @@ def is_big(event: dict, cutoffs: tuple[float, ...]) -> bool:
     )
 
 
-EMPTY_EDITORIAL = {"pin": [], "hide": []}
+EMPTY_EDITORIAL = {"pin": [], "hide": [], "exclude": []}
 
 
 def load_editorial(data_dir: Path) -> dict:
-    """Manual overrides from data/editorial.json: slugs to pin or hide."""
+    """Manual overrides from data/editorial.json: slugs to pin, hide or exclude."""
     path = data_dir / "editorial.json"
     if not path.exists():
-        return {"pin": [], "hide": []}
+        return {"pin": [], "hide": [], "exclude": []}
     raw = load_json(path)
-    return {key: [str(slug) for slug in raw.get(key) or []] for key in ("pin", "hide")}
+    return {
+        key: [str(slug) for slug in raw.get(key) or []]
+        for key in ("pin", "hide", "exclude")
+    }
 
 
 def _relevance_key(cutoffs: tuple[float, ...]):
@@ -2745,7 +2749,22 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
     events, registry, last_run = collect_site_events(data_dir, today)
     editorial = load_editorial(data_dir)
     slugs = {event["slug"] for event in events}
-    unmatched = [slug for key in ("pin", "hide") for slug in editorial[key] if slug not in slugs]
+    unmatched = [
+        slug for key in ("pin", "hide", "exclude") for slug in editorial[key] if slug not in slugs
+    ]
+    # S1: curated exclusions and the source's Teatro category keep non-music out
+    # of every surface; titles are never consulted (mislabeled music stays).
+    excluded = set(editorial["exclude"])
+    events = [
+        event
+        for event in events
+        if event["slug"] not in excluded
+        and CATEGORY_TYPES.get(normalize_key(event.get("category"))) != "teatro"
+    ]
+    # S2: the published catalog is music only, so every row and payload entry
+    # names that one type instead of a stale empty/Teatro/Danza classification.
+    for event in events:
+        event["type"] = "musica"
     weekend_count = sum(1 for event in events if matches_window(event["dates"], "weekend", today))
 
     out_dir.mkdir(parents=True, exist_ok=True)
