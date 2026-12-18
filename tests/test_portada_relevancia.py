@@ -282,18 +282,35 @@ class TestEditorial:
         assert [item["slug"] for item in picked] == [other["slug"]]
 
     def test_a_missing_file_means_no_editorial(self, tmp_path):
-        assert build_site.EMPTY_EDITORIAL == {"pin": [], "hide": [], "exclude": []}
-        assert build_site.load_editorial(tmp_path) == {"pin": [], "hide": [], "exclude": []}
+        expected = {
+            "pin": [],
+            "hide": [],
+            "exclude": [],
+            "music": [],
+            "excludeTitles": [],
+        }
+        assert build_site.EMPTY_EDITORIAL == expected
+        assert build_site.load_editorial(tmp_path) == expected
 
     def test_the_file_is_read_from_the_data_dir(self, tmp_path):
         (tmp_path / "editorial.json").write_text(
-            json.dumps({"pin": ["a"], "hide": ["b", "c"], "exclude": ["d"]}),
+            json.dumps(
+                {
+                    "pin": ["a"],
+                    "hide": ["b", "c"],
+                    "exclude": ["d"],
+                    "music": ["e"],
+                    "excludeTitles": ["f"],
+                }
+            ),
             encoding="utf-8",
         )
         assert build_site.load_editorial(tmp_path) == {
             "pin": ["a"],
             "hide": ["b", "c"],
             "exclude": ["d"],
+            "music": ["e"],
+            "excludeTitles": ["f"],
         }
 
     def build_with(self, tmp_path, editorial):
@@ -312,6 +329,12 @@ class TestEditorial:
         hidden = re.search(r'data-event-id="([^"]+)"', featured).group(1)
         hidden_card = re.search(r'data-rail-card data-id="([^"]+)"', rail).group(1)
         events, _registry, _run = build_site.collect_site_events(DATA_DIR, ANCHOR)
+        events = [
+            event
+            for event in events
+            if event.get("type") not in build_site.NON_MUSIC_TYPES
+            and build_site.CATEGORY_TYPES.get(build_site.normalize_key(event.get("category"))) != "teatro"
+        ]
         top_before = html[: html.index('id="agenda"')]
         pinned = next(
             event["slug"]

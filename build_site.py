@@ -665,6 +665,7 @@ TYPE_LABELS = (
     ("danza", "Danza"),
     ("infantil", "Infantil"),
 )
+NON_MUSIC_TYPES = {"teatro", "humor", "danza", "infantil"}
 # Title keywords, checked in this order: the most specific family wins
 # ("obra para niños" is infantil, not teatro). Whole words over normalize_key,
 # so "Improvisación" is not humor and "Familiaridad" is not infantil.
@@ -1875,19 +1876,30 @@ def is_big(event: dict, cutoffs: tuple[float, ...]) -> bool:
     )
 
 
-EMPTY_EDITORIAL = {"pin": [], "hide": [], "exclude": []}
+EDITORIAL_KEYS = ("pin", "hide", "exclude", "music", "excludeTitles")
+EMPTY_EDITORIAL = {key: [] for key in EDITORIAL_KEYS}
 
 
 def load_editorial(data_dir: Path) -> dict:
-    """Manual overrides from data/editorial.json: slugs to pin, hide or exclude."""
+    """Manual editorial lists from data/editorial.json.
+
+    `pin`, `hide` and `exclude` curate slugs; `music` rescues reviewed music
+    from the automatic non-music filter, and `excludeTitles` excludes shows by
+    normalized title phrase even when their slug or date changes.
+    """
     path = data_dir / "editorial.json"
     if not path.exists():
-        return {"pin": [], "hide": [], "exclude": []}
+        return {key: [] for key in EDITORIAL_KEYS}
     raw = load_json(path)
     return {
-        key: [str(slug) for slug in raw.get(key) or []]
-        for key in ("pin", "hide", "exclude")
+        key: [str(value) for value in raw.get(key) or []]
+        for key in EDITORIAL_KEYS
     }
+
+
+def _title_key(event: dict) -> str:
+    """Normalized display + raw title for editorial phrase matching."""
+    return normalize_key(f"{event.get('display_title') or ''} {event.get('title') or ''}")
 
 
 def _relevance_key(cutoffs: tuple[float, ...]):
@@ -2750,16 +2762,34 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
     editorial = load_editorial(data_dir)
     slugs = {event["slug"] for event in events}
     unmatched = [
-        slug for key in ("pin", "hide", "exclude") for slug in editorial[key] if slug not in slugs
+        slug
+        for key in ("pin", "hide", "exclude", "music")
+        for slug in editorial[key]
+        if slug not in slugs
     ]
-    # S1: curated exclusions and the source's Teatro category keep non-music out
-    # of every surface; titles are never consulted (mislabeled music stays).
+    title_keys = [_title_key(event) for event in events]
+    patterns = [normalize_key(pattern) for pattern in editorial["excludeTitles"]]
+    for raw_pattern, pattern in zip(editorial["excludeTitles"], patterns):
+        if not pattern or not any(pattern in key for key in title_keys):
+            unmatched.append(raw_pattern)
+    # S1: curated exclusions, title patterns and the automatic non-music type
+    # (title keywords or source Teatro category) keep non-music out of every
+    # surface. `music` rescues reviewed music that the type filter would drop.
     excluded = set(editorial["exclude"])
+    music = set(editorial["music"])
+    active_patterns = [pattern for pattern in patterns if pattern]
     events = [
         event
         for event in events
         if event["slug"] not in excluded
-        and CATEGORY_TYPES.get(normalize_key(event.get("category"))) != "teatro"
+        and not any(pattern in _title_key(event) for pattern in active_patterns)
+        and (
+            event["slug"] in music
+            or (
+                event.get("type") not in NON_MUSIC_TYPES
+                and CATEGORY_TYPES.get(normalize_key(event.get("category"))) != "teatro"
+            )
+        )
     ]
     # S2: the published catalog is music only, so every row and payload entry
     # names that one type instead of a stale empty/Teatro/Danza classification.

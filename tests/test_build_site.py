@@ -76,12 +76,13 @@ def empty_index():
 
 
 def published_catalog(data_dir, today):
-    """The frozen catalog as build publishes it (no Teatro-category rows)."""
+    """The catalog as build publishes it (no non-music types or Teatro category)."""
     events, registry, last_run = build_site.collect_site_events(data_dir, today)
     events = [
         event
         for event in events
-        if build_site.CATEGORY_TYPES.get(build_site.normalize_key(event.get("category"))) != "teatro"
+        if event.get("type") not in build_site.NON_MUSIC_TYPES
+        and build_site.CATEGORY_TYPES.get(build_site.normalize_key(event.get("category"))) != "teatro"
     ]
     return events, registry, last_run
 
@@ -1374,17 +1375,8 @@ class TestDeterministicBuild:
         # a month of the agenda.
         build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=date(2026, 11, 30))
         html = (tmp_path / "index.html").read_text(encoding="utf-8")
-        normalized = json.loads((DATA_DIR / "events_normalized.json").read_text(encoding="utf-8"))
-        deduped = json.loads((DATA_DIR / "events_deduped.json").read_text(encoding="utf-8"))
-        colon = {("colon", e["source_event_id"]) for e in normalized if e["source"] == "colon"}
-        clustered = set()
-        rows = 0
-        for cluster in deduped["clusters"]:
-            members = {(e["source"], e["source_event_id"]) for e in cluster["events"]} & colon
-            if members:
-                rows += 1
-                clustered |= members
-        rows += len(colon - clustered)
+        events, _, _ = published_catalog(DATA_DIR, date(2026, 11, 30))
+        rows = sum(1 for event in events if "colon" in (event.get("sources") or []))
         assert rows > 0
         assert html.count(f'href="{COLON_PROGRAM_URL}"') == rows
 
@@ -1456,27 +1448,159 @@ class TestMusicOnlyCatalog:
         after_days = {iso: rows for iso, _, rows in day_groups(html)}
         assert after_days.get(day, 0) == before_days[day] - 1
 
-    def test_category_teatro_events_are_excluded_automatically(self, tmp_path):
+    def test_non_music_types_are_excluded_automatically(self, tmp_path):
         before, _, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
-        teatro = [
+        non_music = [
             event
             for event in before
-            if build_site.CATEGORY_TYPES.get(build_site.normalize_key(event.get("category"))) == "teatro"
+            if event.get("type") in build_site.NON_MUSIC_TYPES
+            or build_site.CATEGORY_TYPES.get(build_site.normalize_key(event.get("category"))) == "teatro"
         ]
-        assert teatro
-        teatro_slugs = {event["slug"] for event in teatro}
-        mislabeled = next(
-            event
-            for event in before
-            if build_site.show_type(event) == "teatro" and event["slug"] not in teatro_slugs
-        )
+        assert non_music
+        assert {event.get("type") for event in non_music} & build_site.NON_MUSIC_TYPES
+        music = next(event for event in before if event.get("type") == "musica" and event["slug"] not in {e["slug"] for e in non_music})
         _stats, html, payload = self.build(tmp_path)
         ids = {event["id"] for event in payload["events"]}
-        for event in teatro:
+        for event in non_music:
             assert event["slug"] not in ids
             assert event["slug"] not in html
-        assert mislabeled["slug"] in ids
-        assert f'data-id="{mislabeled["slug"]}"' in html
+        assert music["slug"] in ids
+        assert f'data-id="{music["slug"]}"' in html
+
+    def build_rows(self, tmp_path, rows, editorial=None, today=SNAPSHOT_TODAY):
+        data = tmp_path / "data"
+        data.mkdir(parents=True)
+        (data / "events_normalized.json").write_text(json.dumps(rows), encoding="utf-8")
+        (data / "events_deduped.json").write_text(json.dumps({"clusters": []}), encoding="utf-8")
+        (data / "venues.json").write_text(json.dumps({"venues": []}), encoding="utf-8")
+        if editorial is not None:
+            (data / "editorial.json").write_text(json.dumps(editorial), encoding="utf-8")
+        out = tmp_path / "site"
+        stats = build_site.build(data_dir=data, out_dir=out, today=today)
+        html = (out / "index.html").read_text(encoding="utf-8")
+        payload = json.loads(DATA_RE.search(html).group(1))
+        return stats, html, payload
+
+    def row(self, title, **overrides):
+        fields = dict(
+            source_event_id=f"articket-{build_site.slugify(title)}",
+            title=title,
+        )
+        fields.update(overrides)
+        return make_member("articket", **fields)
+
+    def slug(self, title):
+        return f"{build_site.slugify(title)}-2026-10-17"
+
+    def test_prebuilt_non_music_events_are_dropped_by_type(self, tmp_path):
+        titles = {
+            "Recital de jazz": None,
+            "Obra de teatro": "teatro",
+            "Noche de stand up": "humor",
+            "Noche de danza": "danza",
+            "Show infantil de títeres": "infantil",
+        }
+        rows = [self.row(title) for title in titles]
+        rows.append(self.row("Función especial", category="Teatro"))
+        _stats, html, payload = self.build_rows(tmp_path, rows)
+        ids = {event["id"] for event in payload["events"]}
+        assert ids == {self.slug("Recital de jazz")}
+        assert self.slug("Obra de teatro") not in html
+        assert self.slug("Noche de stand up") not in ids
+        assert self.slug("Noche de danza") not in ids
+        assert self.slug("Show infantil de títeres") not in ids
+        assert self.slug("Función especial") not in ids
+        assert {event["type"] for event in payload["events"]} == {"musica"}
+
+    def test_music_override_keeps_reviewed_music_with_non_music_type(self, tmp_path):
+        musical = "El musical de los 80"
+        category_teatro = "Función especial"
+        rows = [self.row("Recital de jazz"), self.row(musical), self.row(category_teatro, category="Teatro")]
+        _stats, _html, payload = self.build_rows(tmp_path, rows)
+        ids = {event["id"] for event in payload["events"]}
+        assert ids == {self.slug("Recital de jazz")}
+
+        stats, html, payload = self.build_rows(
+            tmp_path / "second",
+            rows,
+            editorial={
+                "pin": [],
+                "hide": [],
+                "exclude": [],
+                "music": [self.slug(musical), self.slug(category_teatro)],
+                "excludeTitles": [],
+            },
+        )
+        ids = {event["id"] for event in payload["events"]}
+        assert ids == {self.slug("Recital de jazz"), self.slug(musical), self.slug(category_teatro)}
+        assert {event["type"] for event in payload["events"]} == {"musica"}
+        assert f'data-id="{self.slug(musical)}"' in html
+        assert f'data-id="{self.slug(category_teatro)}"' in html
+        assert stats["editorial_unmatched"] == []
+
+    def test_exclude_titles_matches_normalized_substring(self, tmp_path):
+        rows = [
+            self.row("Recital de jazz"),
+            self.row("“El Conventillo de la Paloma” regresa en enero"),
+            self.row("Pasajero en Tránsito"),
+            self.row("Bla Bla & Cía. presentan Modelo vivo muerto"),
+        ]
+        stats, html, payload = self.build_rows(
+            tmp_path,
+            rows,
+            editorial={
+                "pin": [],
+                "hide": [],
+                "exclude": [],
+                "music": [],
+                "excludeTitles": [
+                    "conventillo de la paloma",
+                    "pasajero en transito",
+                    "modelo vivo muerto",
+                ],
+            },
+        )
+        ids = {event["id"] for event in payload["events"]}
+        assert ids == {self.slug("Recital de jazz")}
+        assert self.slug("“El Conventillo de la Paloma” regresa en enero") not in ids
+        assert self.slug("Pasajero en Tránsito") not in ids
+        assert self.slug("Bla Bla & Cía. presentan Modelo vivo muerto") not in ids
+        assert self.slug("“El Conventillo de la Paloma” regresa en enero") not in html
+        assert stats["editorial_unmatched"] == []
+
+    def test_exclude_by_slug_still_works(self, tmp_path):
+        title = "Recital excluido"
+        stats, html, payload = self.build_rows(
+            tmp_path,
+            [self.row(title), self.row("Recital de jazz")],
+            editorial={
+                "pin": [],
+                "hide": [],
+                "exclude": [self.slug(title)],
+                "music": [],
+                "excludeTitles": [],
+            },
+        )
+        assert {event["id"] for event in payload["events"]} == {self.slug("Recital de jazz")}
+        assert self.slug(title) not in html
+        assert stats["editorial_unmatched"] == []
+
+    def test_editorial_unmatched_reports_missing_music_slug_and_title_pattern(self, tmp_path):
+        stats, _, _ = self.build_rows(
+            tmp_path,
+            [self.row("Obra de teatro"), self.row("Recital de jazz")],
+            editorial={
+                "pin": [],
+                "hide": [],
+                "exclude": [],
+                "music": ["no-existe-2026-10-17"],
+                "excludeTitles": ["obra de teatro", "patron que no aparece"],
+            },
+        )
+        assert stats["editorial_unmatched"] == [
+            "no-existe-2026-10-17",
+            "patron que no aparece",
+        ]
 
     def test_built_catalog_is_music_only(self, tmp_path):
         before, _, _ = build_site.collect_site_events(DATA_DIR, BUILD_TODAY)
