@@ -286,6 +286,7 @@ class TestEditorial:
             "pin": [],
             "hide": [],
             "exclude": [],
+            "excludeVenues": [],
             "music": [],
             "excludeTitles": [],
         }
@@ -299,6 +300,7 @@ class TestEditorial:
                     "pin": ["a"],
                     "hide": ["b", "c"],
                     "exclude": ["d"],
+                    "excludeVenues": ["g"],
                     "music": ["e"],
                     "excludeTitles": ["f"],
                 }
@@ -309,6 +311,7 @@ class TestEditorial:
             "pin": ["a"],
             "hide": ["b", "c"],
             "exclude": ["d"],
+            "excludeVenues": ["g"],
             "music": ["e"],
             "excludeTitles": ["f"],
         }

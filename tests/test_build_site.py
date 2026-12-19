@@ -1585,6 +1585,45 @@ class TestMusicOnlyCatalog:
         assert self.slug(title) not in html
         assert stats["editorial_unmatched"] == []
 
+    def test_exclude_venues_matches_normalized_name_and_drops_event_everywhere(self, tmp_path):
+        excluded = self.row("Recital en Café Central", venue_name="CAFE CENTRAL")
+        partial = self.row("Recital en Café Central Norte", venue_name="Café Central Norte")
+        other = self.row("Recital de jazz")
+        stats, html, payload = self.build_rows(
+            tmp_path,
+            [excluded, partial, other],
+            editorial={
+                "pin": [],
+                "hide": [],
+                "exclude": [],
+                "excludeVenues": ["Café Central"],
+                "music": [],
+                "excludeTitles": [],
+            },
+        )
+        ids = {event["id"] for event in payload["events"]}
+        assert ids == {self.slug("Recital en Café Central Norte"), self.slug("Recital de jazz")}
+        assert self.slug("Recital en Café Central") not in html
+        assert stats["upcoming"] == 2
+        assert stats["weekend"] == 2
+        assert {event["type"] for event in payload["events"]} == {"musica"}
+        assert stats["editorial_unmatched"] == []
+
+    def test_editorial_unmatched_reports_venue_without_events_using_original_text(self, tmp_path):
+        stats, _, _ = self.build_rows(
+            tmp_path,
+            [self.row("Recital de jazz")],
+            editorial={
+                "pin": [],
+                "hide": [],
+                "exclude": [],
+                "excludeVenues": ["Sede Fantasma Ñandú", "Club TRI"],
+                "music": [],
+                "excludeTitles": [],
+            },
+        )
+        assert stats["editorial_unmatched"] == ["Sede Fantasma Ñandú"]
+
     def test_editorial_unmatched_reports_missing_music_slug_and_title_pattern(self, tmp_path):
         stats, _, _ = self.build_rows(
             tmp_path,

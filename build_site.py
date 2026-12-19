@@ -1876,16 +1876,17 @@ def is_big(event: dict, cutoffs: tuple[float, ...]) -> bool:
     )
 
 
-EDITORIAL_KEYS = ("pin", "hide", "exclude", "music", "excludeTitles")
+EDITORIAL_KEYS = ("pin", "hide", "exclude", "excludeVenues", "music", "excludeTitles")
 EMPTY_EDITORIAL = {key: [] for key in EDITORIAL_KEYS}
 
 
 def load_editorial(data_dir: Path) -> dict:
     """Manual editorial lists from data/editorial.json.
 
-    `pin`, `hide` and `exclude` curate slugs; `music` rescues reviewed music
-    from the automatic non-music filter, and `excludeTitles` excludes shows by
-    normalized title phrase even when their slug or date changes.
+    `pin`, `hide` and `exclude` curate slugs; `excludeVenues` excludes by
+    normalized venue name, `music` rescues reviewed music from the automatic
+    non-music filter, and `excludeTitles` excludes shows by normalized title
+    phrase even when their slug or date changes.
     """
     path = data_dir / "editorial.json"
     if not path.exists():
@@ -2767,14 +2768,23 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
         for slug in editorial[key]
         if slug not in slugs
     ]
+    venue_keys = {normalize_key(event.get("venue_name")) for event in events}
+    excluded_venues = set()
+    for raw_venue in editorial["excludeVenues"]:
+        venue_key = normalize_key(raw_venue)
+        if not venue_key or venue_key not in venue_keys:
+            unmatched.append(raw_venue)
+        else:
+            excluded_venues.add(venue_key)
     title_keys = [_title_key(event) for event in events]
     patterns = [normalize_key(pattern) for pattern in editorial["excludeTitles"]]
     for raw_pattern, pattern in zip(editorial["excludeTitles"], patterns):
         if not pattern or not any(pattern in key for key in title_keys):
             unmatched.append(raw_pattern)
-    # S1: curated exclusions, title patterns and the automatic non-music type
-    # (title keywords or source Teatro category) keep non-music out of every
-    # surface. `music` rescues reviewed music that the type filter would drop.
+    # S1: curated exclusions, title patterns, venue names and the automatic
+    # non-music type (title keywords or source Teatro category) keep non-music
+    # out of every surface. `music` rescues reviewed music that the type
+    # filter would drop.
     excluded = set(editorial["exclude"])
     music = set(editorial["music"])
     active_patterns = [pattern for pattern in patterns if pattern]
@@ -2783,6 +2793,7 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
         for event in events
         if event["slug"] not in excluded
         and not any(pattern in _title_key(event) for pattern in active_patterns)
+        and normalize_key(event.get("venue_name")) not in excluded_venues
         and (
             event["slug"] in music
             or (
