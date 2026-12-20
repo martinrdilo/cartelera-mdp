@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from collectors import (
+    arena,
     auditorium,
     bombo,
     clubtri,
@@ -49,6 +50,7 @@ ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 MODULES = (
     ("municipal", municipal),
+    ("arena", arena),
     ("muchticket", muchticket),
     ("clubtri", clubtri),
     ("venti", venti),

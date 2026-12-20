@@ -1,0 +1,439 @@
+{
+  "producer": {
+    "id": 537,
+    "name": "Arena Mardel Plata",
+    "urlName": "arena-mardel-plata"
+  },
+  "pages": [
+    {
+      "status": "ok",
+      "events": [
+        {
+          "id": 12143,
+          "name": "7 Auras - Flavio Mendoza | 25-12 - Arena Mardel Plata",
+          "placeName": "Arena Mardel Plata",
+          "startDate": "2026-12-26T00:30:00.000Z",
+          "bannerImg": "https://images.venti.live/user-images/1794941376769-lg.jpg",
+          "promoImg": "https://images.venti.live/user-images/1794941381437-lg.jpg",
+          "urlName": "s7-auras-25-12-arena-mardel-plata",
+          "venue": null
+        },
+        {
+          "id": 12597,
+          "name": "Iván Ramirez en Sala AMP del Arena Mardel Plata",
+          "placeName": "Sala AMP del Arena Mardel Plata",
+          "startDate": "2027-01-15T01:30:00.000Z",
+          "bannerImg": "https://images.venti.live/user-images/1797267287905-lg.jpg",
+          "promoImg": "https://images.venti.live/user-images/1797267282450-lg.jpg",
+          "urlName": "iv-n-ramirez-en-sala-amp-del-arena-mardel-plata",
+          "venue": null
+        },
+        {
+          "id": 10635,
+          "name": "No Te Va Gustar en Arena Mardel Plata",
+          "placeName": "Arena Mardel Plata",
+          "startDate": "2027-04-04T01:00:00.000Z",
+          "bannerImg": "https://images.venti.live/user-images/1796905840925-lg.jpg",
+          "promoImg": "https://images.venti.live/user-images/1796905835700-lg.jpg",
+          "urlName": "no-te-va-gustar-en-arena-mardel-plata",
+          "venue": null
+        },
+        {
+          "id": 12589,
+          "name": "Cuarteto de Nos en Arena Mardel Plata",
+          "placeName": "",
+          "startDate": "2027-05-29T00:30:00.000Z",
+          "bannerImg": "https://images.venti.live/user-images/1797252673395-lg.jpg",
+          "promoImg": "https://images.venti.live/user-images/1797252669259-lg.jpg",
+          "urlName": "cuarteto-de-nos-en-arena-mardel-plata",
+          "venue": {
+            "id": 717,
+            "googleMapsPlaceId": "ChIJY6naYgDZhJURK37AW_cDntc",
+            "mapsUrl": "https://maps.google.com/?cid=15536860125405937195",
+            "readableAddress": "Av. Pedro Luro 4202, Mar del Plata",
+            "placeName": "Arena Mardel Plata",
+            "latitude": -37.9906121,
+            "longitude": -57.56290609999999,
+            "cityId": 5,
+            "mapImage": "https://images.venti.live/map-images/Arena Mardel Plata-1795809675904.png",
+            "createdAt": "2026-11-27T20:01:15.000Z",
+            "updatedAt": "2026-11-27T20:01:15.000Z",
+            "city": {
+              "id": 5,
+              "name": "Costa Argentina",
+              "country": "AR",
+              "latitude": null,
+              "longitude": null,
+              "createdAt": "2024-10-28T17:33:57.000Z",
+              "updatedAt": "2024-10-28T17:33:57.000Z"
+            }
+          }
+        }
+      ],
+      "totalItems": 4,
+      "totalPages": 1,
+      "currentPage": 1
+    }
+  ],
+  "details": {
+    "s7-auras-25-12-arena-mardel-plata": {
+      "status": "ok",
+      "event": {
+        "id": 12143,
+        "name": "7 Auras - Flavio Mendoza | 25-12 - Arena Mardel Plata",
+        "startDate": "2026-12-26T00:30:00.000Z",
+        "endDate": "2026-12-26T02:00:00.000Z",
+        "placeName": "Arena Mardel Plata",
+        "bannerImg": "https://images.venti.live/user-images/1794941376769-lg.jpg",
+        "promoImg": "https://images.venti.live/user-images/1794941381437-lg.jpg",
+        "urlName": "s7-auras-25-12-arena-mardel-plata",
+        "category": "arts",
+        "venue": null,
+        "artists": [],
+        "TicketTypes": [
+          {
+            "name": "Campo Platinum",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Campo Oro",
+            "priceInCents": 14000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Platea",
+            "priceInCents": 13000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Platea Alta - Fila 9 a 16",
+            "priceInCents": 11000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Platea Alta - Fila 17 y 18",
+            "priceInCents": 8000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          }
+        ]
+      }
+    },
+    "iv-n-ramirez-en-sala-amp-del-arena-mardel-plata": {
+      "status": "ok",
+      "event": {
+        "id": 12597,
+        "name": "Iván Ramirez en Sala AMP del Arena Mardel Plata",
+        "startDate": "2027-01-15T01:30:00.000Z",
+        "endDate": "2027-01-15T03:59:00.000Z",
+        "placeName": "Sala AMP del Arena Mardel Plata",
+        "bannerImg": "https://images.venti.live/user-images/1797267287905-lg.jpg",
+        "promoImg": "https://images.venti.live/user-images/1797267282450-lg.jpg",
+        "urlName": "iv-n-ramirez-en-sala-amp-del-arena-mardel-plata",
+        "category": "concert",
+        "venue": null,
+        "artists": [],
+        "TicketTypes": [
+          {
+            "name": "Fila 1 a 15",
+            "priceInCents": 4000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Fila 16 a 25",
+            "priceInCents": 3500000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          }
+        ]
+      }
+    },
+    "no-te-va-gustar-en-arena-mardel-plata": {
+      "status": "ok",
+      "event": {
+        "id": 10635,
+        "name": "No Te Va Gustar en Arena Mardel Plata",
+        "startDate": "2027-04-04T01:00:00.000Z",
+        "endDate": "2027-04-04T04:59:21.000Z",
+        "placeName": "Arena Mardel Plata",
+        "bannerImg": "https://images.venti.live/user-images/1796905840925-lg.jpg",
+        "promoImg": "https://images.venti.live/user-images/1796905835700-lg.jpg",
+        "urlName": "no-te-va-gustar-en-arena-mardel-plata",
+        "category": "concert",
+        "venue": null,
+        "artists": [
+          {
+            "id": 405,
+            "spotifyId": "4ZDoy7AWNgQVmX7T0u0B1j",
+            "name": "No Te Va Gustar",
+            "spotifyProfileUrl": "https://open.spotify.com/artist/4ZDoy7AWNgQVmX7T0u0B1j",
+            "genres": [
+              "argentine rock",
+              "murga",
+              "latin rock",
+              "rock en español",
+              "latin alternative"
+            ],
+            "image": "https://i.scdn.co/image/ab6761610000e5eb6dbac98019544cd6c3f9235a",
+            "popularity": 70,
+            "createdAt": "2026-07-28T19:46:55.000Z",
+            "updatedAt": "2026-07-28T19:46:55.000Z"
+          }
+        ],
+        "TicketTypes": [
+          {
+            "name": "Campo de Pie - Tanda 2",
+            "priceInCents": 10000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Preventa Campo de Pie",
+            "priceInCents": 7000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Campo de Pie - Tanda 1",
+            "priceInCents": 8000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Platea",
+            "priceInCents": 12000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Platea Alta",
+            "priceInCents": 8000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Privado",
+            "priceInCents": 0,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Izquierdo 4",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Izquierdo 5",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Izquierdo 6",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Izquierdo 7",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Privado",
+            "priceInCents": 0,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Derecho 11 ",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Derecho 12",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Derecho 13",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          },
+          {
+            "name": "Palco Derecho 14",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "inactive",
+            "canBeSelled": false
+          }
+        ]
+      }
+    },
+    "cuarteto-de-nos-en-arena-mardel-plata": {
+      "status": "ok",
+      "event": {
+        "id": 12589,
+        "name": "Cuarteto de Nos en Arena Mardel Plata",
+        "startDate": "2027-05-29T00:30:00.000Z",
+        "endDate": "2027-05-29T04:29:21.000Z",
+        "placeName": "",
+        "bannerImg": "https://images.venti.live/user-images/1797252673395-lg.jpg",
+        "promoImg": "https://images.venti.live/user-images/1797252669259-lg.jpg",
+        "urlName": "cuarteto-de-nos-en-arena-mardel-plata",
+        "category": "concert",
+        "venue": {
+          "id": 717,
+          "googleMapsPlaceId": "ChIJY6naYgDZhJURK37AW_cDntc",
+          "mapsUrl": "https://maps.google.com/?cid=15536860125405937195",
+          "readableAddress": "Av. Pedro Luro 4202, Mar del Plata",
+          "placeName": "Arena Mardel Plata",
+          "latitude": -37.9906121,
+          "longitude": -57.56290609999999,
+          "cityId": 5,
+          "mapImage": "https://images.venti.live/map-images/Arena Mardel Plata-1795809675904.png",
+          "createdAt": "2026-11-27T20:01:15.000Z",
+          "updatedAt": "2026-11-27T20:01:15.000Z",
+          "city": {
+            "id": 5,
+            "name": "Costa Argentina",
+            "country": "AR",
+            "latitude": null,
+            "longitude": null,
+            "createdAt": "2024-10-28T17:33:57.000Z",
+            "updatedAt": "2024-10-28T17:33:57.000Z"
+          }
+        },
+        "artists": [
+          {
+            "id": 572,
+            "spotifyId": "13JJKrUewC1CJYmIDXQNoH",
+            "name": "El Cuarteto De Nos",
+            "spotifyProfileUrl": "https://open.spotify.com/artist/13JJKrUewC1CJYmIDXQNoH",
+            "genres": [
+              "cuarteto",
+              "argentine rock",
+              "latin rock",
+              "rock en español"
+            ],
+            "image": "https://i.scdn.co/image/ab6761610000e5eb1cc3029cc7653a31a3b5171e",
+            "popularity": 72,
+            "createdAt": "2026-12-14T12:52:26.000Z",
+            "updatedAt": "2026-12-14T12:52:26.000Z"
+          }
+        ],
+        "TicketTypes": [
+          {
+            "name": "Campo - Preventa 1",
+            "priceInCents": 8000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Platea",
+            "priceInCents": 10000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Platea Alta",
+            "priceInCents": 8000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Palco 2",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Palco 5",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Palco 6 ",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Palco 7",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Palco 8",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Palco 12",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Palco 13",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          },
+          {
+            "name": "Palco 14",
+            "priceInCents": 15000000,
+            "currency": "ARS",
+            "activityStatus": "active",
+            "canBeSelled": true
+          }
+        ]
+      }
+    }
+  }
+}

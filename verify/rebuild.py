@@ -21,6 +21,7 @@ from .core import Finding, VerifyInputError, event_dict, event_ref, load_json, p
 # One pipeline module can emit several source names.
 MODULE_SOURCES = {
     "municipal": {"municipal"},
+    "arena": {"arena"},
     "muchticket": {"articket", "cultutickets"},
     "clubtri": {"clubtri"},
     "venti": {"venti"},

@@ -201,6 +201,14 @@ class TestResolve:
         # is the elevenflow slip that also tags Bendu Arena.
         assert resolve("Sala AMP de Arena Mardel") == ("arena-mar-del-plata", "Arena Mar del Plata")
 
+    def test_arena_sala_amp_spellings_resolve_to_the_arena(self):
+        for name in (
+            "Sala AMP",
+            "Sala AMP del Arena Mardel",
+            "Sala AMP del Arena Mardel Plata",
+        ):
+            assert resolve(name) == ("arena-mar-del-plata", "Arena Mar del Plata"), name
+
     def test_ola5_address_shaped_branches_stay_apart(self):
         # Same brand, different address: the registry must not fold the
         # Chapadmalal branch into the Playa Grande one, nor Baum's

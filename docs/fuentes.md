@@ -2,6 +2,8 @@
 
 **Estado:** Documentado (2026-11-21) · **Evidencia:** `data/events_normalized.json` de la corrida terminada el 2026-11-19T03:05:45Z (601 eventos normalizados, 324 únicos post-dedupe, 16 fuentes).
 
+> **Actualización 2026-12-19:** se sumó **Arena Mar del Plata** (`collectors/arena.py`) como fuente 17: agenda propia del organizador en la API pública de Venti (`api.venti.live/api/producer/home/arena-mardel-plata` y `/api/home/organizer/{id}`), con detalle por evento para categoría, precio desde `TicketTypes` activos y artistas. La venta sigue en Venti, así que es una agenda de venue con vendedor ajeno (sección 4), no venta directa; descarta categorías no musicales como `arts`. El relevamiento de este documento sigue siendo el histórico de la corrida del 2026-11-19.
+
 Clasificación de las 16 fuentes del pipeline según quién cobra la entrada. Sirve para separar lo que es **venta directa** de lo que es descubrimiento.
 
 ## 1. El modelo ya distingue dos niveles

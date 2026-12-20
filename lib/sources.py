@@ -48,6 +48,7 @@ SELLER_SOURCES = (
 SOURCE_ORDER = SELLER_SOURCES + (
     "auditorium",
     "colon",
+    "arena",
     "cualpinta",
     "elevenflow",
     "quehacemos",
@@ -108,6 +109,7 @@ SOURCE_LABELS = {
     "bombo": "Bombo",
     "auditorium": "Auditorium",
     "colon": "Teatro Colón",
+    "arena": "Arena Mar del Plata",
     "tuentrada": "TuEntrada",
     "cualpinta": "Cual Pinta",
     "elevenflow": "Eleven Flow",
