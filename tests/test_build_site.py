@@ -1257,15 +1257,21 @@ class TestDeterministicBuild:
     def test_files_written(self, tmp_path):
         stats, _ = self.build(tmp_path)
         assert (tmp_path / "index.html").exists()
+        assert (tmp_path / "calendario" / "index.html").exists()
         assert (tmp_path / "assets" / "style.css").exists()
+        assert (tmp_path / "assets" / "calendar.css").exists()
         assert (tmp_path / "assets" / "filter.js").exists()
         assert (tmp_path / "assets" / "app.js").exists()
+        assert (tmp_path / "assets" / "calendar.js").exists()
         assert (tmp_path / "favicon.svg").exists()
         assert stats["files"] == [
             "index.html",
+            "calendario/index.html",
             "assets/style.css",
+            "assets/calendar.css",
             "assets/filter.js",
             "assets/app.js",
+            "assets/calendar.js",
             "favicon.svg",
         ]
 
@@ -1907,9 +1913,11 @@ class TestRedesignMarkup:
         nav = header.split('class="topnav"', 1)[1].split("</nav>", 1)[0]
         assert re.findall(r'href="([^"]+)"', nav) == [
             "#agenda",
+            "calendario/",
             "#sala-trigger",
         ]
-        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Salas"]
+        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Calendario", "Salas"]
+        assert 'href="#agenda" aria-current="page"' in nav
         # Agenda and Salas resolve; no rail anchor remains.
         assert 'id="agenda"' in html
         assert 'id="sala-trigger"' in html
@@ -3409,6 +3417,6 @@ class TestHomeWithoutRails:
         assert targets
         assert all(target in ids for target in targets)
         nav = html.split('class="topnav"', 1)[1].split("</nav>", 1)[0]
-        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Salas"]
+        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Calendario", "Salas"]
         assert 'id="featured-title">Destacados<' in html
         assert 'id="agenda"' in html

@@ -49,6 +49,7 @@ from zoneinfo import ZoneInfo
 
 from lib.sellers import seller_from_url
 from lib.site_urls import venue_site_url
+from lib import calendar_page
 from lib.sources import (
     AGGREGATOR_HOSTS,
     AGGREGATOR_SOURCES,
@@ -1324,10 +1325,12 @@ SEARCH_ICON = (
 )
 
 
-def render_header() -> str:
-    """Sticky header: wave brand, section anchors and the search box.
+def render_header(root: str = "", current: str = "home", show_search: bool = True) -> str:
+    """Sticky header: wave brand, section links and the search box.
 
-    Agenda and Salas are the section anchors; Gratis lives in the agenda chips.
+    `root` is "" on the home and "../" on calendario/; `current` marks the
+    active section with aria-current. Agenda, Calendario and Salas are the
+    three sections; Salas jumps to the home picker trigger from the calendar.
     """
     wave = (
         '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
@@ -1337,16 +1340,30 @@ def render_header() -> str:
         'stroke-width="1.4" stroke-linecap="round" opacity=".6"/>'
         "</svg>"
     )
+    agenda_current = ' aria-current="page"' if current == "home" else ""
+    calendar_current = ' aria-current="page"' if current == "calendar" else ""
+    salas_link = " data-sala-link" if not root else ""
     nav_links = [
-        '<a href="#agenda">Agenda</a>',
-        # "Salas" opens the agenda's sala picker; the default anchor still
-        # jumps to the trigger for keyboard and screen readers.
-        '<a href="#sala-trigger" data-sala-link>Salas</a>',
+        f'<a href="{root}#agenda"{agenda_current}>Agenda</a>',
+        f'<a href="{root}calendario/"{calendar_current}>Calendario</a>',
+        # "Salas" opens the home agenda's sala picker; the calendar links to
+        # that same control with the relative root prefix.
+        f'<a href="{root}#sala-trigger"{salas_link}>Salas</a>',
     ]
+    search_html = ""
+    if show_search:
+        search_html = (
+            '<label class="search">'
+            f"{SEARCH_ICON}"
+            '<input type="search" id="search" placeholder="Banda, sala o dirección" '
+            'aria-label="Buscar por banda, sala o dirección. Atajo: barra" autocomplete="off">'
+            '<kbd class="search__kbd" aria-hidden="true">/</kbd>'
+            "</label>"
+        )
     return (
         '<header class="topbar">'
         '<div class="topbar__in">'
-        '<a class="brand" href="#top" aria-label="Cartelera MDP, inicio">'
+        f'<a class="brand" href="{root}#top" aria-label="Cartelera MDP, inicio">'
         f'<span class="brand__mark" aria-hidden="true">{wave}</span>'
         '<span class="brand__name">Cartelera<s>.</s></span>'
         '<span class="brand__city">Mar del Plata</span>'
@@ -1354,12 +1371,7 @@ def render_header() -> str:
         '<nav class="topnav" aria-label="Secciones">'
         f'{"".join(nav_links)}'
         "</nav>"
-        '<label class="search">'
-        f"{SEARCH_ICON}"
-        '<input type="search" id="search" placeholder="Banda, sala o dirección" '
-        'aria-label="Buscar por banda, sala o dirección. Atajo: barra" autocomplete="off">'
-        '<kbd class="search__kbd" aria-hidden="true">/</kbd>'
-        "</label>"
+        f"{search_html}"
         "</div>"
         "</header>"
     )
@@ -1370,7 +1382,7 @@ def ticketera_count(events: list[dict]) -> int:
     return len({event["seller"] for event in events if event.get("seller")})
 
 
-def render_intro(events: list[dict], today: date, venue_count: int | None = None) -> str:
+def render_intro(events: list[dict], today: date, venue_count: int | None = None, root: str = "") -> str:
     venues = venue_count if venue_count is not None else len({event["venue_id"] for event in events})
     free = sum(1 for event in events if event["is_free"])
     weekend_start, weekend_end = weekend_window(today)
@@ -1389,8 +1401,11 @@ def render_intro(events: list[dict], today: date, venue_count: int | None = None
         kicker = "Próximos eventos"
         heading = "Qué hay<br>en <em>Mar del Plata</em>"
     # S4: the intro keeps only shortcuts. Each one lands on the agenda with its
-    # own filter already applied, so the visitor never gets a dead end.
-    shortcuts = []
+    # own filter already applied, so the visitor never gets a dead end. S8:
+    # "Elegí un día" comes first as the real link to the calendar page.
+    shortcuts = [
+        f'<a class="shortcuts__calendar" href="{root}calendario/">Elegí un día</a>'
+    ]
     if weekend_count:
         shortcuts.append(
             f'<a href="#agenda" data-shortcut="weekend">Este finde <em>{weekend_count}</em></a>'
@@ -1779,6 +1794,18 @@ def price_cutoffs(events: list[dict]) -> tuple[float, ...]:
         prices[min(int(len(prices) * share), len(prices) - 1)]
         for _points, share in PRICE_BANDS
     )
+
+
+def is_headline_show(event: dict, cutoffs: tuple[float, ...]) -> bool:
+    """The calendar's star: a big venue, not a minor show, and a top-quarter price.
+
+    The venue alone would star almost every day of a busy month. An unknown
+    price does not rule a show out: arena dates are often listed before it.
+    """
+    if event.get("venue_tier") != "grande" or is_minor(event):
+        return False
+    price = event.get("price_min")
+    return price is None or price >= cutoffs[1]
 
 
 def relevance(event: dict, cutoffs: tuple[float, ...]) -> int:
@@ -2269,6 +2296,7 @@ def render_agenda(
     today: date,
     default_view: str,
     bar: str = "",
+    root: str = "",
 ) -> str:
     """The full day-by-day agenda: heading, sticky filter bar, day blocks."""
     blocks = []
@@ -2295,6 +2323,10 @@ def render_agenda(
         '<section class="agenda" id="agenda" aria-labelledby="agenda-title">'
         '<div class="agenda__head">'
         '<h2 class="agenda__title" id="agenda-title">La <em>agenda</em></h2>'
+        '<nav class="seg agenda__views" aria-label="Vista de la agenda">'
+        '<a href="#agenda" aria-current="page">Lista</a>'
+        f'<a href="{root}calendario/">Calendario</a>'
+        "</nav>"
         "</div>"
         f"{bar}"
         f'<div class="agenda__list">{"".join(blocks)}</div>'
@@ -2344,14 +2376,14 @@ def render_json_ld(weekend: list[dict]) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2).replace("</", "<\\/")
 
 
-def render_footer(last_run: dict) -> str:
+def render_footer(last_run: dict, root: str = "") -> str:
     updated = format_updated(last_run)
     updated_html = f"<p>Actualizado {esc(updated)}</p>" if updated else ""
     return (
         '<footer class="foot">'
         '<div class="foot__in">'
         '<div class="foot__brand">'
-        '<p class="foot__mark">Cartelera<span>.</span></p>'
+        f'<p class="foot__mark"><a href="{root}#top">Cartelera<span>.</span></a></p>'
         "<p>Mar del Plata · Argentina</p>"
         "</div>"
         '<p class="foot__note">Datos de <b>agenda municipal</b>, <b>Articket</b>, <b>CultuTickets</b> y <b>Club TRI</b>. '
@@ -2401,6 +2433,7 @@ def render_index(
     today: date,
     registry: list[dict] | None = None,
     editorial: dict | None = None,
+    root: str = "",
 ) -> str:
     groups = group_by_date(events)
     start, end = weekend_window(today)
@@ -2448,14 +2481,15 @@ def render_index(
 </head>
 <body>
 <a class="skip-link" href="#agenda">Saltar a la agenda</a>
-{render_header()}
+{render_header(root=root, current="home")}
 <main class="shell">
-{render_intro(events, today, venue_count)}
+{render_intro(events, today, venue_count, root=root)}
 {featured}
-{render_agenda(groups, today, default_view, agenda_bar)}
+{render_agenda(groups, today, default_view, agenda_bar, root=root)}
 {filter_sheet}
 {empty_html}
-{render_footer(last_run)}
+{render_footer(last_run, root=root)}
+{calendar_page.render_bottom_bar(root, current="home")}
 </main>
 <script id="events-data" type="application/json">{payload}</script>
 <script src="assets/filter.js"></script>
@@ -2524,12 +2558,28 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
 
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "assets").mkdir(exist_ok=True)
+    (out_dir / "calendario").mkdir(exist_ok=True)
     (out_dir / "index.html").write_text(
         render_index(events, last_run, today, registry=registry, editorial=editorial), encoding="utf-8"
     )
+    cutoffs = price_cutoffs(events)
+    calendar_html = calendar_page.render_calendar_page(
+        events,
+        today,
+        header=render_header(root="../", current="calendar", show_search=False),
+        footer=render_footer(last_run, root="../"),
+        bottom_bar=calendar_page.render_bottom_bar("../", current="calendar"),
+        site_name=SITE_NAME,
+        site_url=SITE_URL,
+        sale_name_fn=sale_name,
+        big_slugs=frozenset(event["slug"] for event in events if is_headline_show(event, cutoffs)),
+    )
+    (out_dir / "calendario" / "index.html").write_text(calendar_html, encoding="utf-8")
     shutil.copyfile(ASSETS_SRC / "style.css", out_dir / "assets" / "style.css")
+    shutil.copyfile(ASSETS_SRC / "calendar.css", out_dir / "assets" / "calendar.css")
     shutil.copyfile(ASSETS_SRC / "filter.js", out_dir / "assets" / "filter.js")
     shutil.copyfile(ASSETS_SRC / "app.js", out_dir / "assets" / "app.js")
+    shutil.copyfile(ASSETS_SRC / "calendar.js", out_dir / "assets" / "calendar.js")
     shutil.copyfile(ASSETS_SRC / "favicon.svg", out_dir / "favicon.svg")
 
     return {
@@ -2540,7 +2590,16 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
         # Editorial slugs go stale when an event passes or its title changes:
         # the summary names them so they can be cleaned up.
         "editorial_unmatched": unmatched,
-        "files": ["index.html", "assets/style.css", "assets/filter.js", "assets/app.js", "favicon.svg"],
+        "files": [
+            "index.html",
+            "calendario/index.html",
+            "assets/style.css",
+            "assets/calendar.css",
+            "assets/filter.js",
+            "assets/app.js",
+            "assets/calendar.js",
+            "favicon.svg",
+        ],
     }
 
 

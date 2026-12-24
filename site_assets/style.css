@@ -175,13 +175,19 @@ img { max-width: 100%; }
 .topnav { display: flex; gap: 0.15rem; }
 .topnav a {
   padding: 0.5rem 0.8rem;
+  border: 1px solid transparent;
   border-radius: 999px;
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--muted);
-  transition: background 0.16s, color 0.16s;
+  transition: background 0.16s, color 0.16s, border-color 0.16s;
 }
 .topnav a:hover { color: var(--text); background: rgba(127, 227, 212, 0.08); }
+.topnav a[aria-current="page"] {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--line);
+}
 
 /* Search: a pill with a visible "/" shortcut. */
 .search {
@@ -446,6 +452,45 @@ img { max-width: 100%; }
 }
 .shortcuts a.shortcuts__free { color: var(--foam); }
 .shortcuts a.shortcuts__free em { color: var(--foam); }
+.shortcuts a.shortcuts__calendar {
+  background: var(--coral);
+  border-color: var(--coral);
+  color: var(--coral-ink);
+  font-weight: 800;
+}
+.shortcuts a.shortcuts__calendar:hover {
+  background: var(--coral-strong);
+  border-color: var(--coral-strong);
+  color: var(--coral-ink);
+}
+
+/* View switch shared by the home agenda head and the calendar page head. */
+.seg {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  gap: 2px;
+}
+.seg a,
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 0.9rem;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+.seg a:hover,
+.seg button:hover { color: var(--text); background: var(--surface-2); }
+.seg a[aria-current="page"],
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--coral-ink); }
 
 /* ------------------------------------------------------------- agenda bar */
 
@@ -1495,6 +1540,7 @@ img { max-width: 100%; }
   letter-spacing: -0.03em;
   color: var(--text);
 }
+.foot__mark a { display: inline-block; }
 .foot__mark span { color: var(--coral); }
 .foot p { margin: 0; max-width: 62ch; }
 .foot b { color: var(--muted); font-weight: 500; }
@@ -1509,6 +1555,9 @@ img { max-width: 100%; }
 
 /* ------------------------------------------------------------------ responsive */
 
+/* Phone-only bottom navigation (S8), below the filter sheet and dialog. */
+.bottom-bar { display: none; }
+
 @media (min-width: 1680px) {
   :root { --shell: 1560px; }
   body { font-size: 16px; }
@@ -1518,6 +1567,35 @@ img { max-width: 100%; }
   .topnav { display: none; }
   .search { width: 300px; }
   .slide { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 1.6rem; }
+  .bottom-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--line);
+    background: rgba(4, 11, 28, 0.94);
+    backdrop-filter: blur(14px);
+  }
+  .bottom-bar__item {
+    min-height: 56px;
+    min-width: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.4rem 0.5rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    text-align: center;
+  }
+  .bottom-bar__item[aria-current="page"] { color: var(--foam); }
+  .bottom-bar__item:hover { color: var(--text); }
+  .shell { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
 }
 
 @media (max-width: 760px) {
@@ -1533,6 +1611,7 @@ img { max-width: 100%; }
   .intro__stats b { font-size: 1.1rem; }
   .shortcuts { margin-top: 1.1rem; }
   .shortcuts a { min-height: 44px; }
+  .seg a, .seg button { min-height: 44px; }
 
   /* S5: "Cuándo" stays visible and scrolls sideways; the chips move into the
      bottom sheet, so the page never scrolls horizontally. */
@@ -1608,7 +1687,7 @@ img { max-width: 100%; }
 }
 
 @media (max-width: 480px) {
-  .shell { padding: 0 0.9rem 3.5rem; }
+  .shell { padding: 0 0.9rem calc(5.5rem + env(safe-area-inset-bottom)); }
   .brand__name { font-size: 0.9rem; }
   .search__kbd { display: none; }
   .day { padding: 0.4rem 0.6rem; }
