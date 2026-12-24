@@ -129,7 +129,6 @@ class TestCalendarPageBuild:
         assert 'id="sala-trigger"' in home
         # No Lista view was ported: it is a link to the home agenda.
         assert "listview" not in calendar
-        assert "savedview" not in calendar
 
 
 class TestCalendarPayload:
@@ -475,11 +474,11 @@ class TestCalendarShellAndCopy:
         assert 'href="../#agenda">Lista</a>' in cal_head
         assert 'href="../calendario/" aria-current="page">Calendario</a>' in cal_head
 
-    def test_bottom_bar_is_on_both_pages_with_three_targets(self, tmp_path):
+    def test_bottom_bar_is_on_both_pages_with_four_targets(self, tmp_path):
         _, home, calendar, _ = build(tmp_path)
         for page, links in (
-            (home, ["#top", "#agenda", "calendario/"]),
-            (calendar, ["../", "../#agenda", "../calendario/"]),
+            (home, ["#top", "#agenda", "calendario/", "calendario/#mis-eventos"]),
+            (calendar, ["../", "../#agenda", "../calendario/", "#mis-eventos"]),
         ):
             assert 'class="bottom-bar"' in page
             # It shares the main stacking context with the filter sheet, so
@@ -491,6 +490,7 @@ class TestCalendarShellAndCopy:
                 "Inicio",
                 "Agenda",
                 "Calendario",
+                "Mis eventos",
             ]
         css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
         assert ".bottom-bar {" in css
@@ -524,22 +524,9 @@ class TestCalendarShellAndCopy:
         for word in ("verano", "temporada", "invierno", "otoño", "primavera", "mar del plata"):
             assert word not in js, word
 
-    def test_no_saved_events_or_placeholder_in_this_task(self, tmp_path):
+    def test_saved_view_hook_exists(self, tmp_path):
         _, _, calendar, _ = build(tmp_path)
-        js = CALENDAR_JS.read_text(encoding="utf-8")
-        css = (tmp_path / "assets" / "calendar.css").read_text(encoding="utf-8")
-        combined = calendar + js + css
-        for marker in (
-            "Mis eventos",
-            "saved-btn",
-            "detail-save",
-            "data-heart",
-            "STORAGE_KEY",
-            "localStorage",
-            "savedview",
-            "listview",
-        ):
-            assert marker not in combined, marker
+        assert 'id="savedview"' in calendar
 
     def test_no_javascript_offers_the_agenda_and_accessibility_hooks(self, tmp_path):
         _, _, calendar, _ = build(tmp_path)

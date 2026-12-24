@@ -206,9 +206,12 @@
     return counts;
   }
 
-  function nearestEventDay(index, date, direction) {
+  function nearestEventDay(index, date, direction, minDate, maxDate) {
     var keys = Object.keys(index || {}).filter(function (key) {
-      return (index[key] || []).length > 0;
+      if ((index[key] || []).length === 0) return false;
+      if (minDate != null && key < minDate) return false;
+      if (maxDate != null && key > maxDate) return false;
+      return true;
     }).sort();
     if (direction < 0) {
       var best = null;
@@ -222,6 +225,11 @@
       if (keys[j] > date) return keys[j];
     }
     return null;
+  }
+
+  function parseHashView(hash) {
+    var raw = String(hash == null ? "" : hash).replace(/^#/, "");
+    return raw === "mis-eventos" ? "saved" : "calendar";
   }
 
   function parseHashDay(hash, minMonth, maxMonth, todayIso) {
@@ -239,6 +247,20 @@
     }
   }
 
+  function dayAriaLabel(date, count, savedCount, hasBig, isToday, isPast) {
+    var label = dayLabel(date);
+    if (count || !isPast) label += ", " + count + " " + plural(count, "evento", "eventos");
+    if (savedCount > 0) label += ", " + savedCount + " " + plural(savedCount, "guardado", "guardados");
+    if (hasBig) label += ", gran show";
+    if (isToday) label += ", hoy";
+    if (isPast) label += ", día pasado";
+    return label;
+  }
+
+  function shouldApplyPosterFallback(renderToken, currentToken, eventId, dialogEventId) {
+    return renderToken === currentToken && eventId === dialogEventId;
+  }
+
   var api = {
     isValidIsoDate: isValidIsoDate,
     addDays: addDays,
@@ -250,12 +272,15 @@
     todayInBuenosAires: todayInBuenosAires,
     monthLabel: monthLabel,
     dayLabel: dayLabel,
+    dayAriaLabel: dayAriaLabel,
     shortDate: shortDate,
     matchesFilters: matchesFilters,
     eventsByDate: eventsByDate,
     countByDate: countByDate,
     nearestEventDay: nearestEventDay,
     parseHashDay: parseHashDay,
+    parseHashView: parseHashView,
+    shouldApplyPosterFallback: shouldApplyPosterFallback,
     isFree: isFree,
     priceText: priceText,
     normalizeText: normText
@@ -287,6 +312,15 @@
   var BASE_INDEX = eventsByDate(EVENTS, { free: false, big: false, q: "" });
   var currentIndex = BASE_INDEX;
   var dialogCtx = null;
+  var SAVED = global.CarteleraSaved || null;
+  if (SAVED) SAVED.store.reconcile(EVENTS);
+  var savedEntries = SAVED ? SAVED.store.all() : [];
+  var posterToken = 0;
+  var removedNotice = null;
+  var removedTimer = null;
+  var detailRemovedNotice = null;
+  var detailRemovedTimer = null;
+  var pendingSavedAction = null;
 
   function $(selector) { return document.querySelector(selector); }
 
@@ -322,6 +356,8 @@
     detailSourceRow: $("#detail-source-row"),
     detailSource: $("#detail-source"),
     detailBuy: $("#detail-buy"),
+    detailSave: $("#detail-save"),
+    detailSaveLabel: $("#detail-save-label"),
     detailShare: $("#detail-share"),
     detailMaps: $("#detail-maps"),
     detailStatus: $("#detail-status"),
@@ -329,11 +365,16 @@
     detailDateBtns: $("#detail-date-btns"),
     detailPrev: $("#detail-prev"),
     detailNext: $("#detail-next"),
-    detailPos: $("#detail-pos")
+    detailPos: $("#detail-pos"),
+    layout: $("#calendar-layout"),
+    savedview: $("#savedview"),
+    savedStatus: $("#saved-status")
   };
 
+  var initialView = parseHashView(global.location.hash);
   var initialDay = parseHashDay(global.location.hash, MIN_MONTH, MAX_MONTH, TODAY);
   var state = {
+    view: initialView,
     month: monthOf(initialDay),
     day: initialDay,
     filters: { free: false, big: false, q: "" }
@@ -353,6 +394,16 @@
   function pushHash(date) {
     try {
       global.history.pushState(null, "", "#dia=" + date);
+    } catch (error) {
+      /* history may be blocked in a sandbox */
+    }
+  }
+
+  function pushSavedHash() {
+    try {
+      if (global.location.hash !== "#mis-eventos") {
+        global.history.pushState(null, "", "#mis-eventos");
+      }
     } catch (error) {
       /* history may be blocked in a sandbox */
     }
@@ -393,6 +444,12 @@
     if (kind === "star") {
       path.setAttribute("d", "M12 2.5c.6 5.1 3.9 8.4 9 9-5.1.6-8.4 3.9-9 9-.6-5.1-3.9-8.4-9-9 5.1-.6 8.4-3.9 9-9Z");
       path.setAttribute("fill", "currentColor");
+    } else if (kind === "heart") {
+      path.setAttribute("d", "M12 20.6 4.9 13.9a4.7 4.7 0 0 1 0-6.8 4.6 4.6 0 0 1 6.6 0l.5.5.5-.5a4.6 4.6 0 0 1 6.6 0 4.7 4.7 0 0 1 0 6.8Z");
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "currentColor");
+      path.setAttribute("stroke-width", "1.8");
+      path.setAttribute("stroke-linejoin", "round");
     } else if (kind === "arrow-left") {
       path.setAttribute("d", "M19 12H5m0 0 6-6m-6 6 6 6");
       path.setAttribute("fill", "none");
@@ -412,13 +469,34 @@
     return svg;
   }
 
-  function dayAriaLabel(date, count, hasBig, isToday, isPast) {
-    var label = dayLabel(date);
-    if (count || !isPast) label += ", " + count + " " + plural(count, "evento", "eventos");
-    if (hasBig) label += ", gran show";
-    if (isToday) label += ", hoy";
-    if (isPast) label += ", día pasado";
-    return label;
+  function isSaved(date, id) {
+    return SAVED ? SAVED.store.has(date, id) : false;
+  }
+
+  function savedCountForDate(date) {
+    if (!SAVED) return 0;
+    return SAVED.savedCount(savedEntries, date);
+  }
+
+  function updateHeartButton(btn, on, title) {
+    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute(
+      "aria-label",
+      on ? "Quitar " + title + " de Mis eventos" : "Guardar " + title + " en Mis eventos"
+    );
+  }
+
+  function createHeartButton(id, date, title) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "heart";
+    btn.dataset.heart = "";
+    btn.dataset.id = id;
+    btn.dataset.date = date;
+    btn.dataset.title = title || "";
+    updateHeartButton(btn, isSaved(date, id), title || "");
+    btn.appendChild(svgIcon("heart"));
+    return btn;
   }
 
   function makeDayTitle(date, count) {
@@ -461,6 +539,7 @@
       }
       var events = currentIndex[date] || [];
       var count = events.length;
+      var savedCount = savedCountForDate(date);
       var hasBig = events.some(function (ev) { return ev.big; });
       var isSelected = date === state.day;
       var isToday = date === TODAY;
@@ -470,12 +549,13 @@
       btn.type = "button";
       btn.className = "calday" + (isSelected ? " is-selected" : "") +
         (isToday ? " is-today" : "") + (isPast ? " is-past" : "") +
-        (count === 0 ? " is-empty" : "") + (hasBig ? " has-big" : "");
+        (count === 0 ? " is-empty" : "") + (hasBig ? " has-big" : "") +
+        (savedCount > 0 ? " has-saved" : "");
       btn.dataset.day = date;
       btn.setAttribute("aria-pressed", String(isSelected));
       if (isToday) btn.setAttribute("aria-current", "date");
       btn.tabIndex = date === roveDate ? 0 : -1;
-      btn.setAttribute("aria-label", dayAriaLabel(date, count, hasBig, isToday, isPast));
+      btn.setAttribute("aria-label", dayAriaLabel(date, count, savedCount, hasBig, isToday, isPast));
       var intensity = count === 0 ? 0 : Math.min(1, count / maxCount);
       var tint = count === 0 ? 0 : 0.035 + 0.115 * intensity;
       if (btn.style && btn.style.setProperty) btn.style.setProperty("--tint", tint.toFixed(3));
@@ -494,6 +574,12 @@
         big.className = "calday__mark calday__mark--big";
         big.appendChild(svgIcon("star"));
         marks.appendChild(big);
+      }
+      if (savedCount > 0) {
+        var saved = document.createElement("span");
+        saved.className = "calday__mark calday__mark--saved";
+        saved.appendChild(svgIcon("heart"));
+        marks.appendChild(saved);
       }
       top.appendChild(marks);
       btn.appendChild(top);
@@ -592,6 +678,51 @@
     open.appendChild(time);
     open.appendChild(main);
     row.appendChild(open);
+    row.appendChild(createHeartButton(ev.id, date, ev.title));
+    return row;
+  }
+
+  function createMissingRow(item) {
+    var row = document.createElement("div");
+    row.className = "event event--missing";
+    row.dataset.id = item.id;
+    row.dataset.date = item.date;
+
+    var body = document.createElement("div");
+    body.className = "event__open event__open--static";
+
+    var time = document.createElement("span");
+    time.className = "event__time";
+    time.textContent = item.time || "—";
+
+    var main = document.createElement("span");
+    main.className = "event__main";
+
+    var title = document.createElement("span");
+    title.className = "event__title";
+    title.textContent = item.title;
+    main.appendChild(title);
+
+    var meta = document.createElement("span");
+    meta.className = "event__meta";
+    var venue = document.createElement("span");
+    venue.className = "event__venue";
+    venue.textContent = item.venue;
+    meta.appendChild(venue);
+    main.appendChild(meta);
+
+    /* Every past event leaves the catalogue: only an upcoming one is news. */
+    if (item.date >= TODAY) {
+      var missing = document.createElement("span");
+      missing.className = "event__missing";
+      missing.textContent = "Ya no figura en la cartelera";
+      main.appendChild(missing);
+    }
+
+    body.appendChild(time);
+    body.appendChild(main);
+    row.appendChild(body);
+    row.appendChild(createHeartButton(item.id, item.date, item.title));
     return row;
   }
 
@@ -685,8 +816,8 @@
       ));
       return;
     }
-    var prev = nearestEventDay(currentIndex, state.day, -1);
-    var next = nearestEventDay(currentIndex, state.day, 1);
+    var prev = nearestEventDay(currentIndex, state.day, -1, MIN_DATE, MAX_DATE);
+    var next = nearestEventDay(currentIndex, state.day, 1, MIN_DATE, MAX_DATE);
     var actions = [];
     if (prev) actions.push(makeNearButton(prev, -1));
     if (next) actions.push(makeNearButton(next, 1));
@@ -731,8 +862,36 @@
   function renderAll(opts) {
     opts = opts || {};
     currentIndex = eventsByDate(EVENTS, state.filters);
+    var savedMode = state.view === "saved";
+    if (els.layout) els.layout.hidden = savedMode;
+    if (els.filters) els.filters.hidden = savedMode;
+    if (els.savedview) els.savedview.hidden = !savedMode;
+    var savedLinks = document.querySelectorAll('[data-saved-link]');
+    for (var i = 0; i < savedLinks.length; i++) {
+      var link = savedLinks[i];
+      if (link.getAttribute("href") === "#mis-eventos") {
+        if (savedMode) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      }
+    }
+    var bottomCalendar = document.querySelector('.bottom-bar__item[href="../calendario/"]');
+    var bottomSaved = document.querySelector('.bottom-bar__item[href="#mis-eventos"]');
+    if (bottomCalendar) {
+      if (savedMode) bottomCalendar.removeAttribute("aria-current");
+      else bottomCalendar.setAttribute("aria-current", "page");
+    }
+    if (bottomSaved) {
+      if (savedMode) bottomSaved.setAttribute("aria-current", "page");
+      else bottomSaved.removeAttribute("aria-current");
+    }
     syncControls();
-    renderCalendar(opts);
+    if (savedMode) {
+      updateSavedStatus();
+      renderSavedView(opts);
+    } else {
+      if (els.savedStatus) els.savedStatus.hidden = true;
+      renderCalendar(opts);
+    }
   }
 
   function maybeScrollPanelToView() {
@@ -756,7 +915,9 @@
     opts = opts || {};
     if (!isValidIsoDate(date) || date < MIN_DATE || date > MAX_DATE) return;
     var changed = date !== state.day;
-    if (changed && opts.history !== false) pushHash(date);
+    var viewChanged = state.view !== "calendar";
+    if ((changed || viewChanged) && opts.history !== false) pushHash(date);
+    state.view = "calendar";
     state.day = date;
     state.month = monthOf(date);
     renderAll({ focusGridDate: opts.gridFocusDate || null });
@@ -799,6 +960,345 @@
     else if (opts.focus === "search") els.fQ.focus();
   }
 
+  function clearRemovedNotice() {
+    if (removedTimer) {
+      global.clearTimeout(removedTimer);
+      removedTimer = null;
+    }
+    removedNotice = null;
+    if (els.savedStatus) {
+      clearElement(els.savedStatus);
+      els.savedStatus.hidden = true;
+    }
+  }
+
+  function updateSavedStatus() {
+    if (!els.savedStatus) return;
+    clearElement(els.savedStatus);
+    if (!removedNotice || state.view !== "saved") {
+      els.savedStatus.hidden = true;
+      return;
+    }
+    els.savedStatus.hidden = false;
+    var text = document.createElement("span");
+    text.textContent = 'Quitaste "' + removedNotice.entry.title + '" de Mis eventos.';
+    var undo = document.createElement("button");
+    undo.type = "button";
+    undo.className = "linkbtn";
+    undo.dataset.undoRemove = "";
+    undo.textContent = "Deshacer";
+    els.savedStatus.appendChild(text);
+    els.savedStatus.appendChild(undo);
+  }
+
+  function setRemovedNotice(entry) {
+    if (removedTimer) {
+      global.clearTimeout(removedTimer);
+      removedTimer = null;
+    }
+    removedNotice = { entry: entry };
+    updateSavedStatus();
+    var target = entry;
+    removedTimer = global.setTimeout(function () {
+      if (removedNotice && removedNotice.entry === target) {
+        removedNotice = null;
+        updateSavedStatus();
+      }
+      removedTimer = null;
+    }, 8000);
+  }
+
+  function clearDetailStatus() {
+    if (detailRemovedTimer) {
+      global.clearTimeout(detailRemovedTimer);
+      detailRemovedTimer = null;
+    }
+    detailRemovedNotice = null;
+    if (els.detailStatus) clearElement(els.detailStatus);
+  }
+
+  function showDetailRemoved(entry) {
+    if (detailRemovedTimer) {
+      global.clearTimeout(detailRemovedTimer);
+      detailRemovedTimer = null;
+    }
+    detailRemovedNotice = { entry: entry };
+    clearElement(els.detailStatus);
+    var text = document.createElement("span");
+    text.textContent = "Quitado de Mis eventos.";
+    var undo = document.createElement("button");
+    undo.type = "button";
+    undo.className = "linkbtn";
+    undo.dataset.undoDetail = "";
+    undo.textContent = "Deshacer";
+    els.detailStatus.appendChild(text);
+    els.detailStatus.appendChild(undo);
+    var target = entry;
+    detailRemovedTimer = global.setTimeout(function () {
+      if (detailRemovedNotice && detailRemovedNotice.entry === target) {
+        detailRemovedNotice = null;
+        clearElement(els.detailStatus);
+      }
+      detailRemovedTimer = null;
+    }, 8000);
+  }
+
+  function restoreRemovedEntry(entry, fromDetail) {
+    if (!entry || !SAVED) return;
+    clearRemovedNotice();
+    pendingSavedAction = {
+      saving: true,
+      restore: true,
+      entry: entry,
+      fromSavedView: !fromDetail
+    };
+    SAVED.store.add(entry);
+    pendingSavedAction = null;
+  }
+
+  function toggleSaved(id, date, sourceEl) {
+    if (!SAVED) return;
+    var existing = SAVED.store.find(date, id);
+    if (existing) {
+      var fromSaved = Boolean(sourceEl && sourceEl.closest && sourceEl.closest("#savedview"));
+      pendingSavedAction = { saving: false, fromSavedView: fromSaved, entry: existing };
+      SAVED.store.remove(date, id);
+      pendingSavedAction = null;
+      return;
+    }
+    var ev = BY_ID.get(id);
+    if (!ev || (ev.dates && ev.dates.indexOf(date) === -1)) return;
+    var entry = SAVED.makeEntry(id, date, ev.title, ev.venue, ev.time);
+    if (!entry) return;
+    pendingSavedAction = { saving: true, fromSavedView: false, entry: entry };
+    SAVED.store.add(entry);
+    pendingSavedAction = null;
+  }
+
+  function makeSavedGroup(group, isPast) {
+    var section = document.createElement("section");
+    section.className = "savedgroup" + (isPast ? " savedgroup--past" : "");
+    var titleId = "saved-group-" + group.date;
+    section.setAttribute("aria-labelledby", titleId);
+
+    var head = document.createElement("div");
+    head.className = "savedgroup__head";
+    var title = document.createElement("h3");
+    title.className = "savedgroup__title";
+    title.id = titleId;
+    title.setAttribute("aria-label", dayLabel(group.date));
+    var num = document.createElement("span");
+    num.className = "savedgroup__num";
+    num.setAttribute("aria-hidden", "true");
+    num.textContent = String(dayOfMonth(group.date));
+    var wd = document.createElement("span");
+    wd.className = "savedgroup__wd";
+    wd.setAttribute("aria-hidden", "true");
+    wd.textContent = weekdayCap(group.date);
+    var month = document.createElement("span");
+    month.className = "savedgroup__month";
+    month.setAttribute("aria-hidden", "true");
+    month.textContent = monthName(group.date) + " " + yearOf(group.date);
+    title.appendChild(num);
+    title.appendChild(wd);
+    title.appendChild(month);
+    head.appendChild(title);
+
+    var right = document.createElement("div");
+    right.className = "savedgroup__right";
+    var count = document.createElement("span");
+    count.className = "savedgroup__count";
+    count.textContent = group.count + " " + plural(group.count, "evento", "eventos");
+    var goto = document.createElement("button");
+    goto.type = "button";
+    goto.className = "linkbtn";
+    goto.dataset.gotoCalendar = group.date;
+    goto.setAttribute("aria-label", "Ver el " + dayLabel(group.date) + " en el calendario");
+    goto.textContent = "Ver día";
+    if (group.date < MIN_DATE || group.date > MAX_DATE) goto.disabled = true;
+    right.appendChild(count);
+    right.appendChild(goto);
+    head.appendChild(right);
+    section.appendChild(head);
+
+    var noticeText = SAVED ? SAVED.dayNotice(group.count) : null;
+    if (noticeText) {
+      var notice = document.createElement("p");
+      notice.className = "nightnotice";
+      notice.appendChild(svgIcon("star"));
+      var noticeLabel = document.createElement("span");
+      noticeLabel.textContent = noticeText;
+      notice.appendChild(noticeLabel);
+      section.appendChild(notice);
+    }
+
+    var list = document.createElement("div");
+    list.className = "savedgroup__events";
+    group.items.forEach(function (item) {
+      if (item.missing) list.appendChild(createMissingRow(item));
+      else list.appendChild(createEventRow(item.event, group.date));
+    });
+    section.appendChild(list);
+    return section;
+  }
+
+  function renderSavedView(opts) {
+    opts = opts || {};
+    var hadFocus = Boolean(document.activeElement && els.savedview.contains(document.activeElement));
+    clearElement(els.savedview);
+    var grouped = SAVED
+      ? SAVED.groupSaved(savedEntries, BY_ID, TODAY)
+      : { total: 0, upcoming: [], past: [] };
+
+    var head = document.createElement("div");
+    head.className = "savedhead";
+    var headText = document.createElement("div");
+    var h2 = document.createElement("h2");
+    h2.id = "saved-title";
+    h2.tabIndex = -1;
+    h2.appendChild(document.createTextNode("Mis "));
+    var em = document.createElement("em");
+    em.textContent = "eventos";
+    h2.appendChild(em);
+    var note = document.createElement("p");
+    note.className = "savedhead__note";
+    note.textContent = grouped.total + " " + plural(grouped.total, "evento guardado", "eventos guardados") +
+      " · Se guardan en este navegador.";
+    headText.appendChild(h2);
+    headText.appendChild(note);
+    head.appendChild(headText);
+    var back = document.createElement("a");
+    back.className = "btn btn--ghost";
+    back.href = "#dia=" + state.day;
+    back.dataset.gotoCalendar = state.day;
+    back.textContent = "Ver calendario";
+    head.appendChild(back);
+    els.savedview.appendChild(head);
+
+    if (!grouped.total) {
+      var empty = makeEmpty(
+        "Todavía no guardaste eventos.",
+        "En el calendario, tocá el corazón de un evento para guardarlo acá. Se guarda en este navegador.",
+        []
+      );
+      empty.classList.add("empty--saved");
+      var row = document.createElement("div");
+      row.className = "empty__actions";
+      var pick = document.createElement("a");
+      pick.className = "btn btn--soft";
+      pick.href = "#dia=" + state.day;
+      pick.dataset.gotoCalendar = state.day;
+      pick.textContent = "Elegí eventos en el calendario";
+      row.appendChild(pick);
+      empty.appendChild(row);
+      els.savedview.appendChild(empty);
+    } else {
+      if (grouped.upcoming.length) {
+        var groups = document.createElement("div");
+        groups.className = "savedgroups";
+        grouped.upcoming.forEach(function (group) {
+          groups.appendChild(makeSavedGroup(group, false));
+        });
+        els.savedview.appendChild(groups);
+      }
+      if (grouped.past.length) {
+        var pastWrap = document.createElement("div");
+        pastWrap.className = "savedpast";
+        var pastTitle = document.createElement("h3");
+        pastTitle.className = "savedpast__title";
+        pastTitle.textContent = "Ya pasaron";
+        pastWrap.appendChild(pastTitle);
+        var pastGroups = document.createElement("div");
+        pastGroups.className = "savedgroups";
+        grouped.past.forEach(function (group) {
+          pastGroups.appendChild(makeSavedGroup(group, true));
+        });
+        pastWrap.appendChild(pastGroups);
+        els.savedview.appendChild(pastWrap);
+      }
+    }
+
+    if (opts.focusRestore) {
+      var restored = null;
+      var hearts = els.savedview.querySelectorAll("[data-heart]");
+      for (var i = 0; i < hearts.length; i++) {
+        if (opts.restoreEntry &&
+            hearts[i].dataset.id === opts.restoreEntry.id &&
+            hearts[i].dataset.date === opts.restoreEntry.date) {
+          restored = hearts[i];
+          break;
+        }
+      }
+      if (!restored) restored = document.getElementById("saved-title") || h2;
+      if (restored && restored.focus) restored.focus();
+      return;
+    }
+    if (opts.focusAfterRemove || (hadFocus && !dialogCtx)) {
+      var heading = document.getElementById("saved-title") || h2;
+      if (heading && heading.focus) heading.focus();
+    }
+  }
+
+  function handleSavedChange(info) {
+    if (!SAVED) return;
+    savedEntries = SAVED.store.all();
+    var action = pendingSavedAction;
+    var hearts = document.querySelectorAll("[data-heart]");
+    for (var i = 0; i < hearts.length; i++) {
+      var btn = hearts[i];
+      updateHeartButton(btn, isSaved(btn.dataset.date, btn.dataset.id), btn.dataset.title || "");
+    }
+    if (dialogCtx) updateDialogSaveState();
+    var removed = info && info.type === "remove" ? info.entry : null;
+    if (removed) {
+      if (state.view === "saved") setRemovedNotice(removed);
+      if (dialogCtx) showDetailRemoved(removed);
+    } else if (info && info.type === "add" && info.entry) {
+      if (removedNotice && removedNotice.entry.id === info.entry.id &&
+          removedNotice.entry.date === info.entry.date) {
+        clearRemovedNotice();
+      }
+      if (detailRemovedNotice && detailRemovedNotice.entry.id === info.entry.id &&
+          detailRemovedNotice.entry.date === info.entry.date) {
+        clearDetailStatus();
+      }
+    }
+    if (state.view === "saved") {
+      var focusAfterRemove = Boolean(action && !action.saving && action.fromSavedView && !dialogCtx);
+      var focusRestore = Boolean(action && action.restore && !dialogCtx);
+      renderSavedView({
+        focusAfterRemove: focusAfterRemove,
+        focusRestore: focusRestore,
+        restoreEntry: focusRestore && action ? action.entry : null
+      });
+    } else {
+      renderGrid();
+    }
+  }
+
+  function openSavedView() {
+    if (state.view === "saved") return;
+    if (dialogCtx) closeDetail({ skipFocus: true });
+    state.view = "saved";
+    pushSavedHash();
+    renderAll();
+    var heading = document.getElementById("saved-title");
+    if (heading && heading.focus) heading.focus();
+  }
+
+  function updateDialogSaveState() {
+    if (!dialogCtx || !els.detailSave) return;
+    var ev = BY_ID.get(dialogCtx.eventId);
+    if (!ev) return;
+    var on = isSaved(dialogCtx.date, dialogCtx.eventId);
+    els.detailSave.setAttribute("aria-pressed", String(on));
+    els.detailSaveLabel.textContent = on ? "Guardado" : "Guardar";
+    els.detailSave.setAttribute(
+      "aria-label",
+      (on ? "Quitar " : "Guardar ") + ev.title + (on ? " de Mis eventos" : " en Mis eventos")
+    );
+  }
+
   function variantFor(text) {
     var seed = String(text || "");
     var sum = 0;
@@ -818,6 +1318,7 @@
 
   function renderPoster(ev) {
     var poster = els.detailPoster;
+    var token = ++posterToken;
     poster.className = "detail__poster";
     poster.setAttribute("aria-hidden", "true");
     clearElement(poster);
@@ -829,6 +1330,7 @@
     var img = document.createElement("img");
     function fail() {
       if (failed) return;
+      if (!shouldApplyPosterFallback(token, posterToken, ev.id, dialogCtx ? dialogCtx.eventId : null)) return;
       failed = true;
       fallbackPoster(ev);
     }
@@ -940,7 +1442,8 @@
     var nextEv = dialogCtx.list[dialogCtx.index + 1];
     els.detailPrev.setAttribute("aria-label", prevEv ? "Evento anterior: " + prevEv.title : "Evento anterior");
     els.detailNext.setAttribute("aria-label", nextEv ? "Evento siguiente: " + nextEv.title : "Evento siguiente");
-    els.detailStatus.textContent = "";
+    clearDetailStatus();
+    updateDialogSaveState();
   }
 
   function openDetail(id, date, trigger, list) {
@@ -977,15 +1480,20 @@
       els.dialog.removeAttribute("open");
     }
     document.body.classList.remove("dialog-open");
-    if (els.detailStatus) els.detailStatus.textContent = "";
+    clearDetailStatus();
     if (opts.skipFocus) return;
     var trigger = ctx && ctx.trigger;
     if (trigger && trigger.isConnected) { trigger.focus(); return; }
+    if (state.view === "saved") {
+      var heading = document.getElementById("saved-title");
+      if (heading && heading.focus) { heading.focus(); return; }
+    }
     els.daypanelTitle.focus();
   }
 
-  function openDetailFromRow(id, date, trigger) {
-    openDetail(id, date, trigger, currentIndex[date] || []);
+  function openDetailFromRow(id, date, trigger, source) {
+    var list = source === "saved" ? (BASE_INDEX[date] || []) : (currentIndex[date] || []);
+    openDetail(id, date, trigger, list);
   }
 
   function stepDialog(delta) {
@@ -1009,16 +1517,22 @@
       clearFilters({ focus: source === "panel" ? "panel" : "search" });
       return true;
     }
+    var heart = event.target.closest("[data-heart]");
+    if (heart) {
+      event.preventDefault();
+      toggleSaved(heart.dataset.id, heart.dataset.date, heart);
+      return true;
+    }
     var openBtn = event.target.closest("[data-open-event]");
     if (openBtn) {
       event.preventDefault();
-      openDetailFromRow(openBtn.dataset.id, openBtn.dataset.date, openBtn);
+      openDetailFromRow(openBtn.dataset.id, openBtn.dataset.date, openBtn, source);
       return true;
     }
     var row = event.target.closest(".event");
-    if (row && !event.target.closest("button, a")) {
+    if (row && !row.classList.contains("event--missing") && !event.target.closest("button, a")) {
       var trigger = row.querySelector("[data-open-event]");
-      openDetailFromRow(row.dataset.id, row.dataset.date, trigger || row);
+      openDetailFromRow(row.dataset.id, row.dataset.date, trigger || row, source);
       return true;
     }
     return false;
@@ -1058,6 +1572,29 @@
       selectDay(near.dataset.gotoDay, { focus: "panelTitle" });
     }
   });
+
+  els.savedview.addEventListener("click", function (event) {
+    var goto = event.target.closest("[data-goto-calendar]");
+    if (goto) {
+      event.preventDefault();
+      if (goto.disabled) return;
+      var date = goto.dataset.gotoCalendar;
+      if (!isValidIsoDate(date) || date < MIN_DATE || date > MAX_DATE) return;
+      selectDay(date, { focus: "panelTitle" });
+      return;
+    }
+    handleEventAreaClick(event, "saved");
+  });
+
+  if (els.savedStatus) {
+    els.savedStatus.addEventListener("click", function (event) {
+      var undo = event.target.closest("[data-undo-remove]");
+      if (!undo || !removedNotice) return;
+      event.preventDefault();
+      var entry = removedNotice.entry;
+      restoreRemovedEntry(entry, false);
+    });
+  }
 
   els.prevMonth.addEventListener("click", function () { changeMonth(-1); });
   els.nextMonth.addEventListener("click", function () { changeMonth(1); });
@@ -1108,6 +1645,20 @@
   });
   els.detailPrev.addEventListener("click", function () { stepDialog(-1); });
   els.detailNext.addEventListener("click", function () { stepDialog(1); });
+  if (els.detailSave) {
+    els.detailSave.addEventListener("click", function () {
+      if (!dialogCtx) return;
+      toggleSaved(dialogCtx.eventId, dialogCtx.date, els.detailSave);
+    });
+  }
+  els.detailStatus.addEventListener("click", function (event) {
+    var undo = event.target.closest("[data-undo-detail]");
+    if (!undo || !detailRemovedNotice) return;
+    event.preventDefault();
+    var entry = detailRemovedNotice.entry;
+    clearDetailStatus();
+    restoreRemovedEntry(entry, true);
+  });
 
   els.detailShare.addEventListener("click", function () {
     if (!dialogCtx) return;
@@ -1115,6 +1666,7 @@
     if (!ev) return;
     var url = global.location.href.split("#")[0] + "#dia=" + encodeURIComponent(dialogCtx.date);
     function setStatus(message) {
+      clearDetailStatus();
       if (els.detailStatus) els.detailStatus.textContent = message;
     }
     function copyFallback() {
@@ -1150,13 +1702,36 @@
   });
 
   function syncFromHash() {
-    var day = parseHashDay(global.location.hash, MIN_MONTH, MAX_MONTH, TODAY);
+    var hash = global.location.hash;
+    if (parseHashView(hash) === "saved") {
+      if (dialogCtx) closeDetail({ skipFocus: true });
+      if (state.view === "saved") return;
+      state.view = "saved";
+      renderAll();
+      var savedHeading = document.getElementById("saved-title");
+      if (savedHeading && savedHeading.focus) savedHeading.focus();
+      return;
+    }
+    var day = parseHashDay(hash, MIN_MONTH, MAX_MONTH, TODAY);
     replaceHash(day);
-    if (day === state.day && state.month === monthOf(day)) return;
+    if (state.view === "calendar" && day === state.day && state.month === monthOf(day)) return;
     if (dialogCtx) closeDetail({ skipFocus: true });
+    state.view = "calendar";
     state.day = day;
     state.month = monthOf(day);
     renderAll({ focusGridDate: day });
+  }
+
+  var savedLinks = document.querySelectorAll("[data-saved-link]");
+  for (var sl = 0; sl < savedLinks.length; sl++) {
+    (function (link) {
+      if (link.getAttribute("href").charAt(0) !== "#") return;
+      link.addEventListener("click", function (event) {
+        event.preventDefault();
+        if (state.view === "saved") selectDay(state.day, { focus: "panelTitle" });
+        else openSavedView();
+      });
+    })(savedLinks[sl]);
   }
 
   if (global.addEventListener) {
@@ -1164,6 +1739,7 @@
     global.addEventListener("hashchange", syncFromHash);
   }
 
-  replaceHash(initialDay);
+  if (SAVED) SAVED.store.onChange(handleSavedChange);
+  if (state.view !== "saved") replaceHash(initialDay);
   renderAll();
 })(typeof globalThis !== "undefined" ? globalThis : this);

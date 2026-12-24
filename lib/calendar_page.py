@@ -144,17 +144,26 @@ def render_bottom_bar(root: str = "", current: str = "home") -> str:
     active tab (`home` or `calendar`).
     """
     home_href = "#top" if not root else root
+    saved_href = "#mis-eventos" if root else f"{root}calendario/#mis-eventos"
     items = [
         ("home", "Inicio", home_href),
         ("agenda", "Agenda", f"{root}#agenda"),
         ("calendar", "Calendario", f"{root}calendario/"),
+        ("saved", "Mis eventos", saved_href),
     ]
     links = []
     for tab, label, href in items:
         active = ' aria-current="page"' if tab == current else ""
+        saved_attrs = ' data-saved-link aria-label="Mis eventos"' if tab == "saved" else ""
+        badge = (
+            '<b class="bottom-bar__count" data-saved-count aria-hidden="true" hidden>0</b>'
+            if tab == "saved"
+            else ""
+        )
         links.append(
             f'<a class="bottom-bar__item{" is-active" if tab == current else ""}" '
-            f'href="{esc(href)}"{active}><span>{esc(label)}</span></a>'
+            f'href="{esc(href)}"{active}{saved_attrs}>'
+            f'<span>{esc(label)}</span>{badge}</a>'
         )
     return (
         '<nav class="bottom-bar" aria-label="Navegación principal">'
@@ -282,6 +291,7 @@ Grandes shows
 <li><span class="swatch swatch--past" aria-hidden="true"></span>Pasado</li>
 <li><span class="swatch swatch--int" aria-hidden="true"><i></i></span>Barra = eventos</li>
 <li><span class="swatch swatch--big" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5c.6 5.1 3.9 8.4 9 9-5.1.6-8.4 3.9-9 9-.6-5.1-3.9-8.4-9-9 5.1-.6 8.4-3.9 9-9Z" fill="currentColor"/></svg></span>Gran show</li>
+<li><span class="swatch swatch--saved" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 20.6 4.9 13.9a4.7 4.7 0 0 1 0-6.8 4.6 4.6 0 0 1 6.6 0l.5.5.5-.5a4.6 4.6 0 0 1 6.6 0 4.7 4.7 0 0 1 0 6.8Z" fill="currentColor"/></svg></span>Guardado</li>
 </ul>
 </section>
 <section class="daypanel" id="daypanel" aria-labelledby="daypanel-title">
@@ -300,6 +310,8 @@ Grandes shows
 <div class="daypanel__list" id="daypanel-list"></div>
 </section>
 </div>
+<section class="savedview" id="savedview" hidden aria-labelledby="saved-title"></section>
+<p class="savedstatus" id="saved-status" role="status" aria-live="polite" hidden></p>
 {footer}
 {bottom_bar}
 </main>
@@ -329,6 +341,10 @@ Gran show
 <div class="detail__actions">
 <div class="detail__buy" id="detail-buy"></div>
 <div class="detail__secondary">
+<button type="button" class="btn btn--ghost" id="detail-save" aria-pressed="false">
+<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20.6 4.9 13.9a4.7 4.7 0 0 1 0-6.8 4.6 4.6 0 0 1 6.6 0l.5.5.5-.5a4.6 4.6 0 0 1 6.6 0 4.7 4.7 0 0 1 0 6.8Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+<span id="detail-save-label">Guardar</span>
+</button>
 <button type="button" class="btn btn--ghost" id="detail-share">
 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
 <path d="M12 15V4m0 0L8.3 7.7M12 4l3.7 3.7M5.5 13.5V18a1.5 1.5 0 0 0 1.5 1.5h10A1.5 1.5 0 0 0 18.5 18v-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
@@ -360,9 +376,11 @@ Gran show
 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
 </button>
 </div>
+<p class="detail__note">Mis eventos se guardan en este navegador.</p>
 </div>
 </dialog>
 <script id="events-data" type="application/json">{payload_json}</script>
+<script src="../assets/saved.js"></script>
 <script src="../assets/calendar.js"></script>
 </body>
 </html>

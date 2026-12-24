@@ -1263,6 +1263,7 @@ class TestDeterministicBuild:
         assert (tmp_path / "assets" / "filter.js").exists()
         assert (tmp_path / "assets" / "app.js").exists()
         assert (tmp_path / "assets" / "calendar.js").exists()
+        assert (tmp_path / "assets" / "saved.js").exists()
         assert (tmp_path / "favicon.svg").exists()
         assert stats["files"] == [
             "index.html",
@@ -1271,6 +1272,7 @@ class TestDeterministicBuild:
             "assets/calendar.css",
             "assets/filter.js",
             "assets/app.js",
+            "assets/saved.js",
             "assets/calendar.js",
             "favicon.svg",
         ]

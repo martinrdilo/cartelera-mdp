@@ -20,8 +20,8 @@ Rama: `feat/calendario` (desde `main` @ e6ec2c3) · Runner: `.venv/bin/python -m
 ## Tasks
 
 - T1 — Home sin filas. `S1` · hecho · 8171b3f
-- T2 — Página del calendario y accesos. `S2-S8 S10 S11` · hecho
-- T3 — Mis eventos. `S9-S11` · pendiente
+- T2 — Página del calendario y accesos. `S2-S8 S10 S11` · hecho · 2409e20 + cad1655
+- T3 — Mis eventos. `S9-S11` · hecho
 - T4 — Integración: build real, navegador compu/celular, README. pendiente
 
 ## Log
@@ -31,3 +31,4 @@ Rama: `feat/calendario` (desde `main` @ e6ec2c3) · Runner: `.venv/bin/python -m
 - L3 (aprobación de accesos, página propia y arranque en hoy): "dale, me parece bien. Ademas, quiero sacar la fila de "grandes shows de la temporada". Que solamente queden los destacados del finde y la semana"
 - L4 (interpretación): «solamente queden los destacados» saca también «Esta noche»; el calendario abre en hoy y cubre ese uso.
 - L5 (T2): S6 medida con datos reales: solo sala grande dejaba 26 de 31 días de enero con estrella; con show no menor y precio ≥ p75 o desconocido quedan 11. Un día pasado sin catálogo no dice «0 eventos». `data/venues.json` y `verify/*` cambiaron por otro trabajo simultáneo: fuera de estos commits.
+- L6 (T3): el slug de un evento lleva su primera fecha futura, así que cambia cuando pasa una función (4 shows de enero). Un guardado se reengancha por título + sala + fecha; probado con un build al 2027-01-10. Los pasados no dicen «Ya no figura». En ≤980px el acceso a Mis eventos vive solo en la barra de abajo.

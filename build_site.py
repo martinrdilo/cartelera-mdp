@@ -1360,6 +1360,18 @@ def render_header(root: str = "", current: str = "home", show_search: bool = Tru
             '<kbd class="search__kbd" aria-hidden="true">/</kbd>'
             "</label>"
         )
+    saved_href = "#mis-eventos" if root else "calendario/#mis-eventos"
+    saved_html = (
+        f'<a class="savedlink{" savedlink--end" if not show_search else ""}" '
+        f'href="{saved_href}" data-saved-link aria-label="Mis eventos">'
+        '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'
+        '<path d="M12 20.6 4.9 13.9a4.7 4.7 0 0 1 0-6.8 4.6 4.6 0 0 1 6.6 0l.5.5.5-.5a4.6 4.6 0 0 1 6.6 0 4.7 4.7 0 0 1 0 6.8Z" '
+        'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>'
+        "</svg>"
+        '<span>Mis eventos</span>'
+        '<b class="savedlink__count" data-saved-count aria-hidden="true" hidden>0</b>'
+        "</a>"
+    )
     return (
         '<header class="topbar">'
         '<div class="topbar__in">'
@@ -1372,6 +1384,7 @@ def render_header(root: str = "", current: str = "home", show_search: bool = Tru
         f'{"".join(nav_links)}'
         "</nav>"
         f"{search_html}"
+        f"{saved_html}"
         "</div>"
         "</header>"
     )
@@ -2493,6 +2506,7 @@ def render_index(
 </main>
 <script id="events-data" type="application/json">{payload}</script>
 <script src="assets/filter.js"></script>
+<script src="assets/saved.js"></script>
 <script src="assets/app.js"></script>
 </body>
 </html>
@@ -2579,6 +2593,7 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
     shutil.copyfile(ASSETS_SRC / "calendar.css", out_dir / "assets" / "calendar.css")
     shutil.copyfile(ASSETS_SRC / "filter.js", out_dir / "assets" / "filter.js")
     shutil.copyfile(ASSETS_SRC / "app.js", out_dir / "assets" / "app.js")
+    shutil.copyfile(ASSETS_SRC / "saved.js", out_dir / "assets" / "saved.js")
     shutil.copyfile(ASSETS_SRC / "calendar.js", out_dir / "assets" / "calendar.js")
     shutil.copyfile(ASSETS_SRC / "favicon.svg", out_dir / "favicon.svg")
 
@@ -2597,6 +2612,7 @@ def build(data_dir: Path = DEFAULT_DATA_DIR, out_dir: Path = DEFAULT_OUT_DIR, to
             "assets/calendar.css",
             "assets/filter.js",
             "assets/app.js",
+            "assets/saved.js",
             "assets/calendar.js",
             "favicon.svg",
         ],
