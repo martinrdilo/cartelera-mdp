@@ -7,13 +7,11 @@
   "use strict";
 
   /* Whether a filter combination keeps the row. `state` is the filter bar:
-     free (gratis), ticket (solo con entrada online), big (grandes shows, the
-     condition the Grandes rail shows), venue (sala), type (tipo de
+     free (gratis), ticket (solo con entrada online), venue (sala), type (tipo de
      espectáculo) and the already-normalized query (búsqueda). */
   function matchesFilters(row, state) {
     if (state.free && row.dataset.free !== "1") return false;
     if (state.ticket && row.dataset.ticket !== "1") return false;
-    if (state.big && row.dataset.big !== "1") return false;
     if (state.venue && row.dataset.venue !== state.venue) return false;
     /* An untyped row publishes data-type="": it never matches a chosen type. */
     if (state.type && row.dataset.type !== state.type) return false;

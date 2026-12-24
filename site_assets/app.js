@@ -94,7 +94,6 @@
     venue: null,
     type: null,
     query: "",
-    big: false,
   };
   var autoSwitched = false;
 
@@ -123,23 +122,21 @@
     return filterReady ? Filter.inView(row, view, data.windows) : true;
   }
 
-  /* What narrows the agenda: the chips, the sala, the show type, the query
-     and the big condition a rail may have applied. The day or month view is a
-     position in the agenda, not a filter. */
+  /* What narrows the agenda: the chips, the sala, the show type and the
+     query. The day or month view is a position in the agenda, not a filter. */
   function activeFilters() {
     return (
       state.free ||
       state.ticket ||
       Boolean(state.venue) ||
       Boolean(state.type) ||
-      Boolean(state.query) ||
-      state.big
+      Boolean(state.query)
     );
   }
 
   /* S2: a control only changes the agenda. Nothing on the page hides the
-     featured hero or the intent rails any more, so "Limpiar filtros" covers
-     a filter or a period away from the page's default view. */
+     featured hero any more, so "Limpiar filtros" covers a filter or a period
+     away from the page's default view. */
   function anyFilter() {
     return activeFilters() || state.view !== defaultView;
   }
@@ -151,15 +148,6 @@
       (state.venue ? 1 : 0) +
       (state.type ? 1 : 0)
     );
-  }
-
-  /* The big condition only ever comes from the Grandes rail, whose cards are
-     all big shows. Any direct control drops it, so a stale big filter can
-     never keep an event hidden without a visible chip to turn it off. Like
-     the flyer condition it replaces, it is not one of the chips counted in
-     the mobile badge. */
-  function clearBig() {
-    state.big = false;
   }
 
   function motionBehavior() {
@@ -362,7 +350,6 @@
     var parts = [viewSummary()];
     if (state.free) parts.push("Gratis");
     if (state.ticket) parts.push("Con entrada online");
-    if (state.big) parts.push("Grandes shows");
     if (state.type) parts.push(typeName());
     if (state.venue) parts.push(venueLabel());
     return parts.join(" · ");
@@ -549,7 +536,6 @@
     state.type = null;
     state.query = "";
     state.view = defaultView;
-    clearBig();
     searchInputs.forEach(function (input) {
       input.value = "";
     });
@@ -564,7 +550,6 @@
     button.addEventListener("click", function () {
       var view = button.dataset.view;
       state.view = state.view === view && view !== "all" ? "all" : view;
-      clearBig();
       render("view");
       scrollToAgenda();
     });
@@ -574,7 +559,6 @@
     option.addEventListener("click", function () {
       var view = "month:" + option.dataset.month;
       state.view = state.view === view ? "all" : view;
-      clearBig();
       closePop(monthPop);
       render("month");
       scrollToAgenda();
@@ -585,7 +569,6 @@
   if (freeButton) {
     freeButton.addEventListener("click", function () {
       state.free = !state.free;
-      clearBig();
       render("free");
       scrollToAgenda();
     });
@@ -595,7 +578,6 @@
     ticketButton.addEventListener("click", function () {
       state.ticket = !state.ticket;
       persistTicketOnly(state.ticket);
-      clearBig();
       render("ticket");
       scrollToAgenda();
     });
@@ -605,7 +587,6 @@
     option.addEventListener("click", function () {
       var venue = option.dataset.venue || null;
       state.venue = state.venue === venue ? null : venue;
-      clearBig();
       closePop(salaPop);
       render("venue");
       scrollToAgenda();
@@ -617,7 +598,6 @@
     option.addEventListener("click", function () {
       var kind = option.dataset.type || null;
       state.type = state.type === kind ? null : kind;
-      clearBig();
       closePop(typePop);
       render("type");
       scrollToAgenda();
@@ -654,7 +634,6 @@
       persistTicketOnly(false);
       state.venue = null;
       state.type = null;
-      state.big = false;
       state.query = "";
       state.view = kind === "weekend" ? "weekend" : kind === "next-weekend" ? "next-weekend" : "all";
       searchInputs.forEach(function (input) {
@@ -688,7 +667,6 @@
   if (sheetFree) {
     sheetFree.addEventListener("click", function () {
       state.free = !state.free;
-      clearBig();
       render("sheet-free");
     });
   }
@@ -696,21 +674,18 @@
     sheetTicket.addEventListener("click", function () {
       state.ticket = !state.ticket;
       persistTicketOnly(state.ticket);
-      clearBig();
       render("sheet-ticket");
     });
   }
   if (sheetSala) {
     sheetSala.addEventListener("change", function () {
       state.venue = sheetSala.value || null;
-      clearBig();
       render("sheet-venue");
     });
   }
   if (sheetType) {
     sheetType.addEventListener("change", function () {
       state.type = sheetType.value || null;
-      clearBig();
       render("sheet-type");
     });
   }
@@ -734,7 +709,6 @@
     searchInputs.forEach(function (input) {
       if (input.value !== raw) input.value = raw;
     });
-    clearBig();
     render("search");
     /* The first character of a search is an applied control, so it lands on
        the agenda; the rest of the word only narrows it in place. */
@@ -838,86 +812,6 @@
   }
   showFeaturedSlide(0);
 
-  /* ---------------------------------------------------------------- rails */
-
-  slice(document.querySelectorAll("[data-rail]")).forEach(function (rail) {
-    var track = rail.querySelector(".rail__list");
-    var prev = rail.querySelector('[data-dir="prev"]');
-    var next = rail.querySelector('[data-dir="next"]');
-    if (!track || !prev || !next) return;
-    function step() {
-      return Math.round(track.clientWidth);
-    }
-    function syncArrows() {
-      /* A hidden rail measures 0px wide: keep the last real state instead of
-         disabling both arrows until the next sync. */
-      if (!track.clientWidth) return;
-      var max = track.scrollWidth - track.clientWidth - 2;
-      prev.disabled = track.scrollLeft <= 2;
-      next.disabled = track.scrollLeft >= max;
-    }
-    prev.addEventListener("click", function () {
-      track.scrollBy({ left: -step(), behavior: motionBehavior() });
-    });
-    next.addEventListener("click", function () {
-      track.scrollBy({ left: step(), behavior: motionBehavior() });
-    });
-    track.addEventListener("scroll", syncArrows, { passive: true });
-    window.addEventListener("resize", syncArrows);
-    syncArrows();
-  });
-
-  /* "Ver todos": replace the agenda state with exactly the one the rail
-     stands for, so an earlier day tab, chip or search cannot narrow it. A day
-     without its own tab is still a valid view (filter.js matches the date).
-     The link is a plain anchor to #agenda; this handler only adds the
-     reduced-motion-aware jump and leaves everything else visible. */
-  slice(document.querySelectorAll("[data-rail-all]")).forEach(function (link) {
-    link.addEventListener("click", function (event) {
-      if (event && event.preventDefault) event.preventDefault();
-      state.view = link.dataset.railView || "all";
-      state.free = link.dataset.railFree === "1";
-      state.ticket = link.dataset.railTicket === "1";
-      state.big = link.dataset.railBig === "1";
-      state.venue = link.dataset.railVenue || null;
-      state.type = null; /* No rail stands for a type: "Ver todos" clears it. */
-      state.query = "";
-      searchInputs.forEach(function (input) {
-        input.value = "";
-      });
-      render("rail");
-      scrollToAgenda();
-    });
-  });
-
-  /* A rail card without a ticket link opens its row in the agenda. */
-  slice(document.querySelectorAll("[data-rail-event]")).forEach(function (link) {
-    link.addEventListener("click", function (event) {
-      var row = null;
-      rows.forEach(function (candidate) {
-        if (!row && candidate.dataset.id === link.dataset.railEvent) row = candidate;
-      });
-      if (!row) return;
-      event.preventDefault();
-      state.free = false;
-      state.ticket = false;
-      persistTicketOnly(false);
-      state.venue = null;
-      state.type = null;
-      state.query = "";
-      state.big = false;
-      state.view = "all";
-      searchInputs.forEach(function (input) {
-        input.value = "";
-      });
-      render("rail-event");
-      setRowOpen(row, true);
-      if (row.scrollIntoView) {
-        row.scrollIntoView({ behavior: motionBehavior(), block: "center" });
-      }
-    });
-  });
-
   /* -------------------------------------------------------------- details */
 
   function setRowOpen(row, open) {
@@ -994,7 +888,7 @@
         image.remove();
         return;
       }
-      var card = image.closest("[data-row], [data-feature], [data-rail-card]");
+      var card = image.closest("[data-row], [data-feature]");
       var title = (card && card.dataset.title) || "?";
       var variant = (card && card.dataset.thumbVariant) || "";
       var typeClass = variant ? " t" + variant : "";
@@ -1005,12 +899,6 @@
         block.setAttribute("aria-hidden", "true");
         block.appendChild(tileLabel(title));
         holder.insertBefore(block, holder.firstChild);
-      } else if (holder.classList.contains("rail-card__poster")) {
-        holder.classList.add("rail-card__poster--type");
-        if (variant) holder.classList.add("t" + variant);
-        holder.setAttribute("aria-hidden", "true");
-        holder.textContent = "";
-        holder.appendChild(tileLabel(title));
       } else {
         holder.classList.add("row__thumb--type");
         if (variant) holder.classList.add("t" + variant);

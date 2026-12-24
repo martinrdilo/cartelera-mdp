@@ -31,9 +31,9 @@ def test_the_frozen_corpus_is_one_complete_run():
     assert deduped["clusters"]
     # The fixture documents its own run date and the assertions build at it.
     assert ANCHOR.isoformat() in last_run["finished_at"]
-    # The anchor is a real night of the frozen corpus: the "Esta noche" rail
-    # needs at least three rows, and a re-frozen corpus must keep that true or
-    # fail here instead of silently emptying the rail assertions.
+    # The anchor is a real night of the frozen corpus: the weekend view and
+    # the agenda have rows, and a re-frozen corpus must keep that true or fail
+    # here instead of silently emptying the assertions.
     rows_on_anchor = [
         event
         for event in normalized

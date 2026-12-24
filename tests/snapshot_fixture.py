@@ -24,9 +24,7 @@ REAL_DATA_DIR = REPO_ROOT / "data"
 # The day the frozen run finished (`last_run.json` finished_at, 2026-12-13).
 # Every assertion that pins a build date builds at this anchor: it sits inside
 # the corpus and it is a real night of the corpus (11 rows and 12 featured
-# shows), so "Esta noche", the weekend view and the hero all have data. The
-# day after the run (2026-12-14) has only two rows, below RAIL_MIN_EVENTS, and
-# would leave the rails without their "Esta noche" strip.
+# shows), so the weekend view and the hero all have data.
 ANCHOR = date(2026, 12, 13)
 
 # Pipeline output: frozen in the fixture, never read from `data/` by a test.
