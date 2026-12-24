@@ -55,9 +55,10 @@ def build(tmp_path, today=ANCHOR, data_dir=DATA_DIR):
     return stats, home, calendar, payload
 
 
-@pytest.mark.skipif(NODE is None, reason="node is not installed")
 def call_calendar_js(calls):
     """Run `site_assets/calendar.js` under Node; one result per call."""
+    if NODE is None:
+        pytest.skip("node is not installed")
     driver = """
 const cal = require(process.argv[1]);
 let raw = "";
