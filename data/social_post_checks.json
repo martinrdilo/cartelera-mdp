@@ -1,6 +1,7 @@
 {
   "schema": "cartelera-mdp.social-post-checks/v1",
   "verdicts": {
+    "https://www.instagram.com/p/DecMJqitjaK/": "available",
     "https://www.instagram.com/p/Df0TWZyhR94/": "available",
     "https://www.instagram.com/p/Dfpe3r7ghri/": "unavailable",
     "https://www.instagram.com/p/DfyAr0QAtO7/": "available",
@@ -15,7 +16,8 @@
     "https://www.instagram.com/p/DgdvN_ZlWXn/": "available",
     "https://www.instagram.com/p/DgivSsOG3ni/": "available",
     "https://www.instagram.com/p/DgvqSjFDGP5/": "available",
+    "https://www.instagram.com/p/DhRJJicB1Pv/": "available",
     "https://www.instagram.com/reel/Dg82N0DtHU9/": "available"
   },
-  "checked_at": "2026-12-17T16:41:39+00:00"
+  "checked_at": "2026-12-24T17:22:49+00:00"
 }
