@@ -859,7 +859,7 @@ class TestOneNightIsOneDate:
     TODAY = date(2026, 12, 13)
 
     def miss_monique(self):
-        """The reported rail card: Cual Pinta writes 31/12 20:00, Bombo 1/1 01:00."""
+        """The reported merged card: Cual Pinta writes 31/12 20:00, Bombo 1/1 01:00."""
         return [
             make_member(
                 "bombo",
@@ -1257,15 +1257,23 @@ class TestDeterministicBuild:
     def test_files_written(self, tmp_path):
         stats, _ = self.build(tmp_path)
         assert (tmp_path / "index.html").exists()
+        assert (tmp_path / "calendario" / "index.html").exists()
         assert (tmp_path / "assets" / "style.css").exists()
+        assert (tmp_path / "assets" / "calendar.css").exists()
         assert (tmp_path / "assets" / "filter.js").exists()
         assert (tmp_path / "assets" / "app.js").exists()
+        assert (tmp_path / "assets" / "calendar.js").exists()
+        assert (tmp_path / "assets" / "saved.js").exists()
         assert (tmp_path / "favicon.svg").exists()
         assert stats["files"] == [
             "index.html",
+            "calendario/index.html",
             "assets/style.css",
+            "assets/calendar.css",
             "assets/filter.js",
             "assets/app.js",
+            "assets/saved.js",
+            "assets/calendar.js",
             "favicon.svg",
         ]
 
@@ -1722,14 +1730,12 @@ class TestRedesignMarkup:
         day_handler = day_handler.split("\n    });", 1)[0]
         assert "scrollToAgenda()" in day_handler
 
-    def test_hero_and_rails_are_never_hidden(self, tmp_path):
+    def test_hero_is_never_hidden(self, tmp_path):
         # S2: filters only narrow the agenda. Nothing in the page steps the
-        # hero or the intent rails aside any more.
+        # hero aside any more.
         _, _, _, app_js, _ = self.build(tmp_path)
         assert "featuredSection" not in app_js
-        assert "railsSection" not in app_js
         assert "featuredSection.hidden" not in app_js
-        assert "railsSection.hidden" not in app_js
         assert "function syncSections" not in app_js
 
     def test_the_sticky_bar_replaces_the_unsticky_day_nav(self, tmp_path):
@@ -1909,14 +1915,14 @@ class TestRedesignMarkup:
         nav = header.split('class="topnav"', 1)[1].split("</nav>", 1)[0]
         assert re.findall(r'href="([^"]+)"', nav) == [
             "#agenda",
+            "calendario/",
             "#sala-trigger",
-            "#r-grandes",
         ]
-        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Salas", "Grandes"]
-        # Agenda and Salas already resolve; Grandes waits for its rail (T4).
+        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Calendario", "Salas"]
+        assert 'href="#agenda" aria-current="page"' in nav
+        # Agenda and Salas resolve; no rail anchor remains.
         assert 'id="agenda"' in html
         assert 'id="sala-trigger"' in html
-        assert 'id="r-grandes"' in html
         # S6: Gratis is an agenda chip, never a header anchor.
         assert 'href="#r-gratis"' not in nav
         assert 'id="search"' in header
@@ -2035,8 +2041,8 @@ class TestRedesignMarkup:
             html,
         )
         assert len(venue_names) == build_site.FEATURED_LIMIT == 12
-        # Up to two cards per venue, like the Grandes rail: a third never
-        # appears while another room still has an eligible show.
+        # Up to two cards per venue: a third never appears while another room
+        # still has an eligible show.
         assert max(venue_names.count(name) for name in set(venue_names)) <= 2
         # One slide at a time: the old three-card pages are gone.
         assert "featured__page" not in html
@@ -2238,16 +2244,14 @@ def showcase_event(index=1, venue="Club TRI", **overrides):
 
 
 class TestFeaturedQualityGate:
-    """Destacados and the Grandes rail: two gates over one shared base.
+    """Destacados: the strict paid gate over the shared base.
 
-    Both need a flyer, a purchase link and a show that is not minor, and both
-    refuse a free show and a $0 show. Destacados is the strict one: `is_free`
-    exactly False *and* a known price above $0, so a show whose price no source
-    publishes never enters the hero. The Grandes rail accepts that unknown
-    price: a ticketed show in a big room is a season show before the price
-    lands. The first pass keeps at most two cards per venue —a pinned card
-    counts against its venue— and the fill-up pass completes a thin catalog
-    without ever relaxing the gate.
+    Every card needs a flyer, a purchase link and a show that is not minor,
+    plus `is_free` exactly False and a known price above $0, so a free show,
+    a $0 show and a show whose price no source publishes never enter the hero.
+    The first pass keeps at most two cards per venue —a pinned card counts
+    against its venue— and the fill-up pass completes a thin catalog without
+    ever relaxing the gate.
     """
 
     def pick(self, events, limit=None, editorial=None):
@@ -2255,34 +2259,26 @@ class TestFeaturedQualityGate:
         return build_site.pick_featured(events, SNAPSHOT_TODAY, editorial=editorial, **kwargs)
 
     def test_a_free_show_is_never_a_showcase(self):
-        cutoffs = build_site.price_cutoffs([])
         free = showcase_event(1, venue="Arena", is_free=True, price_min=0.0)
         paid = showcase_event(2, title="Pago")
         assert [event["slug"] for event in self.pick([free, paid])] == [paid["slug"]]
-        assert build_site.is_big(free, cutoffs) is False
 
     def test_a_zero_priced_show_is_never_a_showcase(self):
         # «El sueño de los elefantes» arrives as is_free=False with price_min 0;
-        # the agenda already prints it as "Gratis", so it is in neither strip.
-        cutoffs = build_site.price_cutoffs([])
+        # the agenda already prints it as "Gratis", so it is not a hero card.
         zero = showcase_event(1, venue="Arena", price_min=0.0)
         assert self.pick([zero]) == []
-        assert build_site.is_big(zero, cutoffs) is False
 
     def test_a_show_with_an_unknown_price_never_enters_the_hero(self):
         # «Las Pastillas del Abuelo en Arena» comes ticketed, with is_free False
-        # and no price at all: a season show for Grandes, never a hero card.
-        cutoffs = build_site.price_cutoffs([])
+        # and no price at all: never a hero card.
         no_price = showcase_event(1, venue="Arena", is_free=False, price_min=None)
         assert self.pick([no_price]) == []
-        assert build_site.is_big(no_price, cutoffs) is True
 
     def test_a_show_without_a_price_flag_never_enters_the_hero(self):
         # «Don Osvaldo - MDQ»: the sources say neither free nor paid.
-        cutoffs = build_site.price_cutoffs([])
         unknown = showcase_event(1, venue="Arena", is_free=None, price_min=None)
         assert self.pick([unknown]) == []
-        assert build_site.is_big(unknown, cutoffs) is True
 
     def test_a_show_without_a_purchase_link_never_enters_the_hero(self):
         assert self.pick([showcase_event(1, ticket_url=None)]) == []
@@ -2435,7 +2431,7 @@ class TestAgendaFilterBarT2:
 
     The intro keeps only shortcuts that lead to the agenda already filtered;
     months and salas become dropdowns inside the bar; nothing on the page
-    hides the hero or the intent rails any more.
+    hides the hero any more.
     """
 
     def build(self, tmp_path):
@@ -2591,20 +2587,19 @@ class TestAgendaFilterBarT2:
         assert "left: 0" in css.split(".sheet {", 1)[1].split("}", 1)[0]
         assert "position: fixed" in css.split(".sheet {", 1)[1].split("}", 1)[0]
 
-    def test_no_component_hides_the_hero_or_the_rails(self, tmp_path):
+    def test_no_component_hides_the_hero(self, tmp_path):
         _, _, css, _, _ = self.build(tmp_path)
         assert ".featured[hidden]" not in css
-        assert ".rails[hidden]" not in css
 
 
 class TestMarDeNocheT5Agenda:
-    """S6: the full agenda below the rails dressed as the rest of the page.
+    """S6: the full agenda below the hero dressed as the rest of the page.
 
-    The rails and the hero carry the new language; the agenda used to keep the
-    old thin list. These tests fix the pieces the restyle promised: a heading
-    with the existing anchor, serif day heads that stick under the header,
-    4:5 poster thumbs, mono time badges, the coral buy CTA, an expandable
-    panel as a surface and the empty state.
+    The hero carries the new language; the agenda used to keep the old thin
+    list. These tests fix the pieces the restyle promised: a heading with the
+    existing anchor, serif day heads that stick under the header, 4:5 poster
+    thumbs, mono time badges, the coral buy CTA, an expandable panel as a
+    surface and the empty state.
     """
 
     def build(self, tmp_path):
@@ -2876,42 +2871,6 @@ class TestTicketOnlyFilter:
         assert 'Sala: todas' in bar
 
 
-RAIL_TODAY = ANCHOR  # The frozen run's own Sunday: the weekend window is that day.
-
-
-def rail_event(day, index=1, today=RAIL_TODAY, **overrides):
-    """One merged event for the intent-rail selection tests."""
-    fields = dict(
-        source_event_id=f"articket-{day}-{index}",
-        title=f"Show {day} {index}",
-        occurrences=[day],
-        date_start=day,
-    )
-    fields.update(overrides)
-    return build_site.merge_members([make_member("articket", **fields)], empty_index(), today)
-
-
-RAIL_VENUES = [{"id": "arena", "name": "Arena", "aliases": ["Arena"], "tier": "grande"}]
-
-
-def grandes_event(day, index=1, **overrides):
-    """One paid show with a poster and a ticket in a big venue."""
-    fields = dict(
-        source_event_id=f"articket-{day}-{index}",
-        title=f"Grande {day} {index}",
-        venue_name="Arena",
-        venue_raw="Arena",
-        occurrences=[day],
-        date_start=day,
-        image_url=f"https://x/{day}-{index}.jpg",
-        ticket_url=f"https://x/{day}-{index}",
-    )
-    fields.update(overrides)
-    return build_site.merge_members(
-        [make_member("articket", **fields)], build_site.venue_index(RAIL_VENUES), RAIL_TODAY
-    )
-
-
 class TestMarDeNocheT3:
     """S4: one featured event at a time, with a flyer and a blurred backdrop."""
 
@@ -3041,196 +3000,6 @@ class TestMarDeNocheT3:
         assert "featured-page-count" not in html
 
 
-class TestMarDeNocheT4:
-    """S5: intent rails built from the same upcoming events."""
-
-    TODAY = RAIL_TODAY
-
-    def build(self, tmp_path):
-        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=self.TODAY)
-        html = (tmp_path / "index.html").read_text(encoding="utf-8")
-        css = (tmp_path / "assets" / "style.css").read_text(encoding="utf-8")
-        app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
-        payload = json.loads(DATA_RE.search(html).group(1))
-        return stats, html, css, app_js, payload
-
-    def rail(self, rails, rail_id):
-        return next((rail for rail in rails if rail["id"] == rail_id), None)
-
-    def rail_html(self, html, rail_id):
-        return html.split(f'id="{rail_id}"', 1)[1].split("</section>", 1)[0]
-
-    def test_noche_lists_todays_events(self):
-        events = [rail_event("2026-12-13", index) for index in range(1, 4)]
-        events.append(rail_event("2026-12-14", 9))
-        noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
-        assert noche["title"] == "Esta noche"
-        assert len(noche["events"]) == 3
-        assert {event["dates"][0] for event in noche["events"]} == {"2026-12-13"}
-        assert noche["filter"] == {"view": "2026-12-13"}
-
-    def test_noche_falls_back_to_the_next_day_with_events(self):
-        events = [rail_event("2026-12-15", index) for index in range(1, 4)]
-        noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
-        assert noche["title"] == "Martes 15"
-        assert {event["dates"][0] for event in noche["events"]} == {"2026-12-15"}
-        assert noche["filter"] == {"view": "2026-12-15"}
-
-    def test_noche_calls_tomorrow_manana(self):
-        events = [rail_event("2026-12-14", index) for index in range(1, 4)]
-        noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
-        assert noche["title"] == "Mañana"
-
-    def test_rails_key_each_event_by_its_agenda_row_date(self):
-        # Its row sits under Monday 14, so a Saturday 19 rail must not show it:
-        # "Ver todos" on that day would hide it.
-        later_session = rail_event(
-            "2026-12-14", 9, occurrences=["2026-12-14", "2026-12-19"]
-        )
-        saturday = rail_event("2026-12-19", 1)
-        picked = build_site.rail_sessions(
-            [later_session, saturday], date(2026, 12, 18), date(2026, 12, 20)
-        )
-        assert picked == [saturday]
-        assert build_site.rail_sessions(
-            [later_session], date(2026, 12, 14), date(2026, 12, 14)
-        ) == [later_session]
-
-    def test_only_two_intent_rails_are_built(self):
-        # S1: "Este finde" repeated the agenda's default view and the venue
-        # rail was arbitrary; both are gone. S6: Gratis left the portada.
-        tonight = [rail_event("2026-12-13", index) for index in range(1, 4)]
-        free = [rail_event("2026-12-16", index, is_free=True) for index in range(4, 7)]
-        season = [
-            grandes_event(day, index)
-            for index, day in enumerate(("2026-12-19", "2026-12-26", "2027-01-02"), start=7)
-        ]
-        rails = build_site.select_rails(tonight + free + season, self.TODAY)
-        assert [rail["id"] for rail in rails] == ["r-noche", "r-grandes"]
-        for name in ("_finde_rail", "_sala_rail", "_gratis_rail", "_verano_rail"):
-            assert not hasattr(build_site, name)
-
-    def test_a_rail_with_fewer_than_three_events_is_hidden(self):
-        events = [rail_event("2026-12-13", index) for index in range(1, 3)]
-        assert build_site.select_rails(events, self.TODAY) == []
-        assert build_site.render_rails([]) == ""
-
-    def test_a_rail_is_capped_at_twelve_cards(self):
-        events = [rail_event("2026-12-13", index) for index in range(1, 16)]
-        noche = self.rail(build_site.select_rails(events, self.TODAY), "r-noche")
-        assert len(noche["events"]) == build_site.RAIL_LIMIT == 12
-        html = build_site.render_rail(noche)
-        assert html.count('class="rail-card"') == 12
-
-    def test_rails_use_the_header_anchor_ids(self, tmp_path):
-        _, html, _, _, _ = self.build(tmp_path)
-        for rail_id in ("r-noche", "r-grandes"):
-            assert f'id="{rail_id}"' in html
-        for gone in ("r-finde", "r-sala", "r-gratis", "r-verano"):
-            assert f'id="{gone}"' not in html
-        assert 'href="#r-grandes"' in html
-        # S6: the Gratis anchor and the Verano rail are gone.
-        assert 'href="#r-gratis"' not in html and 'href="#r-verano"' not in html
-        # The header's Salas link and the intro shortcuts are not rails.
-        assert 'href="#sala-trigger" data-sala-link' in html
-        assert 'data-shortcut="weekend"' in html
-
-    def test_rail_cards_are_six_per_view_at_desktop(self, tmp_path):
-        _, _, css, _, _ = self.build(tmp_path)
-        card = css.split(".rail-card {", 1)[1].split("}", 1)[0]
-        assert "flex: 0 0 calc((100% - 5rem) / 6)" in card
-        assert "scroll-snap-align: start" in card
-        phone = css.split("@media (max-width: 760px)", 1)[1]
-        assert ".rail-card { flex-basis: 74%; }" in phone
-        tablet = css.split("@media (max-width: 980px)", 1)[1]
-        assert ".rail-card { flex-basis: calc((100% - 3rem) / 4); }" in tablet
-
-    def test_rail_header_has_title_subtitle_ver_todos_and_arrows(self, tmp_path):
-        _, html, _, _, _ = self.build(tmp_path)
-        rail = self.rail_html(html, "r-noche")
-        assert '<h2 id="r-noche-h">Esta noche</h2>' in rail
-        assert 'class="rail__sub"' in rail
-        assert 'class="rail__all" href="#agenda"' in rail
-        assert 'data-dir="prev"' in rail and 'data-dir="next"' in rail
-        assert 'class="rail__list" role="group"' in rail
-        assert 'tabindex="0"' in rail
-        assert "raíl desplazable" in rail
-
-    def test_rail_cards_show_a_poster_and_the_meta(self, tmp_path):
-        _, html, _, _, _ = self.build(tmp_path)
-        rail = self.rail_html(html, "r-noche")
-        cards = rail.split('<article class="rail-card"')[1:]
-        assert 3 <= len(cards) <= build_site.RAIL_LIMIT
-        for card in cards:
-            assert 'class="rail-card__poster' in card
-            assert 'class="rail-card__title"' in card
-            assert 'class="rail-card__when"' in card
-            assert 'class="rail-card__venue"' in card
-            assert 'class="rail-card__price' in card
-            assert "loading=\"lazy\"" in card or "rail-card__poster--type" in card
-
-    def test_grandes_cards_all_carry_a_poster_and_a_ticket(self, tmp_path):
-        _, html, _, _, _ = self.build(tmp_path)
-        rail = self.rail_html(html, "r-grandes")
-        assert '<h2 id="r-grandes-h">Grandes shows de la temporada</h2>' in rail
-        assert "entradas a la venta" in rail
-        cards = rail.split('<article class="rail-card"')[1:]
-        assert cards
-        for card in cards:
-            assert 'data-outbound="ticket"' in card
-            assert 'class="slide__bg"' not in card
-            assert 'class="rail-card__poster' in card
-            assert "data-thumb" in card
-
-    def test_ver_todos_maps_to_the_agenda_filter(self, tmp_path):
-        _, html, _, _, _ = self.build(tmp_path)
-        assert 'data-rail-big="1"' in html
-        assert re.search(r'data-rail-view="from:\d{4}-\d{2}-\d{2}"', html)
-        assert re.search(r'data-rail-view="\d{4}-\d{2}-\d{2}"', html)
-        assert 'data-rail-view="weekend"' not in html
-        # No rail stands for a free, ticketed or venue filter any more.
-        assert 'data-rail-free="1"' not in html
-        assert 'data-rail-ticket="1"' not in html
-        assert "data-rail-venue=" not in html
-
-    def test_rails_stay_visible_when_a_filter_or_search_is_active(self, tmp_path):
-        # S2: the rails and the hero never hide; the agenda is the only thing
-        # a filter narrows.
-        _, html, css, app_js, _ = self.build(tmp_path)
-        assert 'id="rails"' in html
-        assert "railsSection.hidden" not in app_js
-        assert "featuredSection.hidden" not in app_js
-        assert ".rails[hidden]" not in css
-
-    def test_rail_track_scrolls_instead_of_the_page(self, tmp_path):
-        _, _, css, app_js, _ = self.build(tmp_path)
-        track = css.split(".rail__list {", 1)[1].split("}", 1)[0]
-        assert "overflow-x: auto" in track
-        assert "scroll-snap-type: x mandatory" in track
-        assert "scroll-behavior: smooth" in track
-        card = css.split(".rail-card {", 1)[1].split("}", 1)[0]
-        assert "scroll-snap-align: start" in card
-        assert "flex: 0 0" in card
-        assert "prefers-reduced-motion" in css
-        assert "scroll-behavior: auto" in css
-        assert "matchMedia" in app_js
-        assert "prefers-reduced-motion: reduce" in app_js
-        assert 'rail.querySelector(".rail__list")' in app_js
-        assert "clientWidth" in app_js and "scrollBy" in app_js
-
-    def test_rail_card_title_clamps_to_two_lines(self, tmp_path):
-        _, _, css, _, _ = self.build(tmp_path)
-        title = css.split(".rail-card__title {", 1)[1].split("}", 1)[0]
-        assert "-webkit-line-clamp: 2" in title
-        assert "overflow: hidden" in title
-
-    def test_ver_todos_is_an_anchor_without_javascript(self, tmp_path):
-        _, html, _, _, _ = self.build(tmp_path)
-        for rail_id in ("r-noche", "r-grandes"):
-            rail = self.rail_html(html, rail_id)
-            assert '<a class="rail__all" href="#agenda"' in rail
-
-
 class TestWave2Sources:
     def test_new_sources_have_labels(self):
         assert build_site.SOURCE_LABELS["auditorium"] == "Auditorium"
@@ -3325,12 +3094,8 @@ class TestCompetitorAggregators:
 class TestMarDeNocheT7:
     """S1-S7: the non-blocking findings native review left on the redesign.
 
-    F1 header anchors follow the rails that render (and now stay plain links,
-    because nothing hides a rail); F2 one live region, silent on load; F3 a
-    truthful persistence comment; F4 no unused `today` in the hero/rail
-    renderers; F5 the Grandes "Ver todos" asks for exactly the rows its rail
-    shows; F6 the rail arrows recover after a resize (the rails never leave
-    the flow).
+    F2 one live region, silent on load; F3 a truthful persistence comment; F4
+    no unused `today` in the hero renderers.
     """
 
     TODAY = ANCHOR
@@ -3342,42 +3107,6 @@ class TestMarDeNocheT7:
         app_js = (tmp_path / "assets" / "app.js").read_text(encoding="utf-8")
         payload = json.loads(DATA_RE.search(html).group(1))
         return stats, html, css, app_js, payload
-
-    def header(self, html):
-        return html.split("<header", 1)[1].split("</header>", 1)[0]
-
-    def nav(self, html):
-        return self.header(html).split('class="topnav"', 1)[1].split("</nav>", 1)[0]
-
-    # F1 -------------------------------------------------------------------
-
-    def test_header_offers_only_the_rails_that_render(self):
-        with_grandes = self.nav(build_site.render_header([{"id": "r-noche"}, {"id": "r-grandes"}]))
-        assert 'href="#r-grandes"' in with_grandes
-        assert re.findall(r'>([^<>]+)</a>', with_grandes) == ["Agenda", "Salas", "Grandes"]
-        # An absent rail leaves no anchor behind.
-        without_grandes = self.nav(build_site.render_header([{"id": "r-noche"}]))
-        assert 'href="#r-grandes"' not in without_grandes
-        # S6: Gratis lives in the agenda chips; it never returns to the header.
-        assert 'href="#r-gratis"' not in with_grandes
-        assert 'href="#r-verano"' not in with_grandes
-        bare = self.nav(build_site.render_header([]))
-        assert re.findall(r'href="([^"]+)"', bare) == ["#agenda", "#sala-trigger"]
-
-    def test_the_header_comment_no_longer_promises_the_rails(self):
-        source = (REPO_ROOT / "build_site.py").read_text(encoding="utf-8")
-        assert "The intention rails anchor these two sections." not in source
-
-    def test_rail_anchors_are_plain_links_now_that_the_rails_never_hide(self, tmp_path):
-        _, html, _, app_js, _ = self.build(tmp_path)
-        nav = self.nav(html)
-        assert re.findall(r'<a href="#r-([a-z]+)"[^>]*>', nav) == ["grandes"]
-        # Nothing hides the rail, so the anchor has nothing to clear first.
-        assert "data-rail-link" not in html
-        assert 'querySelectorAll("[data-rail-link]")' not in app_js
-        # The rail section keeps the id the header points at, and the plain
-        # anchor still jumps without JavaScript.
-        assert 'id="r-grandes"' in html
 
     # F2 -------------------------------------------------------------------
 
@@ -3401,56 +3130,19 @@ class TestMarDeNocheT7:
 
     # F4 -------------------------------------------------------------------
 
-    def test_the_hero_and_rail_renderers_do_not_take_an_unused_today(self):
-        for name in (
-            "render_featured_slide",
-            "render_featured",
-            "render_rail_card",
-            "render_rail",
-            "render_rails",
-        ):
+    def test_the_hero_renderers_do_not_take_an_unused_today(self):
+        for name in ("render_featured_slide", "render_featured"):
             parameters = inspect.signature(getattr(build_site, name)).parameters
             assert "today" not in parameters, name
         # The agenda still needs the date: it marks the weekend rows.
         assert "today" in inspect.signature(build_site.render_row).parameters
         assert "today" in inspect.signature(build_site.render_agenda).parameters
 
-    # F5 -------------------------------------------------------------------
-
-    def test_every_agenda_row_publishes_its_big_flag(self, tmp_path):
-        _, html, _, _, _ = self.build(tmp_path)
-        events, _, _ = published_catalog(DATA_DIR, self.TODAY)
-        cutoffs = build_site.price_cutoffs(events)
-        is_big = {event["slug"]: build_site.is_big(event, cutoffs) for event in events}
-        rows = re.findall(r'<article class="row" data-row data-id="([^"]+)"([^>]*)>', html)
-        assert rows
-        for event_id, attrs in rows:
-            flag = re.search(r'data-big="([01])"', attrs)
-            assert flag, f"row {event_id} has no big flag"
-            assert flag.group(1) == ("1" if is_big[event_id] else "0")
-        assert any(is_big.values()) and not all(is_big.values())
-
-    def test_grandes_ver_todos_asks_for_big_from_the_first_date(self):
-        events = [
-            grandes_event(day, index)
-            for index, day in enumerate(("2026-12-19", "2026-12-26", "2027-01-02"), start=1)
-        ]
-        grandes = next(
-            rail for rail in build_site.select_rails(events, self.TODAY) if rail["id"] == "r-grandes"
-        )
-        assert grandes["filter"] == {"view": "from:2026-12-19", "big": True}
-        html = build_site.render_rail(grandes)
-        assert 'data-rail-view="from:2026-12-19"' in html
-        assert 'data-rail-big="1"' in html
-        # The flyer and ticket conditions the Verano rail asked for are gone.
-        assert 'data-rail-flyer="1"' not in html
-        assert 'data-rail-ticket="1"' not in html
-
 
 class TestAgendaLiviana:
-    """S1-S3: three rails, flyers that load and titles on the fallback tiles."""
+    """S1-S3: flyers that load and titles on the fallback tiles."""
 
-    TODAY = RAIL_TODAY
+    TODAY = ANCHOR
 
     def build(self, tmp_path):
         stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=self.TODAY)
@@ -3477,16 +3169,9 @@ class TestAgendaLiviana:
 
     def test_the_tiles_show_the_event_title_not_initials(self):
         # S3: the fallback tile spells the event out so it is recognisable.
-        event = rail_event("2026-12-20", 1, title="Luciano Pereyra Tour Te Sigo Amando")
+        event = showcase_event(1, title="Luciano Pereyra Tour Te Sigo Amando", image_url=None)
         title = html_escape(event["display_title"])
         variant = build_site.thumb_variant(event["venue_id"])
-        card = build_site.render_rail_card(event)
-        assert (
-            f'class="rail-card__poster rail-card__poster--type t{variant}" '
-            f'aria-hidden="true"><b>{title}</b></div>'
-        ) in card
-        assert f'data-thumb-variant="{variant}"' in card
-        assert "data-initials" not in card
         thumb = build_site.render_thumb(event)
         assert (
             f'class="row__thumb row__thumb--type t{variant}" aria-hidden="true">'
@@ -3498,28 +3183,24 @@ class TestAgendaLiviana:
         # S3: a long title wraps, ellipsizes and stays inside the 64x80 tile,
         # and no tile text drops below the 0.68rem floor.
         _, _, css, _ = self.build(tmp_path)
-        for selector in (".row__thumb--type b {", ".rail-card__poster--type b {"):
-            block = css.split(selector, 1)[1].split("}", 1)[0]
-            assert "-webkit-box-orient: vertical" in block
-            assert "-webkit-line-clamp:" in block
-            assert "overflow: hidden" in block
-            assert "overflow-wrap: anywhere" in block
-            assert "font-weight: 700" in block
+        block = css.split(".row__thumb--type b {", 1)[1].split("}", 1)[0]
+        assert "-webkit-box-orient: vertical" in block
+        assert "-webkit-line-clamp:" in block
+        assert "overflow: hidden" in block
+        assert "overflow-wrap: anywhere" in block
+        assert "font-weight: 700" in block
         agenda = css.split(".row__thumb--type b {", 1)[1].split("}", 1)[0]
         assert "font-size: 0.68rem" in agenda
         assert "-webkit-line-clamp: 5" in agenda
         hero = css.split(".feature__fallback b {", 1)[1].split("}", 1)[0]
         assert "-webkit-line-clamp:" in hero
         assert "overflow-wrap: anywhere" in hero
-        rail = css.split(".rail-card__poster--type b {", 1)[1].split("}", 1)[0]
-        assert "font-size: 1.02rem" in rail
 
     def test_the_tile_gradients_survive(self, tmp_path):
         # S3/S4: the per-venue colour buckets stay on every fallback type.
         _, html, css, _ = self.build(tmp_path)
         for index in range(4):
             assert f".row__thumb--type.t{index} " in css or index == 0
-            assert f".rail-card__poster--type.t{index} " in css or index == 0
             assert f".feature__fallback.t{index} " in css or index == 0
         assert re.search(r'class="row__thumb row__thumb--type t\d"', html)
 
@@ -3591,14 +3272,6 @@ class TestHonestPriceAndDirectCta:
         assert f'<a class="row__price row__price--link" href="{self.BOMBO}"' in row
         assert f'<a class="row__cta row__cta--buy" href="{self.BOMBO}"' in row
 
-    def test_rail_card_with_a_ticket_link_never_says_consultar(self):
-        card = build_site.render_rail_card(self.massano())
-        assert "Consultar" not in card
-        assert 'class="rail-card__price rail-card__price--link"' in card
-        assert "Ver precio" in card
-        assert "<small>en Bombo</small>" in card
-        assert card.count(f'href="{self.BOMBO}"') == 2
-
     def test_hero_with_a_ticket_link_never_says_consultar(self):
         slide = build_site.render_featured_slide(self.massano())
         assert "Consultar" not in slide
@@ -3633,7 +3306,6 @@ class TestHonestPriceAndDirectCta:
         event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
         for html in (
             build_site.render_row(event, SNAPSHOT_TODAY),
-            build_site.render_rail_card(event),
             build_site.render_featured_slide(event),
         ):
             assert "$12.000" in html
@@ -3645,12 +3317,6 @@ class TestHonestPriceAndDirectCta:
         assert "Sin info de precio" in row
         assert "Consultar" not in row
         assert "puerta" not in row.casefold()
-
-    def test_rail_card_without_price_says_no_price_info(self):
-        card = build_site.render_rail_card(self.thin())
-        assert "Sin info de precio" in card
-        assert "Consultar" not in card
-        assert "puerta" not in card.casefold()
 
     def test_hero_without_price_says_no_price_info(self):
         slide = build_site.render_featured_slide(self.thin())
@@ -3725,3 +3391,34 @@ class TestPrimarySourceLink:
         event = build_site.merge_members([member], empty_index(), SNAPSHOT_TODAY)
         assert event["primary_url"] is None
         assert "Ver en" not in build_site.render_row_details(event)
+
+
+class TestHomeWithoutRails:
+    """S1: the home keeps Destacados and the agenda, without the two rails."""
+
+    def build(self, tmp_path):
+        stats = build_site.build(data_dir=DATA_DIR, out_dir=tmp_path, today=BUILD_TODAY)
+        html = (tmp_path / "index.html").read_text(encoding="utf-8")
+        return stats, html
+
+    def test_home_has_no_rails_and_no_link_to_a_removed_anchor(self, tmp_path):
+        _, html = self.build(tmp_path)
+        for removed in (
+            'id="rails"',
+            'id="r-noche"',
+            'id="r-grandes"',
+            '<section class="rail"',
+            "data-rail",
+            'href="#r-noche"',
+            'href="#r-grandes"',
+            ">Grandes<",
+        ):
+            assert removed not in html, removed
+        ids = set(re.findall(r'\bid="([^"]+)"', html))
+        targets = re.findall(r'href="#([^"]*)"', html)
+        assert targets
+        assert all(target in ids for target in targets)
+        nav = html.split('class="topnav"', 1)[1].split("</nav>", 1)[0]
+        assert re.findall(r">([^<>]+)</a>", nav) == ["Agenda", "Calendario", "Salas"]
+        assert 'id="featured-title">Destacados<' in html
+        assert 'id="agenda"' in html
