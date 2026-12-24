@@ -21,8 +21,8 @@ Rama: `feat/calendario` (desde `main` @ e6ec2c3) · Runner: `.venv/bin/python -m
 
 - T1 — Home sin filas. `S1` · hecho · 8171b3f
 - T2 — Página del calendario y accesos. `S2-S8 S10 S11` · hecho · 2409e20 + cad1655
-- T3 — Mis eventos. `S9-S11` · hecho
-- T4 — Integración: build real, navegador compu/celular, README. pendiente
+- T3 — Mis eventos. `S9-S11` · hecho · 7390871
+- T4 — Integración: build real, navegador compu/celular, README. hecho
 
 ## Log
 

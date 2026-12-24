@@ -1728,8 +1728,7 @@
       if (link.getAttribute("href").charAt(0) !== "#") return;
       link.addEventListener("click", function (event) {
         event.preventDefault();
-        if (state.view === "saved") selectDay(state.day, { focus: "panelTitle" });
-        else openSavedView();
+        if (state.view !== "saved") openSavedView();
       });
     })(savedLinks[sl]);
   }
